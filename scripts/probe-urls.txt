@@ -1,11 +1,7 @@
 #quiet
-src:s-icc-kyoto
-src:s-knowledge-capital
-src:s-pulse-plaza
-src:s-nara-cc
-src:s-mydome
-src:s-atc
-src:s-kyocera-dome-arena
-src:s-kyocera-dome-skyhall
-src:s-gco-calendar
-src:s-kobe-cc-calendar
+https://www.miyakomesse.jp/event/2026/12/
+https://www.miyakomesse.jp/event/2026/12/005907.html
+https://intex-osaka.com/
+http://www.intex-osaka.com/
+https://www.osakajo-hall.com/
+https://osakajo-hall.com/
