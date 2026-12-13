@@ -110,11 +110,13 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 
 | 状態 | ソース |
 | --- | --- |
-| 巡回中（構造を確認済み） | グランキューブ大阪（`blocks`、月別ページを 4 か月分）、神戸コンベンションセンター（`table`、神戸国際会議場と神戸国際展示場を含む） |
-| 未対応（URL と構造の確認待ち） | インテックス大阪、ATC ホール、マイドームおおさか、ナレッジキャピタル、国立京都国際会館、みやこめっせ、京都パルスプラザ、奈良県コンベンションセンター、和歌山ビッグホエール、ピアザ淡海 |
+| 巡回中（構造を確認済み） | グランキューブ大阪（`blocks`、月別 4 か月）、神戸コンベンションセンター（`table`、神戸国際会議場と神戸国際展示場）、国立京都国際会館（`selectors`、月別 6 か月）、京都パルスプラザ（`blocks`、月別 6 か月）、奈良県コンベンションセンター（`selectors`）、ナレッジキャピタル（`selectors`、場所で絞る）、マイドームおおさか（`selectors`、トップページの直近分のみ）、ATC（`blocks`、/event/ へのリンクで絞る）、京セラドーム大阪（`blocks`、アリーナとスカイホール） |
+| 未対応（理由は `GET /v1/sources` の notes） | インテックス大阪（海外からの接続がタイムアウト）、みやこめっせ（一覧を JavaScript で読み込む）、和歌山ビッグホエール（公式サイト未確認）、ピアザ淡海（催事一覧が見つからない） |
 | 利用条件の確認待ち（停止中） | Doorkeeper API、connpass API v2（API キーが必要） |
 
-未対応のソースは `GET /v1/sources` にも載せ、網羅率の分母に含めます。会場を追加するときは、カレンダーのページを開いて `table` か `blocks` で読めるかを確かめ、`data/sources.json` の `status` を `active` にします。読めない場合は `config.calendar` に `mode: "selectors"` とセレクタを書きます。
+未対応のソースは `GET /v1/sources` にも載せ、網羅率の分母に含めます。会場を追加するときは、カレンダーのページを開いて `table` か `blocks` で読めるかを確かめ、`data/sources.json` の `status` を `active` にします。読めない場合は `config.calendar` に `mode: "selectors"` とセレクタを書きます（`dateSelector` を省くと「開催日」などの項目名つきの表・定義リストから読みます）。トップページなど催事以外も並ぶページは `linkPattern`・`hallPattern`・`categoryPattern` で絞ります。
+
+コンテナや手元から会場サイトに届かないときは、`scripts/probe-urls.txt` を書き換えて `claude/` で始まるブランチに push すると、GitHub Actions の「Probe venue pages」がページの骨組み・催事らしいリンク・robots.txt・抽出結果をログに出します（`src:<ソースID>` と書くと、そのソースの設定で読んだ結果を出します）。
 
 ## 未決事項
 

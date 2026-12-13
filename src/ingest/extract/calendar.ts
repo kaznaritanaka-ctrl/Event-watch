@@ -23,6 +23,8 @@ export interface CalendarConfig {
   linkPattern?: string;
   /** 会場内の場所（hall）がこの正規表現に合うものだけを残す（複合施設の一覧から会議場の分だけを取るなど） */
   hallPattern?: string;
+  /** 分類の表示（「イベント」「お知らせ」など）がこの正規表現に合うものだけを残す */
+  categoryPattern?: string;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -353,6 +355,10 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   if (cfg.hallPattern) {
     const re = new RegExp(cfg.hallPattern);
     events = events.filter((e) => e.hall && re.test(e.hall));
+  }
+  if (cfg.categoryPattern) {
+    const re = new RegExp(cfg.categoryPattern);
+    events = events.filter((e) => e.hints?.some((h) => re.test(h)));
   }
   events = mergeDailyRepeats(events);
   if (cfg.stripFromName) {

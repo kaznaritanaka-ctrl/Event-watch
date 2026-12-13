@@ -6,7 +6,7 @@ import { Fetcher, type FetchFn } from "./fetcher";
 import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
-import { extractCalendar, findNextPage, type CalendarConfig } from "./extract/calendar";
+import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass } from "./extract/apis";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -115,6 +115,8 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       url = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
     }
   }
+  // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる
+  if (source.kind === "html") return { events: mergeDailyRepeats(events), hashInput, ...meta, pageUrl: source.url };
   return { events, hashInput, ...meta, pageUrl: source.url };
 }
 
