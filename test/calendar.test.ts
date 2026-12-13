@@ -40,3 +40,15 @@ describe("会場カレンダーの抽出", () => {
     expect(findNextPage(fx("gco.html"), "https://www.gco.co.jp/event/")).toBe("https://www.gco.co.jp/event/page/2/");
   });
 });
+
+describe("月の切り替え", () => {
+  it("月のラベルだけのリンクは催事として拾わない", () => {
+    const html = `<html><body><main><ul>
+      <li><span>2026年12月20日</span><a href="https://www.gco.co.jp/event/?date=202612">12月</a></li>
+      <li><span>2026年12月1日</span><a href="https://example.jp/a">関西ものづくりAI・IoT展</a></li>
+      <li><span>2026年12月2日</span><a href="https://example.jp/b">第50回日本データベース学会年次大会</a></li>
+    </ul></main></body></html>`;
+    const ev = extractCalendar(html, { mode: "blocks" }, { url: "https://www.gco.co.jp/event/", refDate: "2026-12-01" });
+    expect(ev.map((e) => e.name)).toEqual(["関西ものづくりAI・IoT展", "第50回日本データベース学会年次大会"]);
+  });
+});

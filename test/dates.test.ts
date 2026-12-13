@@ -82,3 +82,9 @@ describe("括弧なしの曜日", () => {
     expect(parseDateRange("2027年1月 15日", { refDate: "2026-11-20" })).toMatchObject({ start: "2027-01-15" });
   });
 });
+
+describe("曜日の数字", () => {
+  it("「2026.12.034」の末尾の曜日番号を無視する", () => {
+    expect(parseDateRange("2026.12.034 - 2026.12.056", { refDate: "2026-12-01" })).toMatchObject({ start: "2026-12-03", end: "2026-12-05" });
+  });
+});

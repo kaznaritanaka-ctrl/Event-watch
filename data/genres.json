@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13.1",
+  "version": "2026-12-13.2",
   "genres": [
     { "id": "business", "name": "ビジネス・展示会", "name_en": "Business & Trade Shows", "schema_type": "ExhibitionEvent",
       "keywords": ["展示会", "見本市", "EXPO", "エキスポ", "ショー", "SHOW", "フェア", "FAIR", "WEEK", "ウィーク", "商談会", "メッセ", "総合展", "技術展", "産業展", "ビジネス"] },
@@ -27,11 +27,11 @@
       "keywords": ["商談会", "マッチング", "ビジネスマッチング", "展示商談会"] },
 
     { "id": "academic", "name": "学術・学会", "name_en": "Academic Conferences", "schema_type": "EducationEvent",
-      "keywords": ["学会", "学術", "学術集会", "学術講演会", "年次大会", "全国大会", "総会", "研究発表", "講演大会", "シンポジウム", "研究会", "Conference on", "International Conference", "Symposium", "Congress", "Workshop on", "Annual Meeting"] },
+      "keywords": ["学会", "学術", "学術集会", "学術講演会", "年次大会", "学術大会", "総会", "研究発表", "講演大会", "討論会", "研究集会", "基礎科学", "シンポジウム", "研究会", "Conference on", "International Conference", "Symposium", "Congress", "Workshop on", "Annual Meeting"] },
     { "id": "academic.annual-meeting", "name": "学術大会・年次大会", "name_en": "Annual Meetings", "parent_id": "academic", "schema_type": "EducationEvent",
-      "keywords": ["学術集会", "学術大会", "学術講演会", "年次大会", "全国大会", "総会", "講演大会", "Annual Meeting", "Congress"] },
+      "keywords": ["学術集会", "学術大会", "学術講演会", "年次大会", "総会", "講演大会", "Annual Meeting", "Congress"] },
     { "id": "academic.symposium", "name": "シンポジウム・国際会議", "name_en": "Symposia & International Conferences", "parent_id": "academic", "schema_type": "EducationEvent",
-      "keywords": ["シンポジウム", "Symposium", "International Conference", "国際会議", "Conference on", "フォーラム"] },
+      "keywords": ["シンポジウム", "Symposium", "International Conference", "国際会議", "Conference on", "フォーラム", "討論会"] },
     { "id": "academic.workshop", "name": "研究会", "name_en": "Research Workshops", "parent_id": "academic", "schema_type": "EducationEvent",
       "keywords": ["研究会", "Workshop on", "ワークショップ", "セミナー"] },
     { "id": "academic.public-lecture", "name": "公開講座", "name_en": "Public Lectures", "parent_id": "academic", "schema_type": "EducationEvent",
@@ -49,7 +49,7 @@
     { "id": "art", "name": "アート・展覧会", "name_en": "Art & Exhibitions", "schema_type": "ExhibitionEvent",
       "keywords": ["美術展", "展覧会", "博覧会", "写真展", "デザイン展", "アート", "美術"] },
     { "id": "music", "name": "音楽・舞台", "name_en": "Music & Performing Arts", "schema_type": "MusicEvent",
-      "keywords": ["ライブ", "LIVE", "コンサート", "ツアー", "TOUR", "公演", "フェス", "ミュージカル", "演奏会", "リサイタル"] },
+      "keywords": ["ライブ", "LIVE", "コンサート", "ツアー", "TOUR", "公演", "フェス", "ミュージカル", "演奏会", "リサイタル", "軽音楽", "吹奏楽", "合唱", "バンド", "軽音楽部大会", "吹奏楽コンクール", "合唱コンクール"] },
     { "id": "popculture", "name": "ポップカルチャー", "name_en": "Pop Culture", "schema_type": "Event",
       "keywords": ["アニメ", "ゲーム", "コミック", "同人", "コスプレ", "キャラクター", "ホビー", "フィギュア", "TCG", "カードゲーム"] },
     { "id": "sports", "name": "スポーツ", "name_en": "Sports", "schema_type": "SportsEvent",

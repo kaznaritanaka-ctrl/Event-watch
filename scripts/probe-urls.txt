@@ -1,7 +1,3 @@
-# 構造を調べたいページ（1 行 1 URL）
-https://www.gco.co.jp/event/
-https://www.icckyoto.or.jp/
-https://www.miyakomesse.jp/
-https://www.pulse-plaza.jp/
-https://www.atc-co.com/
-https://www.mydome.jp/
+# 構造を調べたいページ（1 行 1 URL）。次に対応する候補: 国立京都国際会館・ATC
+https://www.icckyoto.or.jp/?post_type=event
+https://www.atc-co.com/event/

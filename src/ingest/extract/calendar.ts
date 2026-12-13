@@ -51,7 +51,28 @@ function dateCtx(ctx: ExtractContext): DateContext {
 
 // ---------- table ----------
 
+/** 開始日と終了日が別々の要素に入っているときは「開始〜終了」にまとめる */
+function dateTextOf(cell: HTMLElement | undefined, dctx: DateContext): string {
+  if (!cell) return "";
+  const kids = cell.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && parseDateRange(txt(c), dctx) !== null);
+  if (kids.length >= 2) return `${txt(kids[0])}〜${txt(kids[kids.length - 1])}`;
+  return txt(cell);
+}
+
+/** 月の切り替えボタンや日付だけの文字列は題名にしない */
+export function isDateOnlyLabel(t: string): boolean {
+  const s = t.replace(/\s+/g, "");
+  if (!s) return true;
+  return /^[0-9０-９年月日度\/.\-〜~～()（）月火水木金土日曜祝・,、]+$/.test(s) || /^(前|次|翌|先|今)(の)?月/.test(s);
+}
+
 function headerCells(table: HTMLElement): { cells: HTMLElement[]; headerRow: HTMLElement } | null {
+  // <thead> の直下に <th> を並べる（<tr> を省く）書き方もある
+  const thead = table.querySelector("thead");
+  if (thead) {
+    const direct = thead.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName === "TH");
+    if (direct.length >= 2) return { cells: direct, headerRow: thead };
+  }
   const rows = table.querySelectorAll("tr");
   for (const tr of rows.slice(0, 2)) {
     const ths = tr.querySelectorAll("th");
@@ -81,10 +102,10 @@ export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[
     });
     if (col.date === undefined || col.name === undefined) continue;
     for (const tr of table.querySelectorAll("tr")) {
-      if (tr === h.headerRow) continue;
+      if (tr === h.headerRow || isAncestor(h.headerRow, tr)) continue;
       const cells = tr.querySelectorAll("td, th").filter((c) => c.parentNode === tr);
       if (cells.length < 2) continue;
-      const dateText = txt(cells[col.date]);
+      const dateText = dateTextOf(cells[col.date], dctx);
       const nameCell = cells[col.name];
       const name = txt(nameCell);
       if (!name || !dateText) continue;
@@ -155,7 +176,7 @@ function titleIn(item: HTMLElement, dateText: string, base: string): TitleCandid
   // 飛び先のないリンク（問い合わせ先の装飾など）は題名の候補にしない
   const links = item.querySelectorAll("a").filter((a) => {
     const t = txt(a);
-    return t.length >= 3 && !NAV_WORDS.test(t) && t !== dateText && absUrl(a.getAttribute("href"), base) !== undefined;
+    return t.length >= 3 && !NAV_WORDS.test(t) && !isDateOnlyLabel(t) && t !== dateText && absUrl(a.getAttribute("href"), base) !== undefined;
   });
   // リンクの中に短いラベル（カテゴリ）と題名が分かれている場合は、長い方を題名にする
   const fromLink = (a: HTMLElement): TitleCandidate => {
@@ -168,7 +189,7 @@ function titleIn(item: HTMLElement, dateText: string, base: string): TitleCandid
   };
   if (heading) {
     const ht = txt(heading);
-    if (ht.length >= 3 && ht !== dateText && !parseDateRange(ht, { refDate: "2000-01-01" })) {
+    if (ht.length >= 3 && ht !== dateText && !isDateOnlyLabel(ht) && !parseDateRange(ht, { refDate: "2000-01-01" })) {
       const inner = heading.querySelector("a");
       if (inner) return fromLink(inner);
       const outer = heading.closest("a") as HTMLElement | null;
@@ -181,7 +202,7 @@ function titleIn(item: HTMLElement, dateText: string, base: string): TitleCandid
   }
   if (links.length) {
     const best = links.map(fromLink).sort((x, y) => y.text.length - x.text.length)[0];
-    if (best.text.length >= 3) return best;
+    if (best.text.length >= 3 && !isDateOnlyLabel(best.text)) return best;
   }
   return null;
 }
