@@ -19,6 +19,10 @@ export interface CalendarConfig {
   categorySelector?: string;
   /** 題名から取り除く文字列（正規表現） */
   stripFromName?: string;
+  /** 催事ページの URL がこの正規表現に合うものだけを残す（トップページのお知らせを除くなど） */
+  linkPattern?: string;
+  /** 会場内の場所（hall）がこの正規表現に合うものだけを残す（複合施設の一覧から会議場の分だけを取るなど） */
+  hallPattern?: string;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -59,10 +63,11 @@ function dateTextOf(cell: HTMLElement | undefined, dctx: DateContext): string {
   return txt(cell);
 }
 
-/** 月の切り替えボタンや日付だけの文字列は題名にしない */
+/** 月の切り替えボタンや日付だけの文字列、URL そのものは題名にしない */
 export function isDateOnlyLabel(t: string): boolean {
   const s = t.replace(/\s+/g, "");
   if (!s) return true;
+  if (/^(https?:\/\/|www\.)\S+$/i.test(s)) return true;
   return /^[0-9０-９年月日度\/.\-〜~～()（）月火水木金土日曜祝・,、]+$/.test(s) || /^(前|次|翌|先|今)(の)?月/.test(s);
 }
 
@@ -133,7 +138,7 @@ export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[
 // ---------- blocks ----------
 
 const BLOCK_TAGS = new Set(["li", "article", "section", "div", "dl", "tr", "tbody", "table", "ul", "a"]);
-const NAV_WORDS = /^(詳細|詳しく|もっと見る|more|read more|一覧|戻る|次へ|前へ|top|page top|公式サイト|公式|サイト|link|リンク|ホームページ|hp)$/i;
+const NAV_WORDS = /^(詳細|詳細を見る|詳細はこちら|詳しく|詳しくはこちら|もっと見る|more|read more|一覧|戻る|次へ|前へ|top|page top|公式サイト|公式|サイト|link|リンク|ホームページ|hp)$/i;
 
 function elementsWithDates(root: HTMLElement, dctx: DateContext): HTMLElement[] {
   // 日付として読める、もっとも小さい要素
@@ -274,17 +279,45 @@ function isAncestor(a: HTMLElement, b: Node): boolean {
 
 // ---------- selectors ----------
 
+/** 「開催日」「主催」などの項目名と値の組（th/td・dt/dd）を集める */
+function labeledFields(item: HTMLElement): { label: string; el: HTMLElement }[] {
+  const out: { label: string; el: HTMLElement }[] = [];
+  for (const lab of item.querySelectorAll("th, dt")) {
+    let v = lab.nextElementSibling as HTMLElement | null;
+    while (v && !["TD", "DD"].includes(v.tagName)) v = v.nextElementSibling as HTMLElement | null;
+    if (v) out.push({ label: txt(lab), el: v });
+  }
+  return out;
+}
+
+/** 要素の文字列から、中に入っている別の項目（日付・分類）の文字列を除く */
+function textWithout(el: HTMLElement | null, exclude: (HTMLElement | null)[]): string {
+  if (!el) return "";
+  let t = el.text;
+  for (const x of exclude) if (x && x !== el && isAncestor(el, x)) t = t.replace(x.text, " ");
+  return cleanText(t);
+}
+
 export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
-  if (!cfg.itemSelector || !cfg.nameSelector || !cfg.dateSelector) return [];
+  if (!cfg.itemSelector || !cfg.nameSelector) return [];
   const dctx = dateCtx(ctx);
   const out: RawEvent[] = [];
   for (const item of root.querySelectorAll(cfg.itemSelector)) {
-    const name = txt(item.querySelector(cfg.nameSelector));
-    const dateText = txt(item.querySelector(cfg.dateSelector));
-    if (!name || !dateText) continue;
+    const fields = labeledFields(item);
+    const field = (re: RegExp) => fields.find((f) => f.label.length <= 20 && re.test(f.label))?.el ?? null;
+    const dateEl = cfg.dateSelector ? item.querySelector(cfg.dateSelector) : field(HEADER_PATTERNS.date);
+    const catEl = cfg.categorySelector ? item.querySelector(cfg.categorySelector) : field(HEADER_PATTERNS.category);
+    const orgEl = cfg.organizerSelector ? item.querySelector(cfg.organizerSelector) : field(/^主催/);
+    const hallEl = cfg.hallSelector ? item.querySelector(cfg.hallSelector) : field(/^(会場|場所|使用施設|ホール)/);
+    const nameEl = item.querySelector(cfg.nameSelector);
+    const name = textWithout(nameEl, [dateEl, catEl]);
+    const dateText = dateTextOf(dateEl ?? undefined, dctx);
+    if (!name || !dateText || isDateOnlyLabel(name)) continue;
     const range = parseDateRange(dateText, dctx);
     if (!range) continue;
-    const link = cfg.linkSelector ? item.querySelector(cfg.linkSelector) : item.querySelector("a");
+    const link = cfg.linkSelector
+      ? item.querySelector(cfg.linkSelector)
+      : (nameEl?.querySelector("a") ?? (nameEl?.closest("a") as HTMLElement | null) ?? (item.tagName === "A" ? item : item.querySelector("a[href^=http]") ?? item.querySelector("a")));
     out.push({
       name,
       dateText,
@@ -293,9 +326,9 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
       startTime: range.startTime,
       endTime: range.endTime,
       url: absUrl(link?.getAttribute("href"), ctx.url),
-      organizerName: cfg.organizerSelector ? txt(item.querySelector(cfg.organizerSelector)) || undefined : undefined,
-      hall: cfg.hallSelector ? txt(item.querySelector(cfg.hallSelector)) || undefined : undefined,
-      hints: cfg.categorySelector ? [txt(item.querySelector(cfg.categorySelector))].filter(Boolean) : undefined,
+      organizerName: txt(orgEl) || undefined,
+      hall: txt(hallEl) || undefined,
+      hints: catEl ? [txt(catEl)].filter(Boolean) : undefined,
       extractor: "html:selectors",
     });
   }
@@ -313,11 +346,61 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
     events = extractTables(root, ctx);
     if (events.length === 0) events = extractBlocks(root, ctx);
   }
+  if (cfg.linkPattern) {
+    const re = new RegExp(cfg.linkPattern);
+    events = events.filter((e) => e.url && re.test(e.url));
+  }
+  if (cfg.hallPattern) {
+    const re = new RegExp(cfg.hallPattern);
+    events = events.filter((e) => e.hall && re.test(e.hall));
+  }
+  events = mergeDailyRepeats(events);
   if (cfg.stripFromName) {
     const re = new RegExp(cfg.stripFromName, "g");
     events = events.map((e) => ({ ...e, name: cleanText(e.name.replace(re, " ")) })).filter((e) => e.name);
   }
   return events;
+}
+
+/**
+ * 同じ催事が 1 日ずつ別の行に出るカレンダー（京セラドームなど）をまとめる。
+ * 名前と URL が同じで、日付が続いている（または重なる）ものを 1 件にする。完全に同じものは 1 件にする。
+ */
+export function mergeDailyRepeats(events: RawEvent[]): RawEvent[] {
+  const groups = new Map<string, RawEvent[]>();
+  const order: string[] = [];
+  for (const e of events) {
+    const k = `${e.name}|${e.url ?? ""}`;
+    if (!groups.has(k)) {
+      groups.set(k, []);
+      order.push(k);
+    }
+    groups.get(k)!.push(e);
+  }
+  const out: RawEvent[] = [];
+  for (const k of order) {
+    const list = groups.get(k)!.filter((e) => e.start).sort((a, b) => a.start!.localeCompare(b.start!));
+    let cur = null as RawEvent | null;
+    for (const e of list) {
+      const end = e.end ?? e.start!;
+      const prev = cur as RawEvent | null;
+      if (prev && e.start! <= nextDay(prev.end ?? prev.start!)) {
+        if (end > (prev.end ?? prev.start!)) cur = { ...prev, end };
+        continue;
+      }
+      if (cur) out.push(cur);
+      cur = { ...e, end };
+    }
+    if (cur) out.push(cur);
+    out.push(...groups.get(k)!.filter((e) => !e.start));
+  }
+  return out;
+}
+
+function nextDay(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
 
 /** 「次へ」のページ送りリンクを探す */

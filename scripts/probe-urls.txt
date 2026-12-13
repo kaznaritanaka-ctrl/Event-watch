@@ -1,7 +1,11 @@
 #quiet
-https://www.atc-co.com/wp-json/atc/v1/
-https://kc-i.jp/event/
-https://kc-i.jp/Calendar/index.html@@関西スポーツ振興@@5
-https://www.pulseplaza.jp/event/index.php@@Cycle@@6
-https://www.pulseplaza.jp/event/index.php?y=2027&m=2
-https://www.kyoceradome-osaka.jp/schedule/?yearId=2026&monthId=12&type=skyhall
+src:s-icc-kyoto
+src:s-knowledge-capital
+src:s-pulse-plaza
+src:s-nara-cc
+src:s-mydome
+src:s-atc
+src:s-kyocera-dome-arena
+src:s-kyocera-dome-skyhall
+src:s-gco-calendar
+src:s-kobe-cc-calendar

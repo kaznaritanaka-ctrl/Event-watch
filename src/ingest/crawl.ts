@@ -14,7 +14,7 @@ import { nowIso, jstDate } from "../lib/time";
 
 interface SourceConfig {
   calendar?: CalendarConfig;
-  /** 月別ページ: {yyyy} {mm} を置き換える。count は今月を含む月数 */
+  /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
@@ -41,7 +41,7 @@ function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[]
       m = 1;
       y++;
     }
-    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")));
+    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m)));
   }
   return urls;
 }

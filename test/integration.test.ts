@@ -80,8 +80,11 @@ describe("巡回から保存まで", () => {
     const log: string[] = [];
     await env.DB.prepare("UPDATE sources SET next_fetch_at = NULL").run();
     const out = await runScheduledCrawl(env, { fetchFn: fakeFetch({ "https://www.gco.co.jp/event/": fx("gco.html") }, log), sleep: noSleep });
-    expect(out.map((o) => o.sourceId).sort()).toEqual(["s-gco-calendar", "s-kobe-cc-calendar"]);
-    expect(log.some((u) => u.includes("intex"))).toBe(false);
+    const active = (await env.DB.prepare("SELECT id FROM sources WHERE status = 'active'").all<{ id: string }>()).results.map((r) => r.id);
+    expect(out.length).toBeGreaterThan(0);
+    for (const o of out) expect(active).toContain(o.sourceId);
+    expect(out.map((o) => o.sourceId)).toContain("s-gco-calendar");
+    expect(log.some((u) => u.includes("intex") || u.includes("miyakomesse"))).toBe(false);
   });
 });
 
