@@ -3,7 +3,7 @@
 //
 //   npx tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site --base https://<user>.github.io/<repo> [--no-crawl]
 //
-// 書き出すもの: index.html、llms.txt、openapi.json、v1/events.json、v1/events.ics、
+// 書き出すもの: index.html、e/{id}/index.html（イベントごとのページ）、embed/（埋め込み）、sitemap.xml、public/ の中身、llms.txt、openapi.json、v1/events.json、v1/events.ics、
 // v1/events/{id}.json と .ics、v1/taxonomy/{areas,genres}.json、v1/venues.json、v1/sources.json
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -13,7 +13,12 @@ import { crawlSource } from "../src/ingest/crawl";
 import { searchEvents, getEvent, type EventWithVenue } from "../src/api/search";
 import { toEventJson } from "../src/api/format";
 import { buildIcal } from "../src/api/ical";
-import { renderIndexPage } from "../src/api/page";
+import { renderListPage } from "../src/web/list";
+import { renderEventPage } from "../src/web/event";
+import { renderEmbedPage, renderEmbedHelp } from "../src/web/embed";
+import { sitemapXml } from "../src/api/routes";
+import { allVenues } from "../src/db";
+import { cpSync, existsSync } from "node:fs";
 import type { Env } from "../src/env";
 import type { SourceRow } from "../src/db";
 
@@ -66,7 +71,13 @@ async function main() {
   const generatedAt = new Date().toISOString();
   const host = new URL(base).host;
 
-  write("index.html", renderIndexPage(upcoming.filter((e) => e.status !== "cancelled"), {}, base, null, { staticPreview: { generatedAt: generatedAt.slice(0, 16).replace("T", " ") + " UTC" } }));
+  const staticPreview = { generatedAt: new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16).replace("T", " ") + " JST" };
+  write("index.html", renderListPage(upcoming, base, { staticPreview }));
+  write("embed/index.html", renderEmbedPage(upcoming, base));
+  write("embed/help/index.html", renderEmbedHelp(base, (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name }))));
+  write("sitemap.xml", sitemapXml(base, upcoming));
+  write("robots.txt", `User-agent: *\nAllow: /\nDisallow: /embed/\nSitemap: ${base}/sitemap.xml\n`);
+  if (existsSync("public")) cpSync("public", out, { recursive: true });
   write(
     "v1/events.json",
     JSON.stringify({ generated_at: generatedAt, note: "静的プレビューのスナップショット。検索 API は公開ドメインの決定後に提供する。", count: upcoming.length, items: upcoming.map((e) => toEventJson(e, base)) }, null, 2),
@@ -76,6 +87,9 @@ async function main() {
     const full = (await getEvent(env.DB, e.id))!;
     write(`v1/events/${e.id}.json`, JSON.stringify(toEventJson(full, base), null, 2));
     write(`v1/events/${e.id}.ics`, buildIcal([full], { calName: full.name, base, host }));
+    // イベントごとのページ（固定 URL）。同じ会場のこれからの催事も載せる
+    const related = full.venue_id ? upcoming.filter((r) => r.venue_id === full.venue_id) : [];
+    write(`e/${e.id}/index.html`, renderEventPage(full, base, { staticPreview, related }));
   }
   write("v1/taxonomy/areas.json", await api("/v1/taxonomy/areas"));
   write("v1/taxonomy/genres.json", await api("/v1/taxonomy/genres"));

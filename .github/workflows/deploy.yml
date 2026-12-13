@@ -1,0 +1,51 @@
+# Cloudflare Workers へのデプロイ（event.ai-investment-research.net）。
+# リポジトリの Secrets に CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID があるときだけ動く。
+# D1 データベースが無ければ作り、マイグレーションと種データ（upsert）を流してからデプロイする。
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID が未設定のため、デプロイを飛ばします"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci && npm test
+      - if: steps.check.outputs.skip != 'true'
+        name: D1 データベースを用意し、ID を設定に書き込む
+        run: node scripts/ensure-d1.mjs expograph
+      - if: steps.check.outputs.skip != 'true'
+        name: マイグレーションと種データ
+        run: |
+          npx wrangler d1 migrations apply expograph --remote
+          npx wrangler d1 execute expograph --remote --file seed/seed.sql
+      - if: steps.check.outputs.skip != 'true'
+        name: デプロイ
+        run: npx wrangler deploy --var PUBLIC_BASE_URL:https://event.ai-investment-research.net
