@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { extractCalendar, findNextPage } from "../src/ingest/extract/calendar";
+import { extractCalendar, findNextPage, mergeDailyRepeats } from "../src/ingest/extract/calendar";
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
 
@@ -63,5 +63,65 @@ describe("月の切り替えスライダー", () => {
       </section></main></body></html>`;
     const ev = extractCalendar(html, { mode: "blocks" }, { url: "https://www.gco.co.jp/event/", refDate: "2026-12-01" });
     expect(ev.map((e) => [e.name, e.start])).toEqual([["関西ものづくりAI・IoT展", "2026-12-02"]]);
+  });
+});
+
+describe("会場ごとの設定（selectors）", () => {
+  const ctx = (url: string) => ({ url, refDate: "2026-12-01" });
+
+  it("題名と「開催日」の表を読む（国立京都国際会館型）", () => {
+    const html = `<div class="kicc-EventArchive__List"><div class="kicc-EventArchive__Item">
+      <div class="kicc-EventArchive__ItemTitle">第56回日本皮膚免疫アレルギー学会学術大会</div>
+      <div class="kicc-EventArchive__ItemData"><table><tbody>
+        <tr><th>開催日</th><td>2026年12月18日（金）～20日（日）</td></tr>
+        <tr><th>連絡先</th><td>運営事務局 E-mail：info@example.jp</td></tr>
+        <tr><th>URL</th><td><a href="https://jscia56.example.jp/">https://jscia56.example.jp/</a></td></tr>
+      </tbody></table></div></div></div>`;
+    const ev = extractCalendar(html, { mode: "selectors", itemSelector: "div.kicc-EventArchive__Item", nameSelector: ".kicc-EventArchive__ItemTitle" }, ctx("https://www.icckyoto.or.jp/?post_type=event&ondate=2026-12"));
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ name: "第56回日本皮膚免疫アレルギー学会学術大会", start: "2026-12-18", end: "2026-12-20", url: "https://jscia56.example.jp/" });
+  });
+
+  it("定義リストの「開催日」を読む（奈良県コンベンションセンター型）", () => {
+    const html = `<div class="event_data"><h4><a href="https://ipb.example.jp/">第42回国際生物学賞受賞記念講演会・シンポジウム</a></h4>
+      <dl><dt>開催日</dt><dd>2026年12月19日（土）～ 12月20日（日）</dd><dt>問合せ</dt><dd>奈良先端科学技術大学院大学</dd></dl></div>`;
+    const ev = extractCalendar(html, { mode: "selectors", itemSelector: "div.event_data", nameSelector: "h4" }, ctx("https://nara-cc.jp/"));
+    expect(ev[0]).toMatchObject({ name: "第42回国際生物学賞受賞記念講演会・シンポジウム", start: "2026-12-19", end: "2026-12-20", url: "https://ipb.example.jp/" });
+  });
+
+  it("題名の要素に入った日付と分類の文字列を題名から除く（マイドームおおさか型）", () => {
+    const html = `<ul><li class="splide__slide"><a href="https://tomica.example.jp/"><p class="-txt"> TOMICA OWNERS MEETING <time>2026.12.25 〜12.27</time><br><span class="c-txt-ctg">イベント</span></p></a></li></ul>`;
+    const ev = extractCalendar(html, { mode: "selectors", itemSelector: "li.splide__slide", nameSelector: "p.-txt", dateSelector: "time", categorySelector: "span.c-txt-ctg" }, ctx("https://www.mydome.jp/"));
+    expect(ev[0]).toMatchObject({ name: "TOMICA OWNERS MEETING", start: "2026-12-25", end: "2026-12-27", url: "https://tomica.example.jp/", hints: ["イベント"] });
+  });
+
+  it("複合施設の一覧から会場内の場所で絞る（ナレッジキャピタル型）", () => {
+    const card = (place: string, title: string, href: string) =>
+      `<a class="card-list-block" href="${href}"><p class="card-list-block__name">${place}</p><p class="card-list-block__ttl">${title}</p><p class="card-list-block__period"><time>2026.12.12</time><time>2026.12.13</time></p></a>`;
+    const html = card("無印良品", "チョコレート試食会", "/event/1/") + card("ナレッジキャピタルコングレコンベンションセンター", "あましん Green Tech 2026", "/event/2/");
+    const ev = extractCalendar(
+      html,
+      { mode: "selectors", itemSelector: "a.card-list-block", nameSelector: ".card-list-block__ttl", dateSelector: ".card-list-block__period", hallSelector: ".card-list-block__name", hallPattern: "ナレッジ|コングレ" },
+      ctx("https://kc-i.jp/Calendar/index.html"),
+    );
+    expect(ev.map((e) => [e.name, e.start, e.end, e.url])).toEqual([["あましん Green Tech 2026", "2026-12-12", "2026-12-13", "https://kc-i.jp/event/2/"]]);
+  });
+
+  it("リンク先で絞る（トップページのお知らせを除く）", () => {
+    const html = `<ul><li><span>2026年12月19日〜20日</span><a href="https://www.atc-co.com/event/bazaar/">アート&てづくりバザール</a></li>
+      <li><span>2026年12月11日</span><a href="https://www.atc-co.com/blog/xmas/">クリスマスの過ごし方</a></li></ul>`;
+    const ev = extractCalendar(html, { mode: "blocks", linkPattern: "atc-co\\.com/event/" }, ctx("https://www.atc-co.com/"));
+    expect(ev.map((e) => e.name)).toEqual(["アート&てづくりバザール"]);
+  });
+});
+
+describe("1 日ずつ並ぶ表示をまとめる", () => {
+  it("名前と URL が同じで日付が続くものを 1 件にする", () => {
+    const d = (start: string) => ({ name: "JSBC SNOWTOWN", url: "https://x.example/", start, end: start, extractor: "html:blocks" });
+    const out = mergeDailyRepeats([d("2026-12-01"), d("2026-12-02"), d("2026-12-03"), d("2026-12-10"), d("2026-12-10")]);
+    expect(out.map((e) => [e.start, e.end])).toEqual([
+      ["2026-12-01", "2026-12-03"],
+      ["2026-12-10", "2026-12-10"],
+    ]);
   });
 });

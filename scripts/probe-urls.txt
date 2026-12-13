@@ -1,3 +1,11 @@
-# 構造を調べたいページ（1 行 1 URL。「URL@@文字列」でその周りだけ）
-https://www.gco.co.jp/event/
-https://kobe-cc.jp/ja/visitors/upcoming-events/
+#quiet
+src:s-icc-kyoto
+src:s-knowledge-capital
+src:s-pulse-plaza
+src:s-nara-cc
+src:s-mydome
+src:s-atc
+src:s-kyocera-dome-arena
+src:s-kyocera-dome-skyhall
+src:s-gco-calendar
+src:s-kobe-cc-calendar

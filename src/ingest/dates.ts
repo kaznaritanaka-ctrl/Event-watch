@@ -199,8 +199,8 @@ export function contextFromUrl(url: string): { year?: number; month?: number } {
       const m = v.match(/^(20\d{2})[-/]?(\d{2})$/);
       if (m) return { year: +m[1], month: +m[2] };
     }
-    const y = u.searchParams.get("ey") ?? u.searchParams.get("year") ?? u.searchParams.get("y");
-    const mo = u.searchParams.get("em") ?? u.searchParams.get("month") ?? u.searchParams.get("m");
+    const y = u.searchParams.get("ey") ?? u.searchParams.get("yearId") ?? u.searchParams.get("year") ?? u.searchParams.get("y");
+    const mo = u.searchParams.get("em") ?? u.searchParams.get("monthId") ?? u.searchParams.get("month") ?? u.searchParams.get("m");
     if (y && /^20\d{2}$/.test(y)) return { year: +y, month: mo && /^\d{1,2}$/.test(mo) ? +mo : undefined };
   } catch {
     /* 無視 */

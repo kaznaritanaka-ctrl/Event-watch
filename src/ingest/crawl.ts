@@ -6,7 +6,7 @@ import { Fetcher, type FetchFn } from "./fetcher";
 import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
-import { extractCalendar, findNextPage, type CalendarConfig } from "./extract/calendar";
+import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass } from "./extract/apis";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -14,7 +14,7 @@ import { nowIso, jstDate } from "../lib/time";
 
 interface SourceConfig {
   calendar?: CalendarConfig;
-  /** 月別ページ: {yyyy} {mm} を置き換える。count は今月を含む月数 */
+  /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
@@ -41,7 +41,7 @@ function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[]
       m = 1;
       y++;
     }
-    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")));
+    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m)));
   }
   return urls;
 }
@@ -115,6 +115,8 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       url = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
     }
   }
+  // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる
+  if (source.kind === "html") return { events: mergeDailyRepeats(events), hashInput, ...meta, pageUrl: source.url };
   return { events, hashInput, ...meta, pageUrl: source.url };
 }
 

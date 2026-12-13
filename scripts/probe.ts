@@ -4,6 +4,38 @@ import { parse, HTMLElement } from "node-html-parser";
 import { extractCalendar } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
+import { readFileSync } from "node:fs";
+
+const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
+
+async function getHtml(url: string): Promise<{ status: number; html: string; type: string }> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA } });
+  const type = res.headers.get("content-type") ?? "";
+  return { status: res.status, html: decodeBody(new Uint8Array(await res.arrayBuffer()), type), type };
+}
+
+async function probeSource(id: string) {
+  const all = JSON.parse(readFileSync("data/sources.json", "utf8")).sources as any[];
+  const src = all.find((x) => x.id === id);
+  if (!src) return console.log(`===== src:${id} が見つからない`);
+  const cfg = src.config ?? {};
+  const now = new Date();
+  const urls = [src.url];
+  if (cfg.months) {
+    const d = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    urls.push(cfg.months.template.replace("{yyyy}", String(d.getFullYear())).replace("{mm}", String(d.getMonth() + 1).padStart(2, "0")).replace("{m}", String(d.getMonth() + 1)));
+  }
+  for (const url of urls) {
+    try {
+      const { status, html } = await getHtml(url);
+      const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
+      console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
+      for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+    } catch (e) {
+      console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
+    }
+  }
+}
 
 function outline(el: HTMLElement, depth: number, out: string[]) {
   if (out.length > 600) return;
@@ -17,37 +49,75 @@ function outline(el: HTMLElement, depth: number, out: string[]) {
 }
 
 // 引数は URL。「URL@@文字列」と書くと、その文字列を含む要素の周り（4 階層上）だけを出す
-for (const arg of process.argv.slice(2)) {
-  const [url, find] = arg.split("@@");
+// 引数が .txt なら 1 行 1 件で読む（「#」で始まる行は飛ばす）。
+// 「src:<ソースID>」と書くと、data/sources.json の設定でそのソースを読んだ結果を出す。
+const args = process.argv.slice(2).flatMap((a) =>
+  a.endsWith(".txt") ? readFileSync(a, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [a],
+);
+for (const arg of args) {
+  if (arg.startsWith("src:")) {
+    await probeSource(arg.slice(4));
+    continue;
+  }
+  const [url, find, up] = arg.split("@@");
   try {
-    await probe(url, find);
+    await probe(url, find, up ? Number(up) : 4);
   } catch (e) {
     console.log(`===== ${url} 取得失敗: ${(e as Error).message} ${String((e as any).cause?.code ?? "")}`);
   }
 }
 
-async function probe(url: string, find?: string) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)" } });
-  const html = decodeBody(new Uint8Array(await res.arrayBuffer()), res.headers.get("content-type"));
-  console.log(`===== ${url} (HTTP ${res.status}, ${html.length} chars)`);
+async function probe(url: string, find?: string, up = 4) {
+  const { status, html, type } = await getHtml(url);
+  console.log(`===== ${url} (HTTP ${status}, ${type}, ${html.length} chars)`);
+  if (/json|calendar/.test(type) || /^\s*[\[{]/.test(html)) {
+    console.log(html.slice(0, 3000));
+    return;
+  }
+  // 一覧を JavaScript で読み込むページのために、データの取得先らしい URL を出す
+  const endpoints = new Set<string>();
+  for (const m of html.matchAll(/["'(]((?:https?:)?\/[^"'()\s]*(?:\.json|\/api\/|ajax|wp-json|feed|\.ics|\.php\?)[^"'()\s]*)["')]/gi)) endpoints.add(m[1]);
+  if (endpoints.size) console.log(`----- データの取得先らしい URL: ${[...endpoints].slice(0, 20).join(" , ")}`);
   const root = parse(html);
   const out: string[] = [];
   if (find) {
     const hits = root.querySelectorAll("*").filter((e) => e.childNodes.some((c) => !(c instanceof HTMLElement) && c.text.includes(find)));
     for (const h of hits.slice(0, 3)) {
       let a: HTMLElement = h;
-      for (let i = 0; i < 4 && a.parentNode instanceof HTMLElement; i++) a = a.parentNode;
+      for (let i = 0; i < up && a.parentNode instanceof HTMLElement; i++) a = a.parentNode;
       out.push(`--- 「${find}」の周り`);
       outline(a, 0, out);
     }
   }
-  const main = find ? null : root.querySelector("main");
+  const quiet = process.env.PROBE_QUIET === "1";
+  const main = find || quiet ? null : root.querySelector("main");
   if (main) outline(main, 0, out);
-  if (!find && out.length < 30) {
+  if (!find && !quiet && out.length < 30) {
     out.length = 0;
     outline(root.querySelector("body") ?? root, 0, out);
   }
   console.log(out.join("\n"));
+  // 催事の一覧らしいリンク（巡回先を探すため）
+  const evLinks = new Map<string, string>();
+  for (const a of root.querySelectorAll("a")) {
+    const t = a.text.replace(/\s+/g, " ").trim().slice(0, 40);
+    const href = a.getAttribute("href") ?? "";
+    if (/イベント|催事|催し|行事|スケジュール|カレンダー|開催予定|event|schedule|calendar/i.test(t + " " + href)) {
+      try {
+        const u = new URL(href, url).toString();
+        if (!evLinks.has(u)) evLinks.set(u, t);
+      } catch {}
+    }
+  }
+  console.log(`----- 催事らしいリンク: ${evLinks.size}`);
+  for (const [u, t] of [...evLinks].slice(0, 25)) console.log(`  ${t} -> ${u}`);
+  try {
+    const r = await fetch(new URL("/robots.txt", url), { signal: AbortSignal.timeout(10000) });
+    const body = r.ok ? (await r.text()).split("\n").filter((l) => /^(user-agent|disallow|allow|crawl-delay)/i.test(l.trim())).slice(0, 15).join(" | ") : "";
+    console.log(`----- robots.txt: HTTP ${r.status} ${body}`);
+  } catch (e) {
+    console.log(`----- robots.txt: 取得失敗 ${(e as Error).message}`);
+  }
   const ctx = { url, refDate: new Date().toISOString().slice(0, 10) };
   console.log("----- jsonld:", JSON.stringify(extractJsonLd(html, ctx)).slice(0, 2000));
   for (const mode of ["table", "blocks"] as const) {
