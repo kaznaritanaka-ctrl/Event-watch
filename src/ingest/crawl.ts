@@ -1,0 +1,194 @@
+// 巡回: 期限の来たソースを選び、取得 → 抽出 → 正規化・重複排除 → 保存 を行う。
+import type { Env } from "../env";
+import type { SourceRow } from "../db";
+import type { RawEvent } from "./types";
+import { Fetcher, type FetchFn } from "./fetcher";
+import { extractJsonLd } from "./extract/jsonld";
+import { extractIcs } from "./extract/ics";
+import { extractRss } from "./extract/rss";
+import { extractCalendar, findNextPage, type CalendarConfig } from "./extract/calendar";
+import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { storeEvents, loadLookup, type StoreResult } from "./store";
+import { sha256Hex, ulid } from "../lib/ids";
+import { nowIso, jstDate } from "../lib/time";
+
+interface SourceConfig {
+  calendar?: CalendarConfig;
+  /** 月別ページ: {yyyy} {mm} を置き換える。count は今月を含む月数 */
+  months?: { template: string; count: number };
+  maxPagesPerMonth?: number;
+  venueFromHall?: boolean;
+  prefectures?: string[];
+}
+
+export interface CrawlOutcome {
+  sourceId: string;
+  outcome: "ok" | "not_modified" | "robots_disallowed" | "error" | "skipped";
+  extracted: number;
+  store?: StoreResult;
+  message?: string;
+  httpStatus?: number;
+}
+
+function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
+  const urls = [baseUrl];
+  if (!cfg.months) return urls;
+  let y = Number(today.slice(0, 4));
+  let m = Number(today.slice(5, 7));
+  for (let i = 1; i < cfg.months.count; i++) {
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")));
+  }
+  return urls;
+}
+
+async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env): Promise<{ events: RawEvent[]; hashInput: string; httpStatus?: number; disallowed?: boolean; etag?: string | null; lastModified?: string | null; notModified?: boolean; pageUrl: string }> {
+  const refDate = jstDate();
+  const events: RawEvent[] = [];
+  let hashInput = "";
+
+  if (source.kind === "doorkeeper") {
+    for (const pref of cfg.prefectures ?? []) {
+      const u = new URL(source.url);
+      u.searchParams.set("prefecture", pref);
+      u.searchParams.set("since", new Date().toISOString());
+      u.searchParams.set("sort", "starts_at");
+      u.searchParams.set("locale", "ja");
+      const r = await fetcher.get(u.toString(), undefined, "application/json");
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body) continue;
+      hashInput += r.body;
+      events.push(...mapDoorkeeper(JSON.parse(r.body)));
+    }
+    return { events, hashInput, pageUrl: source.url };
+  }
+
+  if (source.kind === "connpass") {
+    if (!env.CONNPASS_API_KEY) throw new Error("CONNPASS_API_KEY が未設定");
+    for (const pref of cfg.prefectures ?? []) {
+      const u = new URL(source.url);
+      u.searchParams.set("prefecture", pref);
+      u.searchParams.set("count", "100");
+      u.searchParams.set("order", "2");
+      // connpass は API キーをヘッダーで渡す。Fetcher を通すと robots.txt と間隔は守られる
+      const r = await fetcherGetWithHeader(fetcher, u.toString(), { "X-API-Key": env.CONNPASS_API_KEY });
+      if (!r) continue;
+      hashInput += r;
+      events.push(...mapConnpass(JSON.parse(r)));
+    }
+    return { events, hashInput, pageUrl: source.url };
+  }
+
+  // html / ics / rss
+  const pages = source.kind === "html" ? monthPages(cfg, source.url, refDate) : [source.url];
+  let first = true;
+  let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean } = {};
+  for (const startUrl of pages) {
+    let url: string | undefined = startUrl;
+    const seen = new Set<string>();
+    for (let p = 0; url && p < (cfg.maxPagesPerMonth ?? 1) && !seen.has(url); p++) {
+      seen.add(url);
+      if (fetcher.budget.remaining <= 1) break;
+      const single = pages.length === 1 && (cfg.maxPagesPerMonth ?? 1) === 1;
+      const r = await fetcher.get(url, single ? { etag: source.etag, lastModified: source.last_modified } : undefined);
+      if (first) {
+        meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, notModified: r.notModified };
+        first = false;
+        if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+        if (r.notModified) return { events, hashInput, ...meta, pageUrl: source.url };
+        if (!r.body) throw new Error(`HTTP ${r.status}`);
+      }
+      if (!r.body) break;
+      hashInput += r.body.replace(/\s+/g, " ");
+      const ctx = { url, refDate };
+      if (source.kind === "ics") events.push(...extractIcs(r.body, ctx));
+      else if (source.kind === "rss") events.push(...extractRss(r.body, ctx));
+      else {
+        // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
+        const ld = extractJsonLd(r.body, ctx);
+        events.push(...(ld.length ? ld : extractCalendar(r.body, cfg.calendar ?? {}, ctx)));
+      }
+      url = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
+    }
+  }
+  return { events, hashInput, ...meta, pageUrl: source.url };
+}
+
+async function fetcherGetWithHeader(fetcher: Fetcher, url: string, headers: Record<string, string>): Promise<string | null> {
+  const r = await fetcher.get(url, undefined, "application/json", headers);
+  return r.body;
+}
+
+export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void> }): Promise<CrawlOutcome> {
+  const started = nowIso();
+  const cfg: SourceConfig = JSON.parse(source.config || "{}");
+  const fetcher = new Fetcher({ db: env.DB, contactUrl: env.CONTACT_URL, fetchFn: opts.fetchFn, budget: opts.budget, sleep: opts.sleep });
+  let outcome: CrawlOutcome;
+  try {
+    const r = await extractSource(source, cfg, fetcher, env);
+    if (r.disallowed) {
+      outcome = { sourceId: source.id, outcome: "robots_disallowed", extracted: 0, message: "robots.txt で禁止" };
+      await env.DB.prepare("UPDATE sources SET robots_status = 'disallowed' WHERE id = ?1").bind(source.id).run();
+    } else if (r.notModified) {
+      outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: 304 };
+    } else {
+      const hash = await sha256Hex(r.hashInput);
+      if (hash === source.content_hash) {
+        outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: r.httpStatus };
+      } else {
+        const lookup = await loadLookup(env.DB);
+        const store = await storeEvents(env.DB, source, r.events, r.pageUrl, lookup);
+        outcome = { sourceId: source.id, outcome: "ok", extracted: r.events.length, store, httpStatus: r.httpStatus };
+        // 取得件数が前回の半分未満に減ったら、パーサーが壊れた可能性がある
+        if (source.last_count !== null && source.last_count >= 5 && r.events.length < source.last_count / 2) {
+          console.warn(JSON.stringify({ alert: "extracted_count_drop", source: source.id, prev: source.last_count, now: r.events.length }));
+        }
+        await env.DB.prepare("UPDATE sources SET content_hash = ?2, prev_count = last_count, last_count = ?3, robots_status = 'allowed' WHERE id = ?1")
+          .bind(source.id, hash, r.events.length)
+          .run();
+      }
+      await env.DB.prepare("UPDATE sources SET etag = ?2, last_modified = ?3 WHERE id = ?1").bind(source.id, r.etag ?? null, r.lastModified ?? null).run();
+    }
+  } catch (e) {
+    outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: String((e as Error)?.message ?? e).slice(0, 500) };
+  }
+
+  const failed = outcome.outcome === "error";
+  const failures = failed ? source.consecutive_failures + 1 : 0;
+  // 失敗が続くソースは間隔を広げる（最大 7 日）
+  const hours = failed ? Math.min(168, source.frequency_hours * 2 ** Math.min(failures - 1, 3)) : source.frequency_hours;
+  const next = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+  await env.DB.prepare("UPDATE sources SET last_fetched_at = ?2, next_fetch_at = ?3, last_error = ?4, consecutive_failures = ?5 WHERE id = ?1")
+    .bind(source.id, started, next, failed ? outcome.message ?? null : null, failures)
+    .run();
+  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+    .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null)
+    .run();
+  console.log(JSON.stringify({ crawl: outcome }));
+  return outcome;
+}
+
+/** Cron から呼ぶ。期限の来た active なソースを優先度順に処理する */
+export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> } = {}): Promise<CrawlOutcome[]> {
+  const limit = Number(env.SOURCES_PER_RUN ?? "8");
+  const due = (
+    await env.DB.prepare(
+      `SELECT * FROM sources WHERE status = 'active' AND tos_status != 'ng' AND (next_fetch_at IS NULL OR next_fetch_at <= ?1)
+       ORDER BY priority ASC, COALESCE(next_fetch_at, '') ASC LIMIT ?2`,
+    )
+      .bind(nowIso(), limit)
+      .all<SourceRow>()
+  ).results;
+  // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
+  const budget = { remaining: 45 };
+  const out: CrawlOutcome[] = [];
+  for (const s of due) {
+    if (budget.remaining <= 2) break;
+    out.push(await crawlSource(env, s, { ...opts, budget }));
+  }
+  return out;
+}

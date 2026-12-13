@@ -1,0 +1,221 @@
+// 検索のロジック。REST API・MCP・iCal・ウォッチはすべてここを通る。
+import areasData from "../../data/areas.json";
+import { GENRES, expandGenre } from "../ingest/classify";
+import { jstDate } from "../lib/time";
+import type { EventRow } from "../db";
+
+export interface SearchParams {
+  area?: string;
+  pref?: string;
+  near?: string; // "lat,lng"
+  radius_km?: string;
+  genre?: string;
+  audience?: string;
+  admission?: string;
+  free?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  min_confidence?: string;
+  updated_since?: string;
+  include_cancelled?: string;
+  venue_id?: string;
+  organizer_id?: string;
+  limit?: string;
+  cursor?: string;
+}
+
+export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
+  "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "q", "min_confidence",
+  "updated_since", "include_cancelled", "venue_id", "organizer_id", "limit", "cursor",
+];
+
+export class BadRequest extends Error {}
+
+interface AreaDef {
+  id: string;
+  name: string;
+  name_en?: string;
+  level: string;
+  parent_id?: string;
+  code?: string;
+  aliases?: string[];
+}
+export const AREAS: AreaDef[] = areasData.areas as AreaDef[];
+export const AREA_VERSION: string = areasData.version;
+
+/** エリア ID または名称（「関西」「大阪」など）を、府県コードと市区町村コードの条件にする */
+export function resolveArea(input: string): { prefs: string[]; cities: string[]; area: AreaDef } {
+  const key = input.trim().normalize("NFKC").toLowerCase();
+  const area =
+    AREAS.find((a) => a.id === key) ??
+    AREAS.find((a) => a.name === input.trim() || a.name_en?.toLowerCase() === key || a.aliases?.some((x) => x.toLowerCase() === key)) ??
+    AREAS.find((a) => a.code === key);
+  if (!area) throw new BadRequest(`unknown area: ${input}（GET /v1/taxonomy/areas で一覧を確認できます）`);
+  if (area.level === "city") return { prefs: [], cities: [area.code!], area };
+  if (area.level === "prefecture") return { prefs: [area.code!], cities: [], area };
+  // 国・地方: 子孫の都道府県
+  const prefs: string[] = [];
+  const walk = (id: string) => {
+    for (const a of AREAS.filter((x) => x.parent_id === id)) {
+      if (a.level === "prefecture") prefs.push(a.code!);
+      else walk(a.id);
+    }
+  };
+  walk(area.id);
+  return { prefs, cities: [], area };
+}
+
+/** ジャンル ID または名称を、子孫を含む ID の集合にする */
+export function resolveGenres(input: string): string[] {
+  const out = new Set<string>();
+  for (const part of input.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const g = GENRES.find((x) => x.id === part) ?? GENRES.find((x) => x.name === part || x.name_en?.toLowerCase() === part.toLowerCase()) ?? GENRES.find((x) => x.name.includes(part));
+    if (!g) throw new BadRequest(`unknown genre: ${part}（GET /v1/taxonomy/genres で一覧を確認できます）`);
+    for (const id of expandGenre(g.id)) out.add(id);
+  }
+  return [...out];
+}
+
+function encodeCursor(row: { start_date: string; id: string }): string {
+  return btoa(`${row.start_date}|${row.id}`).replace(/=+$/, "");
+}
+function decodeCursor(c: string): { start_date: string; id: string } {
+  try {
+    const [start_date, id] = atob(c).split("|");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start_date) || !id) throw new Error();
+    return { start_date, id };
+  } catch {
+    throw new BadRequest("invalid cursor");
+  }
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export interface EventWithVenue extends EventRow {
+  v_name: string | null;
+  v_address: string | null;
+  v_lat: number | null;
+  v_lng: number | null;
+  v_area_id: string | null;
+  v_url: string | null;
+  o_name: string | null;
+  o_url: string | null;
+  source_count: number;
+}
+
+export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_address, v.lat AS v_lat, v.lng AS v_lng, v.area_id AS v_area_id, v.url AS v_url,
+  o.name AS o_name, o.url AS o_url,
+  (SELECT COUNT(DISTINCT source_id) FROM observations ob WHERE ob.event_id = e.id) AS source_count
+  FROM events e LEFT JOIN venues v ON v.id = e.venue_id LEFT JOIN organizers o ON o.id = e.organizer_id`;
+
+export async function searchEvents(db: D1Database, p: SearchParams): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  const bind = (v: unknown) => {
+    binds.push(v);
+    return `?${binds.length}`;
+  };
+  const applied: Record<string, unknown> = {};
+
+  const from = p.from ?? (p.updated_since ? undefined : jstDate());
+  if (from) {
+    if (!DATE_RE.test(from)) throw new BadRequest("from は YYYY-MM-DD");
+    where.push(`e.end_date >= ${bind(from)}`);
+    applied.from = from;
+  }
+  if (p.to) {
+    if (!DATE_RE.test(p.to)) throw new BadRequest("to は YYYY-MM-DD");
+    where.push(`e.start_date <= ${bind(p.to)}`);
+    applied.to = p.to;
+  }
+  if (p.area) {
+    const a = resolveArea(p.area);
+    applied.area = a.area.id;
+    if (a.cities.length) where.push(`e.city_code IN (${a.cities.map(bind).join(",")})`);
+    else if (a.prefs.length) where.push(`(e.pref_code IN (${a.prefs.map(bind).join(",")}) OR e.attendance_mode = 'online')`);
+  }
+  if (p.pref) {
+    const codes = p.pref.split(",").map((s) => s.trim()).filter(Boolean).map((s) => (/^\d{1,2}$/.test(s) ? s.padStart(2, "0") : resolveArea(s).prefs[0]));
+    where.push(`e.pref_code IN (${codes.map(bind).join(",")})`);
+    applied.pref = codes;
+  }
+  if (p.genre) {
+    const ids = resolveGenres(p.genre);
+    where.push(`EXISTS (SELECT 1 FROM json_each(e.genres) j WHERE j.value IN (${ids.map(bind).join(",")}))`);
+    applied.genre = ids;
+  }
+  if (p.audience) {
+    where.push(`e.audience = ${bind(p.audience)}`);
+    applied.audience = p.audience;
+  }
+  if (p.free === "true" || p.free === "1") {
+    where.push(`e.admission = 'free'`);
+    applied.free = true;
+  } else if (p.admission) {
+    where.push(`e.admission = ${bind(p.admission)}`);
+    applied.admission = p.admission;
+  }
+  if (p.q) {
+    for (const term of p.q.normalize("NFKC").split(/\s+/).filter(Boolean).slice(0, 5)) {
+      const t = `%${term.replace(/[%_]/g, "")}%`;
+      where.push(`(e.name LIKE ${bind(t)} OR v.name LIKE ?${binds.length} OR e.organizer_name LIKE ?${binds.length} OR e.hall LIKE ?${binds.length} OR e.venue_name LIKE ?${binds.length})`);
+    }
+    applied.q = p.q;
+  }
+  if (p.min_confidence) {
+    const c = Number(p.min_confidence);
+    if (Number.isNaN(c)) throw new BadRequest("min_confidence は 0〜1 の数");
+    where.push(`e.confidence >= ${bind(c)}`);
+    applied.min_confidence = c;
+  }
+  if (p.updated_since) {
+    if (Number.isNaN(Date.parse(p.updated_since))) throw new BadRequest("updated_since は ISO 8601 の日時");
+    where.push(`e.updated_at > ${bind(new Date(p.updated_since).toISOString())}`);
+    applied.updated_since = p.updated_since;
+  }
+  const includeCancelled = p.include_cancelled === "true" || p.include_cancelled === "1" || !!p.updated_since;
+  if (!includeCancelled) where.push(`e.status != 'cancelled'`);
+  if (p.venue_id) {
+    where.push(`e.venue_id = ${bind(p.venue_id)}`);
+    applied.venue_id = p.venue_id;
+  }
+  if (p.organizer_id) {
+    where.push(`e.organizer_id = ${bind(p.organizer_id)}`);
+    applied.organizer_id = p.organizer_id;
+  }
+  let near: { lat: number; lng: number; r: number } | null = null;
+  if (p.near) {
+    const [lat, lng] = p.near.split(",").map(Number);
+    const r = Number(p.radius_km ?? "10");
+    if ([lat, lng, r].some((x) => Number.isNaN(x))) throw new BadRequest("near は lat,lng、radius_km は数");
+    near = { lat, lng, r };
+    const dLat = r / 111;
+    const dLng = r / (111 * Math.cos((lat * Math.PI) / 180));
+    where.push(`v.lat BETWEEN ${bind(lat - dLat)} AND ${bind(lat + dLat)} AND v.lng BETWEEN ${bind(lng - dLng)} AND ${bind(lng + dLng)}`);
+    applied.near = { lat, lng, radius_km: r };
+  }
+  if (p.cursor) {
+    const c = decodeCursor(p.cursor);
+    where.push(`(e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))`);
+  }
+  const limit = Math.min(100, Math.max(1, Number(p.limit ?? "20") || 20));
+  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${limit + 1}`;
+  let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
+  if (near) {
+    rows = rows.filter((r) => r.v_lat !== null && r.v_lng !== null && haversine(near!.lat, near!.lng, r.v_lat!, r.v_lng!) <= near!.r);
+  }
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1]) : null, applied };
+}
+
+export async function getEvent(db: D1Database, id: string): Promise<EventWithVenue | null> {
+  return db.prepare(`${EVENT_SELECT} WHERE e.id = ?1`).bind(id).first<EventWithVenue>();
+}
+
+function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}

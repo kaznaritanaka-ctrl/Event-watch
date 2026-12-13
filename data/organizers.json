@@ -1,0 +1,18 @@
+{
+  "organizers": [
+    { "id": "o-rx-japan", "name": "RX Japan株式会社", "aliases": ["RX Japan", "RXジャパン", "リード エグジビション ジャパン"], "org_type": "company", "default_genres": ["business"], "url": "https://www.rxjapan.jp/" },
+    { "id": "o-nikkan-kogyo", "name": "日刊工業新聞社", "aliases": ["株式会社日刊工業新聞社"], "org_type": "company", "default_genres": ["business.manufacturing"], "url": "https://biz.nikkan.co.jp/eve/" },
+    { "id": "o-jma", "name": "一般社団法人日本能率協会", "aliases": ["日本能率協会", "JMA"], "org_type": "association", "default_genres": ["business"], "url": "https://www.jma.or.jp/" },
+    { "id": "o-nikkei-bp", "name": "日経BP", "aliases": ["株式会社日経BP"], "org_type": "company", "default_genres": ["business"], "url": "https://www.nikkeibp.co.jp/" },
+    { "id": "o-ipsj", "name": "一般社団法人情報処理学会", "aliases": ["情報処理学会", "IPSJ"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.ipsj.or.jp/" },
+    { "id": "o-ieice", "name": "一般社団法人電子情報通信学会", "aliases": ["電子情報通信学会", "IEICE"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.ieice.org/" },
+    { "id": "o-iee", "name": "一般社団法人電気学会", "aliases": ["電気学会", "IEEJ"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.iee.jp/" },
+    { "id": "o-jsme", "name": "一般社団法人日本機械学会", "aliases": ["日本機械学会", "JSME"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.jsme.or.jp/" },
+    { "id": "o-jsai", "name": "一般社団法人人工知能学会", "aliases": ["人工知能学会", "JSAI"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.ai-gakkai.or.jp/" },
+    { "id": "o-csj", "name": "公益社団法人日本化学会", "aliases": ["日本化学会", "CSJ"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.chemistry.or.jp/" },
+    { "id": "o-spsj", "name": "公益社団法人高分子学会", "aliases": ["高分子学会", "SPSJ"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.spsj.or.jp/" },
+    { "id": "o-jsap", "name": "公益社団法人応用物理学会", "aliases": ["応用物理学会", "JSAP"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.jsap.or.jp/" },
+    { "id": "o-aij", "name": "一般社団法人日本建築学会", "aliases": ["日本建築学会", "AIJ"], "org_type": "society", "default_genres": ["academic"], "url": "https://www.aij.or.jp/" },
+    { "id": "o-mynavi", "name": "株式会社マイナビ", "aliases": ["マイナビ"], "org_type": "company", "default_genres": ["lifestyle"], "url": "https://www.mynavi.jp/" }
+  ]
+}

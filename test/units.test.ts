@@ -1,0 +1,105 @@
+import { describe, it, expect } from "vitest";
+import { classify } from "../src/ingest/classify";
+import { parseRobots, isAllowed } from "../src/ingest/robots";
+import { extractIcs } from "../src/ingest/extract/ics";
+import { extractJsonLd } from "../src/ingest/extract/jsonld";
+import { extractRss } from "../src/ingest/extract/rss";
+import { mapDoorkeeper } from "../src/ingest/extract/apis";
+import { isSameEvent, type NormalizedEvent } from "../src/ingest/store";
+import { normalizeName, nameSimilarity } from "../src/lib/text";
+import { fold } from "../src/api/ical";
+
+const ctx = { url: "https://example.jp/events/", refDate: "2026-12-13" };
+
+describe("ジャンル分類", () => {
+  it("展示会の業界を中分類まで付ける", () => {
+    const r = classify({ name: "関西ものづくりワールド2027 第29回 設計・製造ソリューション展" });
+    expect(r.genres[0]).toBe("business");
+    expect(r.genres).toContain("business.manufacturing");
+    expect(r.audience).toBe("business");
+  });
+  it("「年次大会」の中の「大会」をスポーツと読まない", () => {
+    const r = classify({ name: "電子情報通信学会 2027年総合大会・年次大会" });
+    expect(r.genres[0]).toBe("academic");
+    expect(r.genres).not.toContain("sports");
+  });
+  it("英字の短いキーワードは単語の境界でだけ当てる", () => {
+    const r = classify({ name: "Kitchen Fair" });
+    expect(r.genres).not.toContain("business.it-dx");
+  });
+  it("主催者の性格を事前情報にする", () => {
+    const r = classify({ name: "第88回 秋季講演会", organizerGenres: ["academic"] });
+    expect(r.genres[0]).toBe("academic");
+  });
+  it("技術カンファレンス", () => {
+    const r = classify({ name: "Kansai Ruby Kaigi 2027" });
+    expect(r.genres).toContain("tech.conference");
+  });
+});
+
+describe("robots.txt", () => {
+  const rules = parseRobots("User-agent: *\nDisallow: /admin/\nAllow: /admin/public/\n\nUser-agent: ExpoGraphBot\nDisallow: /search\nCrawl-delay: 5\n", "ExpoGraphBot");
+  it("自分向けのグループを優先する", () => {
+    expect(rules.disallow).toEqual(["/search"]);
+    expect(rules.crawlDelay).toBe(5);
+    expect(isAllowed(rules, "/search?q=1")).toBe(false);
+    expect(isAllowed(rules, "/admin/")).toBe(true);
+  });
+  it("最長一致で Allow が勝つ", () => {
+    const r = parseRobots("User-agent: *\nDisallow: /admin/\nAllow: /admin/public/\n", "ExpoGraphBot");
+    expect(isAllowed(r, "/admin/x")).toBe(false);
+    expect(isAllowed(r, "/admin/public/x")).toBe(true);
+  });
+});
+
+describe("抽出器", () => {
+  it("ICS: 終日イベントの DTEND は排他的", () => {
+    const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@x\r\nSUMMARY:テスト展示会\\, 大阪\r\nDTSTART;VALUE=DATE:20270115\r\nDTEND;VALUE=DATE:20270118\r\nLOCATION:インテックス大阪\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b@x\r\nSUMMARY:夜の勉強会\r\nDTSTART:20270120T100000Z\r\nDTEND:20270120T120000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    const ev = extractIcs(ics, ctx);
+    expect(ev[0]).toMatchObject({ name: "テスト展示会, 大阪", start: "2027-01-15", end: "2027-01-17", venueName: "インテックス大阪" });
+    expect(ev[1]).toMatchObject({ start: "2027-01-20", startTime: "19:00", endTime: "21:00", status: "cancelled" });
+  });
+  it("JSON-LD: @graph 内の Event を読む", () => {
+    const html = `<html><head><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":"ExhibitionEvent","name":"関西 IT WEEK","startDate":"2027-05-12T10:00:00+09:00","endDate":"2027-05-14T17:00:00+09:00","location":{"@type":"Place","name":"インテックス大阪","address":{"@type":"PostalAddress","addressRegion":"大阪府","addressLocality":"大阪市住之江区"}},"organizer":{"@type":"Organization","name":"RX Japan"},"eventStatus":"https://schema.org/EventScheduled","url":"/kansai-it"}]}</script></head></html>`;
+    const ev = extractJsonLd(html, ctx);
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ name: "関西 IT WEEK", start: "2027-05-12", end: "2027-05-14", startTime: "10:00", endTime: "17:00", venueName: "インテックス大阪", organizerName: "RX Japan", url: "https://example.jp/kansai-it" });
+  });
+  it("RSS: 日付が読めた項目だけを返す", () => {
+    const xml = `<?xml version="1.0"?><rss><channel><item><title>「関西医療機器展」を2027年2月3日(水)〜5日(金)に開催します</title><link>https://example.jp/a</link><pubDate>Mon, 07 Dec 2026 01:00:00 GMT</pubDate></item><item><title>年末年始の休館について</title><link>https://example.jp/b</link></item></channel></rss>`;
+    const ev = extractRss(xml, ctx);
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ start: "2027-02-03", end: "2027-02-05", url: "https://example.jp/a" });
+  });
+  it("Doorkeeper API の応答", () => {
+    const ev = mapDoorkeeper([{ event: { id: 1, title: "Osaka.js #50", starts_at: "2027-01-20T10:00:00.000Z", ends_at: "2027-01-20T12:00:00.000Z", venue_name: "グランフロント大阪", address: "大阪府大阪市北区大深町3-1", public_url: "https://x.doorkeeper.jp/events/1", group: { name: "Osaka.js" } } }]);
+    expect(ev[0]).toMatchObject({ start: "2027-01-20", startTime: "19:00", organizerName: "Osaka.js", externalId: "doorkeeper:1" });
+  });
+});
+
+describe("名称の正規化と重複判定", () => {
+  it("回次・年・告知文言を除く", () => {
+    expect(normalizeName("【開催決定】第29回 関西 設計・製造ソリューション展 2027")).toBe(normalizeName("関西 設計・製造ソリューション展"));
+  });
+  const base = { url: null, venue_id: "v1", venue_name: null, organizer_id: null, normalized_name: normalizeName("関西 設計・製造ソリューション展"), start_date: "2027-10-06", end_date: "2027-10-08", start_time: null };
+  const mk = (o: Partial<NormalizedEvent>): NormalizedEvent => ({ ...(base as any), name: "", summary: "", genres: [], primary_genre: null, audience: null, admission: "unknown", attendance_mode: "offline", status: "scheduled", end_time: null, hall: null, organizer_name: null, pref_code: "27", city_code: null, confidence: 0.7, ...o });
+  it("同じ会場・重なる期間・似た名前は同一", () => {
+    expect(isSameEvent(base, mk({ normalized_name: normalizeName("第29回 関西設計・製造ソリューション展（DMS関西）") }))).toBe(true);
+  });
+  it("同じ会場・同じ期間でも名前が違えば別（併催展を消さない）", () => {
+    expect(isSameEvent(base, mk({ normalized_name: normalizeName("関西 機械要素技術展") }))).toBe(false);
+    expect(nameSimilarity(normalizeName("関西 機械要素技術展"), base.normalized_name)).toBeLessThan(0.6);
+  });
+  it("期間が重ならなければ別", () => {
+    expect(isSameEvent(base, mk({ start_date: "2028-10-04", end_date: "2028-10-06" }))).toBe(false);
+  });
+});
+
+describe("iCal の折り返し", () => {
+  it("UTF-8 の文字を途中で切らない", () => {
+    const line = "SUMMARY:" + "展示会".repeat(30);
+    const out = fold(line);
+    for (const l of out.split("\r\n")) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75);
+    expect(out.replace(/\r\n /g, "")).toBe(line);
+  });
+});
