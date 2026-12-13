@@ -1,0 +1,54 @@
+# GitHub Pages の静的プレビュー。
+# 公開ドメインが決まるまでの間、毎日（日本時間 3 時）巡回して、一覧ページと JSON・iCal のスナップショットを公開する。
+name: Pages preview
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # 変更履歴（updated_since とウォッチの差分）を引き継ぐため、DB を実行をまたいで保存する
+      - uses: actions/cache@v4
+        with:
+          path: .cache/expograph.sqlite
+          key: expograph-db-${{ github.run_id }}
+          restore-keys: expograph-db-
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npx tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site --base "${{ steps.pages.outputs.base_url }}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

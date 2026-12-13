@@ -1,0 +1,25 @@
+{
+  "note": "status: active=巡回する / unsupported=パーサー未対応（網羅率の分母に含める）/ paused=利用条件の確認待ち。tos_status: ok / unchecked / ng。",
+  "sources": [
+    { "id": "s-gco-calendar", "name": "グランキューブ大阪 イベントカレンダー", "kind": "html", "url": "https://www.gco.co.jp/event/", "venue_id": "v-gco",
+      "config": { "calendar": { "mode": "blocks" }, "months": { "template": "https://www.gco.co.jp/event/?date={yyyy}{mm}", "count": 4 }, "maxPagesPerMonth": 4 },
+      "status": "active", "tos_status": "ok", "frequency_hours": 24, "priority": 1, "notes": "2026-12-13 に構造を確認（1件ごとに題名リンクと日付の表）" },
+    { "id": "s-kobe-cc-calendar", "name": "神戸コンベンションセンター イベントカレンダー", "kind": "html", "url": "https://kobe-cc.jp/ja/visitors/upcoming-events/", "venue_id": "v-kobe-exhibition",
+      "config": { "calendar": { "mode": "table" }, "months": { "template": "https://kobe-cc.jp/ja/visitors/upcoming-events/?ey={yyyy}&em={mm}", "count": 4 }, "venueFromHall": true },
+      "status": "active", "tos_status": "ok", "frequency_hours": 24, "priority": 1, "notes": "2026-12-13 に構造を確認（開催日・催事名・主催者名・会場の表）。神戸国際会議場と神戸国際展示場の両方を含む" },
+    { "id": "s-intex-osaka", "name": "インテックス大阪 イベント", "kind": "html", "url": "https://www.intex-osaka.com/", "venue_id": "v-intex-osaka", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認（2026-12-13 時点で海外からの接続がタイムアウト）" },
+    { "id": "s-atc", "name": "ATCホール 催事", "kind": "html", "url": "https://www.atc-co.com/", "venue_id": "v-atc-hall", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-mydome", "name": "マイドームおおさか 催事", "kind": "html", "url": "https://www.mydome.jp/", "venue_id": "v-mydome", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-knowledge-capital", "name": "ナレッジキャピタル イベント", "kind": "html", "url": "https://kc-i.jp/", "venue_id": "v-knowledge-capital", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-icc-kyoto", "name": "国立京都国際会館 催事", "kind": "html", "url": "https://www.icckyoto.or.jp/", "venue_id": "v-icc-kyoto", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-miyakomesse", "name": "みやこめっせ 催事", "kind": "html", "url": "https://www.miyakomesse.jp/", "venue_id": "v-miyakomesse", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-pulse-plaza", "name": "京都パルスプラザ 催事", "kind": "html", "url": "https://www.pulse-plaza.jp/", "venue_id": "v-pulse-plaza", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-nara-cc", "name": "奈良県コンベンションセンター イベント", "kind": "html", "url": "https://nara-cc.jp/", "venue_id": "v-nara-cc", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-big-whale", "name": "和歌山ビッグホエール イベント", "kind": "html", "url": "https://www.wakayama-bigwhale.jp/", "venue_id": "v-big-whale", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-piazza-omi", "name": "ピアザ淡海 イベント", "kind": "html", "url": "https://www.piazza-omi.jp/", "venue_id": "v-piazza-omi", "config": {}, "status": "unsupported", "tos_status": "unchecked", "notes": "カレンダーの URL と構造が未確認" },
+    { "id": "s-doorkeeper-kansai", "name": "Doorkeeper（近畿の府県）", "kind": "doorkeeper", "url": "https://api.doorkeeper.jp/events",
+      "config": { "prefectures": ["osaka", "kyoto", "hyogo", "nara", "shiga", "wakayama"] }, "status": "paused", "tos_status": "unchecked", "frequency_hours": 24, "priority": 2, "notes": "API の利用条件（再配布・帰属表示）を確認してから active にする" },
+    { "id": "s-connpass-kansai", "name": "connpass（近畿の府県）", "kind": "connpass", "url": "https://connpass.com/api/v2/events/",
+      "config": { "prefectures": ["osaka", "kyoto", "hyogo", "nara", "shiga", "wakayama"] }, "status": "paused", "tos_status": "unchecked", "frequency_hours": 24, "priority": 2, "notes": "API キー（CONNPASS_API_KEY）が必要。利用条件を確認してから active にする" }
+  ]
+}

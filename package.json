@@ -1,0 +1,28 @@
+{
+  "name": "expograph",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ExpoGraph: 近畿圏の技術系展示会・学会をエージェント向けに配信するイベント情報ハブ",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed:gen": "node --experimental-strip-types scripts/gen-seed.ts",
+    "db:migrate:local": "wrangler d1 migrations apply expograph --local",
+    "db:migrate:remote": "wrangler d1 migrations apply expograph --remote",
+    "build:static": "tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site"
+  },
+  "dependencies": {
+    "node-html-parser": "^7.0.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.50.0"
+  }
+}

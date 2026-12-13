@@ -1,0 +1,379 @@
+// 正規化・重複排除・保存。
+// 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
+import type { RawEvent } from "./types";
+import { parseDateRange } from "./dates";
+import { classify } from "./classify";
+import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
+import { ulid } from "../lib/ids";
+import { nowIso, jstDate } from "../lib/time";
+import { allVenues, allOrganizers, parseJsonArray, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
+
+const KINKI_PREFS: Record<string, string> = { "滋賀": "25", "京都": "26", "大阪": "27", "兵庫": "28", "奈良": "29", "和歌山": "30" };
+
+/** 抽出器ごとの基本の信頼度 */
+const BASE_CONFIDENCE: Record<string, number> = {
+  jsonld: 0.85,
+  ics: 0.8,
+  doorkeeper: 0.8,
+  connpass: 0.8,
+  "html:table": 0.75,
+  "html:selectors": 0.75,
+  "html:blocks": 0.65,
+  rss: 0.5,
+};
+
+export interface Lookup {
+  venues: VenueRow[];
+  organizers: OrganizerRow[];
+}
+
+export async function loadLookup(db: D1Database): Promise<Lookup> {
+  return { venues: await allVenues(db), organizers: await allOrganizers(db) };
+}
+
+function namesOf(row: { name: string; aliases: string }): string[] {
+  return [row.name, ...parseJsonArray(row.aliases)].map((n) => n.normalize("NFKC").toLowerCase()).filter((n) => n.length >= 2);
+}
+
+/** 文字列に含まれる会場名（別名を含む）のうち、もっとも長く一致する会場 */
+export function matchVenueByText(text: string, venues: VenueRow[]): VenueRow | null {
+  const t = text.normalize("NFKC").toLowerCase();
+  let best: { v: VenueRow; len: number } | null = null;
+  for (const v of venues) {
+    for (const n of namesOf(v)) {
+      if (n.length >= 3 && t.includes(n) && (!best || n.length > best.len)) best = { v, len: n.length };
+    }
+  }
+  return best?.v ?? null;
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+export function resolveVenue(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config">, lookup: Lookup): VenueRow | null {
+  const cfg = safeJson(source.config);
+  if (cfg.venueFromHall && raw.hall) {
+    const v = matchVenueByText(raw.hall, lookup.venues);
+    if (v) return v;
+  }
+  if (raw.venueName) {
+    const v = matchVenueByText(`${raw.venueName} ${raw.address ?? ""}`, lookup.venues);
+    if (v) return v;
+  }
+  if (raw.lat !== undefined && raw.lng !== undefined && !Number.isNaN(raw.lat) && !Number.isNaN(raw.lng)) {
+    let best: { v: VenueRow; d: number } | null = null;
+    for (const v of lookup.venues) {
+      if (v.lat === null || v.lng === null) continue;
+      const d = haversineKm(raw.lat, raw.lng, v.lat, v.lng);
+      if (d <= 0.3 && (!best || d < best.d)) best = { v, d };
+    }
+    if (best) return best.v;
+  }
+  // 会場のカレンダーから読んだもので、会場の記載が無ければ、そのソースの会場とみなす
+  if (source.venue_id && !raw.venueName && !raw.address) return lookup.venues.find((v) => v.id === source.venue_id) ?? null;
+  return null;
+}
+
+export function resolveOrganizer(name: string | undefined, lookup: Lookup): OrganizerRow | null {
+  if (!name) return null;
+  const t = name.normalize("NFKC").toLowerCase();
+  let best: { o: OrganizerRow; len: number } | null = null;
+  for (const o of lookup.organizers) {
+    for (const n of namesOf(o)) {
+      if (n.length >= 3 && (t.includes(n) || (t.length >= 4 && n.includes(t))) && (!best || n.length > best.len)) best = { o, len: n.length };
+    }
+  }
+  return best?.o ?? null;
+}
+
+export function prefFromAddress(address: string | undefined): string | null {
+  if (!address) return null;
+  const t = address.normalize("NFKC");
+  for (const [name, code] of Object.entries(KINKI_PREFS)) if (t.includes(name)) return code;
+  return null;
+}
+
+function safeJson(s: string | null | undefined): any {
+  try {
+    return s ? JSON.parse(s) : {};
+  } catch {
+    return {};
+  }
+}
+
+function formatDateJa(start: string, end: string): string {
+  const f = (d: string) => `${+d.slice(0, 4)}年${+d.slice(5, 7)}月${+d.slice(8, 10)}日`;
+  if (start === end) return f(start);
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${f(start)}〜${+end.slice(8, 10)}日`;
+  if (start.slice(0, 4) === end.slice(0, 4)) return `${f(start)}〜${+end.slice(5, 7)}月${+end.slice(8, 10)}日`;
+  return `${f(start)}〜${f(end)}`;
+}
+
+/** 正規化済みのイベント（D1 に書く直前の形） */
+export interface NormalizedEvent {
+  name: string;
+  normalized_name: string;
+  summary: string;
+  genres: string[];
+  primary_genre: string | null;
+  audience: string | null;
+  admission: string;
+  attendance_mode: string;
+  status: string;
+  start_date: string;
+  end_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  venue_id: string | null;
+  venue_name: string | null;
+  hall: string | null;
+  organizer_id: string | null;
+  organizer_name: string | null;
+  pref_code: string | null;
+  city_code: string | null;
+  url: string | null;
+  confidence: number;
+}
+
+export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config">, lookup: Lookup, refDate: string): NormalizedEvent | null {
+  let name = cleanText(raw.name);
+  if (!name || name.length < 2) return null;
+  let start = raw.start;
+  let end = raw.end;
+  let startTime = raw.startTime ?? null;
+  let endTime = raw.endTime ?? null;
+  if (!start && raw.dateText) {
+    const r = parseDateRange(raw.dateText, { refDate });
+    if (!r) return null;
+    ({ start, end, startTime, endTime } = r);
+  }
+  if (!start) return null;
+  end = end && end >= start ? end : start;
+
+  const venue = resolveVenue(raw, source, lookup);
+  const organizer = resolveOrganizer(raw.organizerName, lookup);
+  const pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName);
+  // MVP は近畿圏だけを扱う（オンライン開催は会場の府県が分からなくても受け入れる）
+  if (!pref && raw.attendanceMode !== "online") return null;
+  if (pref && !Object.values(KINKI_PREFS).includes(pref)) return null;
+
+  let status = raw.status ?? "scheduled";
+  if (/【?(開催)?中止】?|開催中止|中止となりました/.test(name)) status = "cancelled";
+  else if (/【?延期】?|開催延期/.test(name)) status = "postponed";
+
+  const cls = classify({
+    name,
+    hints: [...(raw.hints ?? []), raw.hall ?? ""].filter(Boolean),
+    venueGenres: venue ? parseJsonArray(venue.default_genres) : [],
+    organizerGenres: organizer ? parseJsonArray(organizer.default_genres) : [],
+  });
+
+  const venueLabel = venue?.name ?? raw.venueName ?? null;
+  const orgLabel = organizer?.name ?? (raw.organizerName ? cleanText(raw.organizerName) : null);
+  // 自前の短い要約（元ページの紹介文は使わない）
+  const summaryParts = [`${formatDateJa(start, end)}に${venueLabel ? `${venueLabel}${raw.hall && !venueLabel.includes(raw.hall) ? `（${raw.hall}）` : ""}で` : raw.attendanceMode === "online" ? "オンラインで" : ""}開催。`];
+  if (orgLabel) summaryParts.push(`主催: ${orgLabel}。`);
+  if (status === "cancelled") summaryParts.push("中止と告知されています。");
+
+  let confidence = BASE_CONFIDENCE[raw.extractor] ?? 0.6;
+  if (venue) confidence += 0.05;
+  if (raw.url) confidence += 0.03;
+  if (!raw.start && raw.dateText && !/\d{4}/.test(raw.dateText)) confidence -= 0.05; // 年を補った
+  confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
+
+  return {
+    name,
+    normalized_name: normalizeName(name),
+    summary: truncate(summaryParts.join(""), 200),
+    genres: cls.genres,
+    primary_genre: cls.primary,
+    audience: cls.audience,
+    admission: raw.admission ?? "unknown",
+    attendance_mode: raw.attendanceMode ?? "offline",
+    status,
+    start_date: start,
+    end_date: end,
+    start_time: startTime,
+    end_time: endTime,
+    venue_id: venue?.id ?? null,
+    venue_name: venue ? null : raw.venueName ?? null,
+    hall: raw.hall ?? null,
+    organizer_id: organizer?.id ?? null,
+    organizer_name: orgLabel,
+    pref_code: pref,
+    city_code: venue?.city_code ?? null,
+    url: raw.url ?? null,
+    confidence,
+  };
+}
+
+/** 重複判定。誤統合（別の展示会が消える）は誤分割より害が大きいので、閾値は高めにする */
+export function isSameEvent(a: Pick<EventRow, "url" | "venue_id" | "venue_name" | "organizer_id" | "normalized_name" | "start_date" | "end_date" | "start_time">, b: NormalizedEvent): boolean {
+  const overlap = a.start_date <= b.end_date && b.start_date <= a.end_date;
+  if (!overlap) return false;
+  if (a.url && b.url && stripUrl(a.url) === stripUrl(b.url)) return true;
+  const sim = nameSimilarity(a.normalized_name, b.normalized_name);
+  const contains = containsName(a.normalized_name, b.normalized_name);
+  if (a.venue_id && b.venue_id) {
+    if (a.venue_id !== b.venue_id) return false;
+    return sim >= 0.6 || contains;
+  }
+  if (a.organizer_id && b.organizer_id && a.organizer_id === b.organizer_id) return sim >= 0.7 || contains;
+  return sim >= 0.85 && a.start_date === b.start_date;
+}
+
+function stripUrl(u: string): string {
+  return u.replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[?#].*$/, "").toLowerCase();
+}
+
+async function findDuplicate(db: D1Database, ev: NormalizedEvent): Promise<EventRow | null> {
+  const candidates = (
+    await db
+      .prepare(
+        `SELECT * FROM events
+         WHERE start_date <= ?1 AND end_date >= ?2
+           AND (venue_id IS ?3 OR venue_id IS NULL OR ?3 IS NULL OR url = ?4 OR organizer_id = ?5)
+         LIMIT 200`,
+      )
+      .bind(ev.end_date, ev.start_date, ev.venue_id, ev.url, ev.organizer_id)
+      .all<EventRow>()
+  ).results;
+  return candidates.find((c) => isSameEvent(c, ev)) ?? null;
+}
+
+export interface StoreResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+}
+
+const TRACKED: (keyof NormalizedEvent)[] = ["name", "start_date", "end_date", "start_time", "end_time", "venue_id", "status", "url", "hall"];
+
+export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEvent[], sourceUrl: string, lookup: Lookup): Promise<StoreResult> {
+  const now = nowIso();
+  const refDate = jstDate();
+  const res: StoreResult = { created: 0, updated: 0, unchanged: 0, skipped: 0 };
+  const seenInBatch = new Set<string>();
+  for (const raw of raws) {
+    const ev = normalizeEvent(raw, source, lookup, refDate);
+    if (!ev) {
+      res.skipped++;
+      continue;
+    }
+    const batchKey = `${ev.normalized_name}|${ev.start_date}|${ev.venue_id}`;
+    if (seenInBatch.has(batchKey)) {
+      res.skipped++;
+      continue;
+    }
+    seenInBatch.add(batchKey);
+
+    const dup = await findDuplicate(db, ev);
+    let eventId: string;
+    if (!dup) {
+      eventId = ulid();
+      await db
+        .prepare(
+          `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
+             start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
+             url, source_url, fetched_at, confidence, sequence, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24)`,
+        )
+        .bind(
+          eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
+          ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
+          ev.url, sourceUrl, now, ev.confidence,
+        )
+        .run();
+      await recordChange(db, eventId, "created", [], now);
+      res.created++;
+    } else {
+      eventId = dup.id;
+      const changed = await mergeInto(db, dup, ev, source, sourceUrl, now);
+      if (changed) res.updated++;
+      else res.unchanged++;
+    }
+    await db
+      .prepare(
+        `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(source_id, event_id) DO UPDATE SET extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
+      )
+      .bind(ulid(), source.id, eventId, sourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
+      .run();
+  }
+  return res;
+}
+
+async function recordChange(db: D1Database, eventId: string, type: string, fields: string[], at: string) {
+  await db
+    .prepare("INSERT INTO event_changes (id, event_id, change_type, fields, changed_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+    .bind(ulid(), eventId, type, JSON.stringify(fields), at)
+    .run();
+}
+
+/** 既存イベントに新しい観測を統合する。戻り値は変更があったか */
+async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, source: SourceRow, sourceUrl: string, now: string): Promise<boolean> {
+  // 同じソースからの再観測なら新しい値で上書きし、別ソースなら信頼度が高い方を採る
+  const sameSource = (await db.prepare("SELECT 1 AS x FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(source.id, cur.id).first()) !== null;
+  const preferNew = sameSource || ev.confidence > cur.confidence;
+  const otherSources = (await db.prepare("SELECT COUNT(DISTINCT source_id) AS n FROM observations WHERE event_id = ?1 AND source_id != ?2").bind(cur.id, source.id).first<number>("n")) ?? 0;
+
+  const next: Record<string, unknown> = {};
+  const changed: string[] = [];
+  for (const k of TRACKED) {
+    const nv = ev[k] as unknown;
+    const ov = (cur as any)[k];
+    if (nv === null || nv === undefined) continue;
+    if (ov === null || ov === undefined || (preferNew && nv !== ov)) {
+      if (nv !== ov) {
+        next[k] = nv;
+        changed.push(k);
+      }
+    }
+  }
+  // 中止・延期は信頼度にかかわらず反映する
+  if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {
+    next.status = ev.status;
+    changed.push("status");
+  }
+  // 付随する項目（変更通知の対象外）
+  const mergedGenres = [...new Set([...parseJsonArray(cur.genres), ...ev.genres])];
+  const extra: Record<string, unknown> = {
+    genres: JSON.stringify(mergedGenres),
+    primary_genre: cur.primary_genre ?? ev.primary_genre,
+    organizer_id: cur.organizer_id ?? ev.organizer_id,
+    organizer_name: cur.organizer_name ?? ev.organizer_name,
+    pref_code: cur.pref_code ?? ev.pref_code,
+    city_code: cur.city_code ?? ev.city_code,
+    // 複数のソースで確認できたら信頼度を上げる
+    confidence: Math.min(0.97, Math.max(cur.confidence, ev.confidence) + (otherSources > 0 && !sameSource ? 0.05 : 0)),
+  };
+  if (changed.length > 0) {
+    next.normalized_name = ev.normalized_name;
+    next.summary = ev.summary;
+    next.source_url = sourceUrl;
+  }
+  const sets = { ...extra, ...next, fetched_at: now } as Record<string, unknown>;
+  if (changed.length > 0) {
+    sets.sequence = cur.sequence + 1;
+    sets.updated_at = now;
+  }
+  const keys = Object.keys(sets);
+  await db
+    .prepare(`UPDATE events SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`)
+    .bind(cur.id, ...keys.map((k) => sets[k] as any))
+    .run();
+  if (changed.length > 0) {
+    const type = next.status === "cancelled" ? "cancelled" : next.status === "postponed" ? "postponed" : "updated";
+    await recordChange(db, cur.id, type, changed, now);
+    return true;
+  }
+  return false;
+}

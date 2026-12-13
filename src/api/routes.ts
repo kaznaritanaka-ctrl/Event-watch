@@ -1,0 +1,319 @@
+// 公開 REST API。MCP・iCal・一覧ページはすべてここの関数を通る。
+import type { Env } from "../env";
+import { searchEvents, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
+import { toEventJson, toJsonLd } from "./format";
+import { buildIcal } from "./ical";
+import { GENRES, GENRE_VERSION } from "../ingest/classify";
+import { allVenues, allOrganizers, parseJsonArray, type SourceRow } from "../db";
+import { randomToken, ulid } from "../lib/ids";
+import { nowIso } from "../lib/time";
+import { openApiSpec } from "./openapi";
+import { llmsTxt } from "./llms";
+import { renderIndexPage } from "./page";
+
+export const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Session-Id, Mcp-Protocol-Version",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id",
+};
+
+export function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS, ...extra },
+  });
+}
+
+function error(status: number, message: string): Response {
+  return json({ error: { status, message } }, status);
+}
+
+export function baseUrl(env: Env, req: Request): string {
+  return (env.PUBLIC_BASE_URL || new URL(req.url).origin).replace(/\/$/, "");
+}
+
+function paramsFrom(url: URL): SearchParams {
+  const p: SearchParams = {};
+  for (const k of SEARCH_PARAM_NAMES) {
+    const v = url.searchParams.get(k);
+    if (v !== null && v !== "") p[k] = v;
+  }
+  return p;
+}
+
+function wantsJsonLd(req: Request, url: URL): boolean {
+  return url.searchParams.get("format") === "jsonld" || (req.headers.get("Accept") ?? "").includes("application/ld+json");
+}
+
+function ics(body: string, filename: string): Response {
+  return new Response(body, {
+    headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `inline; filename="${filename}"`, "Cache-Control": "public, max-age=1800", ...CORS_HEADERS },
+  });
+}
+
+type Handler = (req: Request, env: Env, params: Record<string, string>, url: URL) => Promise<Response>;
+const routes: { method: string; pattern: RegExp; keys: string[]; handler: Handler }[] = [];
+function route(method: string, path: string, handler: Handler) {
+  const keys: string[] = [];
+  const pattern = new RegExp("^" + path.replace(/\{(\w+)\}/g, (_, k) => (keys.push(k), "([^/]+?)")) + "$");
+  routes.push({ method, pattern, keys, handler });
+}
+
+// ---------- イベント ----------
+
+route("GET", "/v1/events", async (req, env, _p, url) => {
+  const base = baseUrl(env, req);
+  const r = await searchEvents(env.DB, paramsFrom(url));
+  if (wantsJsonLd(req, url)) {
+    return json({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: r.items.map((e) => toJsonLd(e, base)) }, 200, { "Content-Type": "application/ld+json; charset=utf-8" });
+  }
+  const next = r.next_cursor ? new URL(url) : null;
+  next?.searchParams.set("cursor", r.next_cursor!);
+  return json({
+    items: r.items.map((e) => toEventJson(e, base)),
+    count: r.items.length,
+    next_cursor: r.next_cursor,
+    next: next ? `${base}${next.pathname}${next.search}` : null,
+    query: r.applied,
+    taxonomy_version: { areas: AREA_VERSION, genres: GENRE_VERSION },
+  });
+});
+
+route("GET", "/v1/events.ics", async (req, env, _p, url) => {
+  const p = paramsFrom(url);
+  p.limit = p.limit ?? "100";
+  const r = await searchEvents(env.DB, { ...p, include_cancelled: "true" });
+  const base = baseUrl(env, req);
+  const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
+  return ics(buildIcal(r.items, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics");
+});
+
+route("GET", "/v1/events/{id}.ics", async (req, env, p) => {
+  const e = await getEvent(env.DB, p.id);
+  if (!e) return error(404, "event not found");
+  const base = baseUrl(env, req);
+  return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`);
+});
+
+route("GET", "/v1/events/{id}", async (req, env, p, url) => {
+  const e = await getEvent(env.DB, p.id);
+  if (!e) return error(404, "event not found");
+  const base = baseUrl(env, req);
+  if (wantsJsonLd(req, url)) return json(toJsonLd(e, base), 200, { "Content-Type": "application/ld+json; charset=utf-8" });
+  const sources = (
+    await env.DB.prepare(
+      `SELECT ob.source_id, s.name AS source_name, ob.source_url, ob.extractor, ob.fetched_at FROM observations ob JOIN sources s ON s.id = ob.source_id WHERE ob.event_id = ?1 ORDER BY ob.fetched_at DESC`,
+    )
+      .bind(e.id)
+      .all()
+  ).results;
+  const changes = (await env.DB.prepare("SELECT change_type, fields, changed_at FROM event_changes WHERE event_id = ?1 ORDER BY changed_at DESC LIMIT 20").bind(e.id).all<any>()).results.map((c) => ({
+    ...c,
+    fields: parseJsonArray(c.fields),
+  }));
+  return json({ ...toEventJson(e, base), sources, changes });
+});
+
+// ---------- 会場・主催者 ----------
+
+route("GET", "/v1/venues", async (req, env, _p, url) => {
+  const q = url.searchParams.get("q")?.normalize("NFKC").toLowerCase();
+  const pref = url.searchParams.get("pref");
+  let venues = await allVenues(env.DB);
+  if (q) venues = venues.filter((v) => [v.name, ...parseJsonArray(v.aliases), v.address ?? ""].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
+  if (pref) venues = venues.filter((v) => v.pref_code === pref.padStart(2, "0"));
+  const base = baseUrl(env, req);
+  return json({
+    items: venues.map((v) => ({
+      id: v.id,
+      name: v.name,
+      aliases: parseJsonArray(v.aliases),
+      address: v.address,
+      lat: v.lat,
+      lng: v.lng,
+      geo_precision: v.geo_precision,
+      pref_code: v.pref_code,
+      city_code: v.city_code,
+      area_id: v.area_id,
+      venue_type: v.venue_type,
+      url: v.url,
+      events: `${base}/v1/venues/${v.id}/events`,
+    })),
+  });
+});
+
+route("GET", "/v1/venues/{id}/events", async (req, env, p, url) => {
+  const r = await searchEvents(env.DB, { ...paramsFrom(url), venue_id: p.id });
+  const base = baseUrl(env, req);
+  return json({ items: r.items.map((e) => toEventJson(e, base)), next_cursor: r.next_cursor });
+});
+
+route("GET", "/v1/organizers", async (req, env, _p, url) => {
+  const q = url.searchParams.get("q")?.normalize("NFKC").toLowerCase();
+  let orgs = await allOrganizers(env.DB);
+  if (q) orgs = orgs.filter((o) => [o.name, ...parseJsonArray(o.aliases)].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
+  const base = baseUrl(env, req);
+  return json({
+    items: orgs.map((o) => ({ id: o.id, name: o.name, aliases: parseJsonArray(o.aliases), org_type: o.org_type, url: o.url, events: `${base}/v1/organizers/${o.id}/events` })),
+  });
+});
+
+route("GET", "/v1/organizers/{id}/events", async (req, env, p, url) => {
+  const r = await searchEvents(env.DB, { ...paramsFrom(url), organizer_id: p.id });
+  const base = baseUrl(env, req);
+  return json({ items: r.items.map((e) => toEventJson(e, base)), next_cursor: r.next_cursor });
+});
+
+// ---------- 分類体系 ----------
+
+route("GET", "/v1/taxonomy/areas", async (_req, _env, _p, url) => {
+  const parent = url.searchParams.get("parent");
+  const items = AREAS.filter((a) => !parent || a.parent_id === parent).map((a) => ({ id: a.id, name: a.name, name_en: a.name_en, level: a.level, parent_id: a.parent_id ?? null, code: a.code ?? null, aliases: a.aliases ?? [] }));
+  return json({ version: AREA_VERSION, items });
+});
+
+route("GET", "/v1/taxonomy/genres", async (_req, _env, _p, url) => {
+  const parent = url.searchParams.get("parent");
+  const items = GENRES.filter((g) => !parent || g.parent_id === parent).map((g) => ({ id: g.id, name: g.name, name_en: g.name_en, parent_id: g.parent_id ?? null, schema_type: g.schema_type }));
+  return json({ version: GENRE_VERSION, items });
+});
+
+// ---------- ウォッチ（保存検索） ----------
+
+route("POST", "/v1/watches", async (req, env) => {
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return error(400, "JSON の本文が必要です");
+  }
+  const query: SearchParams = {};
+  for (const k of SEARCH_PARAM_NAMES) {
+    if (k === "cursor" || k === "limit" || k === "from" || k === "to" || k === "updated_since") continue;
+    const v = body?.query?.[k];
+    if (v !== undefined && v !== null && v !== "") query[k] = String(v);
+  }
+  // 条件が正しいか、検索を 1 回走らせて確かめる
+  await searchEvents(env.DB, { ...query, limit: "1" });
+  const id = ulid();
+  const token = randomToken();
+  const name = String(body?.name ?? "ExpoGraph ウォッチ").slice(0, 100);
+  const mode = body?.ical_mode === "first_day" ? "first_day" : "all_days";
+  await env.DB.prepare("INSERT INTO watches (id, token, name, query, ical_mode, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id, token, name, JSON.stringify(query), mode, nowIso()).run();
+  const base = baseUrl(env, req);
+  return json(
+    {
+      id,
+      name,
+      query,
+      ical_mode: mode,
+      token,
+      ical_url: `${base}/w/${token}.ics`,
+      webcal_url: `${base.replace(/^https?:/, "webcal:")}/w/${token}.ics`,
+      changes_url: `${base}/v1/watches/${id}/changes`,
+      note: "token は秘密値です。changes_url には Authorization: Bearer <token> を付けて呼びます。",
+    },
+    201,
+  );
+});
+
+async function watchByToken(env: Env, token: string) {
+  return env.DB.prepare("SELECT * FROM watches WHERE token = ?1").bind(token).first<{ id: string; token: string; name: string; query: string; ical_mode: string; created_at: string }>();
+}
+
+route("GET", "/v1/watches/{id}/changes", async (req, env, p, url) => {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token") || "";
+  const w = token ? await watchByToken(env, token) : null;
+  if (!w || w.id !== p.id) return error(401, "token が必要です（Authorization: Bearer <token>）");
+  const since = url.searchParams.get("since") ?? w.created_at;
+  if (Number.isNaN(Date.parse(since))) return error(400, "since は ISO 8601 の日時");
+  const q: SearchParams = JSON.parse(w.query);
+  const r = await searchEvents(env.DB, { ...q, updated_since: since, from: url.searchParams.get("from") ?? undefined, limit: url.searchParams.get("limit") ?? "100", cursor: url.searchParams.get("cursor") ?? undefined });
+  const base = baseUrl(env, req);
+  const items = [];
+  for (const e of r.items) {
+    const ch = await env.DB.prepare("SELECT change_type, fields, changed_at FROM event_changes WHERE event_id = ?1 AND changed_at > ?2 ORDER BY changed_at DESC").bind(e.id, new Date(since).toISOString()).all<any>();
+    const types = ch.results.map((c) => c.change_type);
+    const change = types.includes("cancelled") ? "cancelled" : types.includes("created") ? "created" : types.includes("postponed") ? "postponed" : "updated";
+    items.push({ change, changed_fields: [...new Set(ch.results.flatMap((c) => parseJsonArray(c.fields)))], event: toEventJson(e, base) });
+  }
+  return json({ watch_id: w.id, since, checked_at: nowIso(), items, next_cursor: r.next_cursor });
+});
+
+route("GET", "/w/{token}.ics", async (req, env, p) => {
+  const w = await watchByToken(env, p.token);
+  if (!w) return error(404, "watch not found");
+  const q: SearchParams = JSON.parse(w.query);
+  // 会期中のものも残すため、30 日前に終わったものまでを含める
+  const from = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const r = await searchEvents(env.DB, { ...q, from, include_cancelled: "true", limit: "100" });
+  const base = baseUrl(env, req);
+  return ics(buildIcal(r.items, { calName: w.name, mode: w.ical_mode === "first_day" ? "first_day" : "all_days", base, host: new URL(base).host }), "watch.ics");
+});
+
+// ---------- 収集の状況（網羅率の確認用） ----------
+
+route("GET", "/v1/sources", async (_req, env) => {
+  const rows = (await env.DB.prepare("SELECT * FROM sources ORDER BY priority, id").all<SourceRow>()).results;
+  const counts = (await env.DB.prepare("SELECT source_id, COUNT(*) AS n FROM observations GROUP BY source_id").all<{ source_id: string; n: number }>()).results;
+  const byId = new Map(counts.map((c) => [c.source_id, c.n]));
+  const summary = { total: rows.length, active: rows.filter((r) => r.status === "active").length, unsupported: rows.filter((r) => r.status === "unsupported").length, paused: rows.filter((r) => r.status === "paused").length };
+  return json({
+    summary,
+    items: rows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+      url: s.url,
+      venue_id: s.venue_id,
+      status: s.status,
+      tos_status: s.tos_status,
+      robots_status: s.robots_status,
+      last_fetched_at: s.last_fetched_at,
+      last_count: s.last_count,
+      last_error: s.last_error,
+      events_observed: byId.get(s.id) ?? 0,
+      notes: s.notes,
+    })),
+  });
+});
+
+// ---------- 文書 ----------
+
+route("GET", "/openapi.json", async (req, env) => json(openApiSpec(baseUrl(env, req))));
+route("GET", "/llms.txt", async (req, env) => new Response(llmsTxt(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/robots.txt", async () => new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain" } }));
+route("GET", "/", async (req, env, _p, url) => {
+  const p = paramsFrom(url);
+  let items: EventWithVenue[] = [];
+  let message: string | null = null;
+  try {
+    items = (await searchEvents(env.DB, { ...p, limit: p.limit ?? "100" })).items;
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  return new Response(renderIndexPage(items, p, baseUrl(env, req), message), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+});
+
+export async function handleApi(req: Request, env: Env): Promise<Response | null> {
+  const url = new URL(req.url);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+  for (const r of routes) {
+    const m = url.pathname.match(r.pattern);
+    if (!m) continue;
+    if (r.method !== req.method && !(r.method === "GET" && req.method === "HEAD")) continue;
+    const params: Record<string, string> = {};
+    r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
+    try {
+      return await r.handler(req, env, params, url);
+    } catch (e) {
+      if (e instanceof BadRequest) return error(400, e.message);
+      console.error(e);
+      return error(500, "internal error");
+    }
+  }
+  return null;
+}
+
+export { EVENT_SELECT };

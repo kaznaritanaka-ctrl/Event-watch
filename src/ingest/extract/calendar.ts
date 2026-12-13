@@ -1,0 +1,310 @@
+// 会場の催事カレンダー（HTML）を読む。LLM を使わず、次の 2 つの方法で読む。
+//   table  : 見出し行に「開催日」「催事名」などがある表を列の対応づけで読む
+//   blocks : 日付と題名のリンクを含む繰り返しの塊を探す
+// 会場ごとの設定（CalendarConfig）でセレクタを指定すれば、推測より優先する。
+import { parse, HTMLElement, Node } from "node-html-parser";
+import type { RawEvent, ExtractContext } from "../types";
+import { parseDateRange, contextFromUrl, type DateContext } from "../dates";
+import { cleanText } from "../../lib/text";
+
+export interface CalendarConfig {
+  mode?: "auto" | "table" | "blocks" | "selectors";
+  /** selectors モード: 1 件を囲む要素 */
+  itemSelector?: string;
+  nameSelector?: string;
+  dateSelector?: string;
+  linkSelector?: string;
+  organizerSelector?: string;
+  hallSelector?: string;
+  categorySelector?: string;
+  /** 題名から取り除く文字列（正規表現） */
+  stripFromName?: string;
+}
+
+const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
+  date: /開催日|会期|日程|期間|日時|日付|開催年月日|^date|period|schedule/i,
+  name: /催事名|催し物|イベント名|行事名|展示会名|学会名|大会名|会議名|名称|タイトル|^event|title|催事/i,
+  organizer: /主催|organizer|host/i,
+  hall: /会場|ホール|場所|施設|venue|hall|room/i,
+  category: /種別|分類|ジャンル|カテゴリ|category|type/i,
+};
+
+function txt(el: Node | null | undefined): string {
+  return el ? cleanText(el.text) : "";
+}
+
+function absUrl(href: string | undefined, base: string): string | undefined {
+  if (!href) return undefined;
+  const h = href.trim();
+  if (!h || h.startsWith("#") || /^(javascript|mailto|tel):/i.test(h)) return undefined;
+  try {
+    return new URL(h, base).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function dateCtx(ctx: ExtractContext): DateContext {
+  const u = contextFromUrl(ctx.url);
+  return { refDate: ctx.refDate, defaultYear: u.year };
+}
+
+// ---------- table ----------
+
+function headerCells(table: HTMLElement): { cells: HTMLElement[]; headerRow: HTMLElement } | null {
+  const rows = table.querySelectorAll("tr");
+  for (const tr of rows.slice(0, 2)) {
+    const ths = tr.querySelectorAll("th");
+    const cells = ths.length >= 2 ? ths : tr.querySelectorAll("td");
+    if (cells.length < 2) continue;
+    return { cells, headerRow: tr };
+  }
+  return null;
+}
+
+export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[] {
+  const out: RawEvent[] = [];
+  const dctx = dateCtx(ctx);
+  for (const table of root.querySelectorAll("table")) {
+    const h = headerCells(table);
+    if (!h) continue;
+    const col: Partial<Record<keyof typeof HEADER_PATTERNS, number>> = {};
+    h.cells.forEach((c, i) => {
+      const t = txt(c);
+      if (t.length > 20) return;
+      for (const key of ["date", "name", "organizer", "hall", "category"] as const) {
+        if (col[key] === undefined && HEADER_PATTERNS[key].test(t)) {
+          col[key] = i;
+          break;
+        }
+      }
+    });
+    if (col.date === undefined || col.name === undefined) continue;
+    for (const tr of table.querySelectorAll("tr")) {
+      if (tr === h.headerRow) continue;
+      const cells = tr.querySelectorAll("td, th").filter((c) => c.parentNode === tr);
+      if (cells.length < 2) continue;
+      const dateText = txt(cells[col.date]);
+      const nameCell = cells[col.name];
+      const name = txt(nameCell);
+      if (!name || !dateText) continue;
+      const range = parseDateRange(dateText, dctx);
+      if (!range) continue;
+      const link = nameCell?.querySelector("a") ?? tr.querySelector("a");
+      out.push({
+        name,
+        dateText,
+        start: range.start,
+        end: range.end,
+        startTime: range.startTime,
+        endTime: range.endTime,
+        url: absUrl(link?.getAttribute("href"), ctx.url),
+        organizerName: col.organizer !== undefined ? txt(cells[col.organizer]) || undefined : undefined,
+        hall: col.hall !== undefined ? txt(cells[col.hall]) || undefined : undefined,
+        hints: col.category !== undefined ? [txt(cells[col.category])].filter(Boolean) : undefined,
+        extractor: "html:table",
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- blocks ----------
+
+const BLOCK_TAGS = new Set(["li", "article", "section", "div", "dl", "tr", "tbody", "table", "ul", "a"]);
+const NAV_WORDS = /^(詳細|詳しく|もっと見る|more|read more|一覧|戻る|次へ|前へ|top|page top|公式サイト|公式|サイト|link|リンク|ホームページ|hp)$/i;
+
+function elementsWithDates(root: HTMLElement, dctx: DateContext): HTMLElement[] {
+  // 日付として読める、もっとも小さい要素
+  const found: HTMLElement[] = [];
+  const walk = (el: HTMLElement) => {
+    const t = txt(el);
+    if (!t || t.length > 120) {
+      for (const c of el.childNodes) if (c instanceof HTMLElement) walk(c);
+      return;
+    }
+    if (!parseDateRange(t, dctx)) return;
+    const childHit = el.childNodes.some((c) => c instanceof HTMLElement && parseDateRange(txt(c), dctx));
+    if (childHit) {
+      for (const c of el.childNodes) if (c instanceof HTMLElement) walk(c);
+      // 子に分かれた日付（開始と終了が別要素）の場合も、親の文字列の方が範囲を表せるので親を使う
+      const kids = el.childNodes.filter((c) => c instanceof HTMLElement && parseDateRange(txt(c), dctx));
+      if (kids.length >= 2 && t.length <= 60) {
+        for (const k of kids) {
+          const i = found.indexOf(k as HTMLElement);
+          if (i >= 0) found.splice(i, 1);
+        }
+        found.push(el);
+      }
+      return;
+    }
+    found.push(el);
+  };
+  walk(root);
+  return found;
+}
+
+interface TitleCandidate {
+  text: string;
+  href?: string;
+  hints: string[];
+}
+
+function titleIn(item: HTMLElement, dateText: string, base: string): TitleCandidate | null {
+  const heading = item.querySelector("h1, h2, h3, h4, h5, h6, .title, .ttl, [class*=title], [class*=name]");
+  // 飛び先のないリンク（問い合わせ先の装飾など）は題名の候補にしない
+  const links = item.querySelectorAll("a").filter((a) => {
+    const t = txt(a);
+    return t.length >= 3 && !NAV_WORDS.test(t) && t !== dateText && absUrl(a.getAttribute("href"), base) !== undefined;
+  });
+  // リンクの中に短いラベル（カテゴリ）と題名が分かれている場合は、長い方を題名にする
+  const fromLink = (a: HTMLElement): TitleCandidate => {
+    const parts = a.childNodes.map((c) => txt(c)).filter((t) => t.length > 0);
+    if (parts.length >= 2) {
+      const longest = parts.reduce((x, y) => (y.length > x.length ? y : x));
+      return { text: longest, href: absUrl(a.getAttribute("href"), base), hints: parts.filter((p) => p !== longest && p.length <= 15) };
+    }
+    return { text: txt(a), href: absUrl(a.getAttribute("href"), base), hints: [] };
+  };
+  if (heading) {
+    const ht = txt(heading);
+    if (ht.length >= 3 && ht !== dateText && !parseDateRange(ht, { refDate: "2000-01-01" })) {
+      const inner = heading.querySelector("a");
+      if (inner) return fromLink(inner);
+      const outer = heading.closest("a") as HTMLElement | null;
+      if (outer) {
+        const c = fromLink(outer);
+        return { ...c, text: ht };
+      }
+      return { text: ht, href: absUrl(links[0]?.getAttribute("href"), base), hints: [] };
+    }
+  }
+  if (links.length) {
+    const best = links.map(fromLink).sort((x, y) => y.text.length - x.text.length)[0];
+    if (best.text.length >= 3) return best;
+  }
+  return null;
+}
+
+export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[] {
+  const dctx = dateCtx(ctx);
+  const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
+  // 見出し・ナビ・フッターは除く
+  for (const el of body.querySelectorAll("header, nav, footer, script, style, noscript, form")) el.remove();
+  const dateEls = elementsWithDates(body, dctx);
+  const items = new Map<HTMLElement, { dateEl: HTMLElement; title: TitleCandidate }>();
+  for (const dateEl of dateEls) {
+    const dateText = txt(dateEl);
+    let cur: HTMLElement | null = dateEl;
+    for (let depth = 0; cur && depth < 8; depth++) {
+      const parent: HTMLElement | null = cur.parentNode as HTMLElement | null;
+      if (!parent || parent === body) break;
+      cur = parent;
+      if (!BLOCK_TAGS.has(cur.tagName?.toLowerCase() ?? "")) continue;
+      const others = dateEls.filter((d) => d !== dateEl && isAncestor(cur!, d));
+      if (others.length > 1) break; // 複数件を含む一覧そのものまで上がった
+      const t = txt(cur);
+      if (t.length > 800) break;
+      const title = titleIn(cur, dateText, ctx.url);
+      if (title) {
+        items.set(cur, { dateEl, title });
+        break;
+      }
+    }
+  }
+  // 入れ子になった候補は内側を残す
+  const keys = [...items.keys()];
+  const out: RawEvent[] = [];
+  const seen = new Set<string>();
+  for (const k of keys) {
+    if (keys.some((o) => o !== k && isAncestor(k, o))) continue;
+    const { dateEl, title } = items.get(k)!;
+    const dateText = txt(dateEl);
+    const range = parseDateRange(dateText, dctx);
+    if (!range) continue;
+    const key = `${title.text}|${range.start}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name: title.text,
+      dateText,
+      start: range.start,
+      end: range.end,
+      startTime: range.startTime,
+      endTime: range.endTime,
+      url: title.href,
+      hints: title.hints.length ? title.hints : undefined,
+      extractor: "html:blocks",
+    });
+  }
+  return out;
+}
+
+function isAncestor(a: HTMLElement, b: Node): boolean {
+  let p = b.parentNode;
+  while (p) {
+    if (p === a) return true;
+    p = p.parentNode;
+  }
+  return false;
+}
+
+// ---------- selectors ----------
+
+export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
+  if (!cfg.itemSelector || !cfg.nameSelector || !cfg.dateSelector) return [];
+  const dctx = dateCtx(ctx);
+  const out: RawEvent[] = [];
+  for (const item of root.querySelectorAll(cfg.itemSelector)) {
+    const name = txt(item.querySelector(cfg.nameSelector));
+    const dateText = txt(item.querySelector(cfg.dateSelector));
+    if (!name || !dateText) continue;
+    const range = parseDateRange(dateText, dctx);
+    if (!range) continue;
+    const link = cfg.linkSelector ? item.querySelector(cfg.linkSelector) : item.querySelector("a");
+    out.push({
+      name,
+      dateText,
+      start: range.start,
+      end: range.end,
+      startTime: range.startTime,
+      endTime: range.endTime,
+      url: absUrl(link?.getAttribute("href"), ctx.url),
+      organizerName: cfg.organizerSelector ? txt(item.querySelector(cfg.organizerSelector)) || undefined : undefined,
+      hall: cfg.hallSelector ? txt(item.querySelector(cfg.hallSelector)) || undefined : undefined,
+      hints: cfg.categorySelector ? [txt(item.querySelector(cfg.categorySelector))].filter(Boolean) : undefined,
+      extractor: "html:selectors",
+    });
+  }
+  return out;
+}
+
+export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
+  const root = parse(html, { blockTextElements: { script: false, style: false, noscript: false } });
+  const mode = cfg.mode ?? "auto";
+  let events: RawEvent[] = [];
+  if (mode === "selectors") events = extractWithSelectors(root, cfg, ctx);
+  else if (mode === "table") events = extractTables(root, ctx);
+  else if (mode === "blocks") events = extractBlocks(root, ctx);
+  else {
+    events = extractTables(root, ctx);
+    if (events.length === 0) events = extractBlocks(root, ctx);
+  }
+  if (cfg.stripFromName) {
+    const re = new RegExp(cfg.stripFromName, "g");
+    events = events.map((e) => ({ ...e, name: cleanText(e.name.replace(re, " ")) })).filter((e) => e.name);
+  }
+  return events;
+}
+
+/** 「次へ」のページ送りリンクを探す */
+export function findNextPage(html: string, baseUrl: string): string | undefined {
+  const root = parse(html);
+  const rel = root.querySelector('a[rel="next"], link[rel="next"]');
+  const href = rel?.getAttribute("href");
+  if (href) return absUrl(href, baseUrl);
+  for (const a of root.querySelectorAll("a")) {
+    if (/^(次へ|次のページ|次ページ|next|next page|›|»|>)$/i.test(txt(a))) return absUrl(a.getAttribute("href"), baseUrl);
+  }
+  return undefined;
+}

@@ -1,0 +1,24 @@
+{
+  "version": "2026-12-13.1",
+  "areas": [
+    { "id": "jp", "name": "日本", "name_en": "Japan", "level": "country" },
+    { "id": "jp-kansai", "name": "関西（近畿）", "name_en": "Kansai (Kinki)", "level": "region", "parent_id": "jp", "aliases": ["関西", "近畿", "近畿圏", "関西圏", "kansai", "kinki"] },
+    { "id": "jp-25", "name": "滋賀県", "name_en": "Shiga", "level": "prefecture", "parent_id": "jp-kansai", "code": "25", "aliases": ["滋賀"] },
+    { "id": "jp-26", "name": "京都府", "name_en": "Kyoto", "level": "prefecture", "parent_id": "jp-kansai", "code": "26", "aliases": ["京都"] },
+    { "id": "jp-27", "name": "大阪府", "name_en": "Osaka", "level": "prefecture", "parent_id": "jp-kansai", "code": "27", "aliases": ["大阪"] },
+    { "id": "jp-28", "name": "兵庫県", "name_en": "Hyogo", "level": "prefecture", "parent_id": "jp-kansai", "code": "28", "aliases": ["兵庫"] },
+    { "id": "jp-29", "name": "奈良県", "name_en": "Nara", "level": "prefecture", "parent_id": "jp-kansai", "code": "29", "aliases": ["奈良"] },
+    { "id": "jp-30", "name": "和歌山県", "name_en": "Wakayama", "level": "prefecture", "parent_id": "jp-kansai", "code": "30", "aliases": ["和歌山"] },
+    { "id": "jp-25201", "name": "大津市", "level": "city", "parent_id": "jp-25", "code": "25201" },
+    { "id": "jp-26103", "name": "京都市左京区", "level": "city", "parent_id": "jp-26", "code": "26103" },
+    { "id": "jp-26109", "name": "京都市伏見区", "level": "city", "parent_id": "jp-26", "code": "26109" },
+    { "id": "jp-27104", "name": "大阪市此花区", "level": "city", "parent_id": "jp-27", "code": "27104" },
+    { "id": "jp-27106", "name": "大阪市西区", "level": "city", "parent_id": "jp-27", "code": "27106" },
+    { "id": "jp-27125", "name": "大阪市住之江区", "level": "city", "parent_id": "jp-27", "code": "27125" },
+    { "id": "jp-27127", "name": "大阪市北区", "level": "city", "parent_id": "jp-27", "code": "27127" },
+    { "id": "jp-27128", "name": "大阪市中央区", "level": "city", "parent_id": "jp-27", "code": "27128" },
+    { "id": "jp-28110", "name": "神戸市中央区", "level": "city", "parent_id": "jp-28", "code": "28110" },
+    { "id": "jp-29201", "name": "奈良市", "level": "city", "parent_id": "jp-29", "code": "29201" },
+    { "id": "jp-30201", "name": "和歌山市", "level": "city", "parent_id": "jp-30", "code": "30201" }
+  ]
+}

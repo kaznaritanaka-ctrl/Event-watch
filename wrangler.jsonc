@@ -1,0 +1,27 @@
+{
+  // ExpoGraph の Worker 設定。デプロイ先のドメインは未決定（routes はデプロイ時に追加する）。
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "expograph",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "expograph",
+      // `wrangler d1 create expograph` で作成した ID に置き換える
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // 毎時 1 回、巡回期限の来たソースを少しずつ処理する（1 回あたりのサブリクエスト数を抑えるため）
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    // 公開 URL（llms.txt、OpenAPI、iCal の URL 生成に使う）。デプロイ先が決まったら変更する
+    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "CONTACT_URL": "https://github.com/kaznaritanaka-ctrl/event-watch",
+    "SOURCES_PER_RUN": "8"
+  },
+  "observability": { "enabled": true }
+  // routes: [{ "pattern": "expograph.<既存ドメイン>", "custom_domain": true }]
+}

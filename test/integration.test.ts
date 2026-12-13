@@ -1,0 +1,193 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { createTestDb } from "../scripts/sqlite-d1";
+import worker from "../src/index";
+import { crawlSource, runScheduledCrawl } from "../src/ingest/crawl";
+import type { Env } from "../src/env";
+import type { SourceRow } from "../src/db";
+
+const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
+const noSleep = async () => {};
+
+function fakeFetch(pages: Record<string, string>, log: string[] = []) {
+  return async (input: Request | string) => {
+    const url = typeof input === "string" ? input : input.url;
+    log.push(url);
+    if (url.endsWith("/robots.txt")) return new Response("User-agent: *\nDisallow: /private/\n", { status: 200 });
+    const body = pages[url];
+    if (body === undefined) return new Response("not found", { status: 404 });
+    return new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+  };
+}
+
+let env: Env;
+const call = async (path: string, init?: RequestInit) => worker.fetch(new Request("http://test.local" + path, init), env);
+
+beforeAll(async () => {
+  env = { DB: createTestDb(), PUBLIC_BASE_URL: "https://expograph.example", CONTACT_URL: "https://expograph.example/about" };
+  const kobe = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-kobe-cc-calendar'").first<SourceRow>();
+  // 4 か月分のページのうち、今月分だけ用意する（他は 404 → 抽出 0 件）
+  const r = await crawlSource(env, kobe!, { fetchFn: fakeFetch({ "https://kobe-cc.jp/ja/visitors/upcoming-events/": fx("kobe-cc.html") }), budget: { remaining: 45 }, sleep: noSleep });
+  expect(r.outcome).toBe("ok");
+  expect(r.store?.created).toBe(3);
+});
+
+describe("巡回から保存まで", () => {
+  it("会場は会場列から解決し、主催者は主催者 DB に解決する", async () => {
+    const res = await call("/v1/events?from=2026-12-01&q=ポリマー");
+    const body: any = await res.json();
+    expect(body.items).toHaveLength(1);
+    const e = body.items[0];
+    expect(e.venue.id).toBe("v-kobe-exhibition");
+    expect(e.organizer.id).toBe("o-spsj");
+    expect(e.genres.map((g: any) => g.id)).toContain("academic");
+    expect(e.source_url).toBe("https://kobe-cc.jp/ja/visitors/upcoming-events/");
+    expect(e.confidence).toBeGreaterThan(0.7);
+    expect(e.summary).toContain("2026年12月9日〜10日に神戸国際展示場で開催");
+  });
+
+  it("同じ内容を再取得しても重複しない（内容ハッシュが同じなら処理を省く）", async () => {
+    const kobe = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-kobe-cc-calendar'").first<SourceRow>();
+    const r = await crawlSource(env, kobe!, { fetchFn: fakeFetch({ "https://kobe-cc.jp/ja/visitors/upcoming-events/": fx("kobe-cc.html") }), budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.outcome).toBe("not_modified");
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM events").first<number>("n");
+    expect(n).toBe(3);
+  });
+
+  it("別のソースに同じイベントがあれば統合し、中止を反映する", async () => {
+    const kobe = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-kobe-cc-calendar'").first<SourceRow>();
+    const changed = fx("kobe-cc.html").replace("第35回ポリマー材料フォーラム</a>", "【中止】第35回ポリマー材料フォーラム</a>");
+    const r = await crawlSource(env, kobe!, { fetchFn: fakeFetch({ "https://kobe-cc.jp/ja/visitors/upcoming-events/": changed }), budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.store).toMatchObject({ created: 0, updated: 1 });
+    const res = await call("/v1/events?from=2026-12-01&q=ポリマー&include_cancelled=true");
+    const body: any = await res.json();
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].status).toBe("cancelled");
+    // 中止は既定の検索から外れる
+    const res2: any = await (await call("/v1/events?from=2026-12-01&q=ポリマー")).json();
+    expect(res2.items).toHaveLength(0);
+  });
+
+  it("robots.txt で禁止されたページは取りに行かない", async () => {
+    const log: string[] = [];
+    const s = { ...(await env.DB.prepare("SELECT * FROM sources WHERE id = 's-gco-calendar'").first<SourceRow>())!, url: "https://www.gco.co.jp/private/event/", config: "{}" };
+    const r = await crawlSource(env, s, { fetchFn: fakeFetch({}, log), budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.outcome).toBe("robots_disallowed");
+    expect(log.filter((u) => !u.endsWith("robots.txt"))).toHaveLength(0);
+  });
+
+  it("Cron は active なソースだけを回し、未対応のソースは回さない", async () => {
+    const log: string[] = [];
+    await env.DB.prepare("UPDATE sources SET next_fetch_at = NULL").run();
+    const out = await runScheduledCrawl(env, { fetchFn: fakeFetch({ "https://www.gco.co.jp/event/": fx("gco.html") }, log), sleep: noSleep });
+    expect(out.map((o) => o.sourceId).sort()).toEqual(["s-gco-calendar", "s-kobe-cc-calendar"]);
+    expect(log.some((u) => u.includes("intex"))).toBe(false);
+  });
+});
+
+describe("REST API", () => {
+  it("エリア名とジャンル名で絞り込める", async () => {
+    const body: any = await (await call("/v1/events?from=2026-12-01&area=関西&genre=学術・学会")).json();
+    expect(body.query.area).toBe("jp-kansai");
+    expect(body.items.length).toBeGreaterThan(0);
+    for (const e of body.items) expect(e.genres.some((g: any) => g.id.startsWith("academic"))).toBe(true);
+  });
+
+  it("知らないエリアは 400 で一覧の場所を案内する", async () => {
+    const res = await call("/v1/events?area=火星");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).error.message).toContain("/v1/taxonomy/areas");
+  });
+
+  it("ページングはカーソル方式", async () => {
+    const p1: any = await (await call("/v1/events?from=2026-12-01&limit=2&include_cancelled=true")).json();
+    expect(p1.items).toHaveLength(2);
+    expect(p1.next_cursor).toBeTruthy();
+    const p2: any = await (await call(`/v1/events?from=2026-12-01&limit=2&include_cancelled=true&cursor=${p1.next_cursor}`)).json();
+    const ids = new Set([...p1.items, ...p2.items].map((e: any) => e.id));
+    expect(ids.size).toBe(p1.items.length + p2.items.length);
+  });
+
+  it("詳細は出典と変更履歴を含み、JSON-LD でも取れる", async () => {
+    const list: any = await (await call("/v1/events?from=2026-12-01&q=肺癌")).json();
+    const id = list.items[0].id;
+    const d: any = await (await call(`/v1/events/${id}`)).json();
+    expect(d.sources[0].source_id).toBe("s-kobe-cc-calendar");
+    expect(d.changes[0].change_type).toBe("created");
+    const ld: any = await (await call(`/v1/events/${id}`, { headers: { Accept: "application/ld+json" } })).json();
+    expect(ld["@type"]).toBe("EducationEvent");
+    expect(ld.startDate).toBe("2026-12-03");
+    expect(ld.location.geo.latitude).toBeCloseTo(34.67, 1);
+  });
+
+  it("iCal は終日イベントの DTEND を翌日にし、UID を固定する", async () => {
+    const list: any = await (await call("/v1/events?from=2026-12-01&q=肺癌")).json();
+    const id = list.items[0].id;
+    const text = await (await call(`/v1/events/${id}.ics`)).text();
+    expect(text).toContain("DTSTART;VALUE=DATE:20261203");
+    expect(text).toContain("DTEND;VALUE=DATE:20261206");
+    expect(text).toContain(`UID:${id}@expograph.example`);
+    expect(text.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
+  });
+
+  it("ウォッチを作り、iCal 購読と差分取得ができる", async () => {
+    const res = await call("/v1/watches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "神戸の学会", query: { area: "兵庫", genre: "academic" }, ical_mode: "first_day" }) });
+    expect(res.status).toBe(201);
+    const w: any = await res.json();
+    expect(w.ical_url).toMatch(/^https:\/\/expograph\.example\/w\/[0-9a-f]+\.ics$/);
+    const icsText = await (await call(new URL(w.ical_url).pathname)).text();
+    expect(icsText).toContain("X-WR-CALNAME:神戸の学会");
+    const unauth = await call(`/v1/watches/${w.id}/changes`);
+    expect(unauth.status).toBe(401);
+    const ch: any = await (await call(`/v1/watches/${w.id}/changes?since=2000-01-01T00:00:00Z`, { headers: { Authorization: `Bearer ${w.token}` } })).json();
+    expect(ch.items.length).toBeGreaterThan(0);
+    expect(ch.items.map((i: any) => i.change)).toContain("cancelled");
+  });
+
+  it("llms.txt・OpenAPI・ソース一覧・一覧ページを返す", async () => {
+    expect(await (await call("/llms.txt")).text()).toContain("https://expograph.example/mcp");
+    const spec: any = await (await call("/openapi.json")).json();
+    expect(spec.paths["/v1/events"].get.operationId).toBe("searchEvents");
+    const src: any = await (await call("/v1/sources")).json();
+    expect(src.summary.unsupported).toBeGreaterThan(0);
+    const html = await (await call("/?from=2026-12-01")).text();
+    expect(html).toContain("第67回日本肺癌学会学術集会");
+  });
+});
+
+describe("MCP", () => {
+  const rpc = async (body: unknown) => call("/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
+
+  it("initialize と tools/list", async () => {
+    const init: any = await (await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } })).json();
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+    expect(init.result.serverInfo.name).toBe("expograph");
+    const note = await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(note.status).toBe(202);
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+    expect(list.result.tools.map((t: any) => t.name)).toEqual(["search_events", "get_event", "list_areas", "list_genres", "find_venues", "get_ics", "create_watch", "get_watch_changes"]);
+  });
+
+  it("search_events は 1 件 1 行の要約を返し、get_ics で iCal にできる", async () => {
+    const r: any = await (await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_events", arguments: { area: "関西", from: "2026-12-01", q: "肺癌" } } })).json();
+    expect(r.result.isError).toBe(false);
+    expect(r.result.content[0].text).toContain("第67回日本肺癌学会学術集会");
+    const id = r.result.structuredContent.items[0].id;
+    const ics: any = await (await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_ics", arguments: { ids: [id] } } })).json();
+    expect(ics.result.structuredContent.ics).toMatch(/^BEGIN:VCALENDAR[\s\S]*BEGIN:VEVENT[\s\S]*END:VCALENDAR\r\n$/);
+  });
+
+  it("間違った入力はツールのエラーとして返す", async () => {
+    const r: any = await (await rpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "search_events", arguments: { area: "火星" } } })).json();
+    expect(r.result.isError).toBe(true);
+    const u: any = await (await rpc({ jsonrpc: "2.0", id: 6, method: "nope" })).json();
+    expect(u.error.code).toBe(-32601);
+  });
+
+  it("リソースとプロンプト", async () => {
+    const res: any = await (await rpc({ jsonrpc: "2.0", id: 7, method: "resources/read", params: { uri: "expograph://taxonomy/genres" } })).json();
+    expect(JSON.parse(res.result.contents[0].text).items.length).toBeGreaterThan(10);
+    const p: any = await (await rpc({ jsonrpc: "2.0", id: 8, method: "prompts/get", params: { name: "plan_search_from_preferences", arguments: { preferences: "来月の関西の製造業の展示会" } } })).json();
+    expect(p.result.messages[0].content.text).toContain("来月の関西の製造業の展示会");
+  });
+});

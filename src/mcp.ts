@@ -1,0 +1,310 @@
+// リモート MCP サーバー（Streamable HTTP、状態を持たない JSON 応答）。
+// REST API の薄いラッパーで、各ツールは同じ Worker の REST エンドポイントを内部で呼ぶだけにしている。
+import type { Env } from "./env";
+import { handleApi, CORS_HEADERS, baseUrl } from "./api/routes";
+import { toSummaryLine } from "./api/format";
+
+const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const SERVER_INFO = { name: "expograph", title: "ExpoGraph", version: "0.1.0" };
+
+const INSTRUCTIONS = `ExpoGraph は近畿圏（大阪・京都・兵庫・奈良・滋賀・和歌山）の技術系の展示会・学会・テックイベントを返します。
+手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
+日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）と confidence を利用者に示してください。`;
+
+interface Tool {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  call: (args: any, ctx: Ctx) => Promise<{ text: string; structured?: unknown; isError?: boolean }>;
+}
+
+interface Ctx {
+  env: Env;
+  base: string;
+  api: (path: string, init?: RequestInit) => Promise<{ status: number; body: any; text: string }>;
+}
+
+const searchProps = {
+  area: { type: "string", description: "エリア ID または名称（例: jp-kansai、関西、大阪、jp-28）" },
+  genre: { type: "string", description: "ジャンル ID または名称（カンマ区切り可。例: business.manufacturing、academic、IT・DX）" },
+  from: { type: "string", description: "この日以降に終わるもの（YYYY-MM-DD、既定は今日）" },
+  to: { type: "string", description: "この日までに始まるもの（YYYY-MM-DD）" },
+  q: { type: "string", description: "名称・会場・主催者のキーワード" },
+  audience: { type: "string", enum: ["general", "business", "academic"] },
+  free: { type: "boolean", description: "無料のものだけ" },
+  min_confidence: { type: "number", description: "信頼度の下限（0〜1）" },
+  updated_since: { type: "string", description: "この日時より後に追加・変更されたものだけ（ISO 8601）" },
+};
+
+function qs(args: Record<string, unknown>, keys: string[]): string {
+  const u = new URLSearchParams();
+  for (const k of keys) {
+    const v = args?.[k];
+    if (v !== undefined && v !== null && v !== "") u.set(k, String(v));
+  }
+  const s = u.toString();
+  return s ? `?${s}` : "";
+}
+
+function apiError(r: { status: number; body: any; text: string }) {
+  return { text: `エラー (${r.status}): ${r.body?.error?.message ?? r.text}`, isError: true };
+}
+
+const TOOLS: Tool[] = [
+  {
+    name: "search_events",
+    title: "イベントを検索",
+    description:
+      "近畿圏の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 信頼度 | URL）を返す。詳細は get_event で取る。",
+    inputSchema: { type: "object", properties: { ...searchProps, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, cursor: { type: "string", description: "前回の next_cursor" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/events${qs({ limit: 20, ...args }, [...Object.keys(searchProps), "limit", "cursor"])}`);
+      if (r.status !== 200) return apiError(r);
+      const items = r.body.items as any[];
+      const lines = items.map((e) =>
+        toSummaryLine({
+          ...e,
+          genres: JSON.stringify(e.genres.map((g: any) => g.id)),
+          v_name: e.venue?.name ?? null,
+          venue_name: null,
+        } as any),
+      );
+      const head = `${items.length} 件${r.body.next_cursor ? `（続きあり: cursor=${r.body.next_cursor}）` : ""}。条件: ${JSON.stringify(r.body.query)}`;
+      return {
+        text: [head, ...lines].join("\n"),
+        structured: {
+          items: items.map((e) => ({ id: e.id, name: e.name, start: e.start, end: e.end, status: e.status, venue: e.venue?.name ?? null, genres: e.genres.map((g: any) => g.id), url: e.url ?? e.source_url, confidence: e.confidence })),
+          next_cursor: r.body.next_cursor,
+        },
+      };
+    },
+  },
+  {
+    name: "get_event",
+    title: "イベントの詳細",
+    description: "イベント ID から詳細（schema.org 形式、出典 URL・取得日時・変更履歴付き）を返す。",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/events/${encodeURIComponent(args.id)}`);
+      if (r.status !== 200) return apiError(r);
+      const ld = await ctx.api(`/v1/events/${encodeURIComponent(args.id)}?format=jsonld`);
+      return { text: JSON.stringify(r.body, null, 2), structured: { event: r.body, jsonld: ld.body } };
+    },
+  },
+  {
+    name: "list_areas",
+    title: "エリアの一覧",
+    description: "エリアの分類体系（国 > 地方 > 都道府県 > 市区町村）。利用者の言葉（「関西」「神戸」など）をエリア ID に変換するために使う。",
+    inputSchema: { type: "object", properties: { parent: { type: "string", description: "親エリア ID（省略で全件）" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/taxonomy/areas${qs(args, ["parent"])}`);
+      return { text: r.body.items.map((a: any) => `${a.id} | ${a.name} | ${a.level}${a.aliases?.length ? ` | 別名: ${a.aliases.join("、")}` : ""}`).join("\n"), structured: r.body };
+    },
+  },
+  {
+    name: "list_genres",
+    title: "ジャンルの一覧",
+    description: "ジャンルの分類体系（大分類 > 中分類）。利用者の好み（「製造業系の展示会」「情報系の学会」など）をジャンル ID に変換するために使う。",
+    inputSchema: { type: "object", properties: { parent: { type: "string", description: "親ジャンル ID（省略で全件）" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/taxonomy/genres${qs(args, ["parent"])}`);
+      return { text: r.body.items.map((g: any) => `${g.id} | ${g.name}${g.parent_id ? ` (親: ${g.parent_id})` : ""}`).join("\n"), structured: r.body };
+    },
+  },
+  {
+    name: "find_venues",
+    title: "会場を探す",
+    description: "会場名・住所の一部、または都道府県コードで会場を探す。会場 ID は search_events では使わないが、会場の予定を見るときの手がかりになる。",
+    inputSchema: { type: "object", properties: { q: { type: "string" }, pref: { type: "string", description: "都道府県コード（例: 27）" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/venues${qs(args, ["q", "pref"])}`);
+      return { text: r.body.items.map((v: any) => `${v.id} | ${v.name} | ${v.address ?? ""}`).join("\n") || "該当なし", structured: r.body };
+    },
+  },
+  {
+    name: "get_ics",
+    title: "iCal を作る",
+    description: "イベント ID の配列から iCalendar（RFC 5545）のテキストを作る。利用者のカレンダーツールにそのまま取り込める。",
+    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50 } }, required: ["ids"] },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const ids: string[] = Array.isArray(args.ids) ? args.ids.slice(0, 50) : [];
+      const parts: string[] = [];
+      const missing: string[] = [];
+      for (const id of ids) {
+        const r = await ctx.api(`/v1/events/${encodeURIComponent(id)}.ics`);
+        if (r.status !== 200) {
+          missing.push(id);
+          continue;
+        }
+        const m = r.text.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT\r?\n/g);
+        if (m) parts.push(...m);
+      }
+      if (!parts.length) return { text: `見つかったイベントがありません: ${missing.join(", ")}`, isError: true };
+      const head = (await ctx.api(`/v1/events/${encodeURIComponent(ids.find((i) => !missing.includes(i))!)}.ics`)).text;
+      const prefix = head.slice(0, head.indexOf("BEGIN:VEVENT")).replace(/X-WR-CALNAME:[^\r\n]*/, "X-WR-CALNAME:ExpoGraph");
+      const ics = prefix + parts.join("") + "END:VCALENDAR\r\n";
+      return { text: ics + (missing.length ? `\n(見つからない ID: ${missing.join(", ")})` : ""), structured: { ics, missing } };
+    },
+  },
+  {
+    name: "create_watch",
+    title: "ウォッチ（保存検索）を作る",
+    description:
+      "検索条件を保存し、iCal 購読 URL と差分取得用のトークンを発行する。購読 URL をカレンダーに「URL で追加」すると、条件に合うイベントが自動で増える。token は秘密値なので利用者以外に見せない。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "カレンダーに表示する名前" },
+        query: { type: "object", properties: searchProps, description: "search_events と同じ条件（from/to/updated_since は使わない）" },
+        ical_mode: { type: "string", enum: ["all_days", "first_day"], description: "会期の長い展示会を毎日の終日予定にするか（all_days）、初日だけにするか（first_day）" },
+      },
+      required: ["query"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/watches`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) });
+      if (r.status !== 201) return apiError(r);
+      return { text: `ウォッチを作成しました。\niCal 購読 URL: ${r.body.ical_url}\nウォッチ ID: ${r.body.id}\ntoken: ${r.body.token}`, structured: r.body };
+    },
+  },
+  {
+    name: "get_watch_changes",
+    title: "ウォッチの変更を取る",
+    description: "ウォッチ条件に合うイベントのうち、since 以降に新しく載ったもの・変更されたもの・中止になったものを返す。",
+    inputSchema: { type: "object", properties: { watch_id: { type: "string" }, token: { type: "string" }, since: { type: "string", description: "ISO 8601。省略するとウォッチ作成時から" } }, required: ["watch_id", "token"] },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/watches/${encodeURIComponent(args.watch_id)}/changes${qs(args, ["since"])}`, { headers: { Authorization: `Bearer ${args.token}` } });
+      if (r.status !== 200) return apiError(r);
+      const lines = r.body.items.map((it: any) => `${it.change} | ${it.event.id} | ${it.event.start_date} | ${it.event.name}${it.changed_fields.length ? ` | 変更: ${it.changed_fields.join(",")}` : ""}`);
+      return { text: [`${r.body.items.length} 件（${r.body.since} 以降、確認 ${r.body.checked_at}）`, ...lines].join("\n"), structured: r.body };
+    },
+  },
+];
+
+const PROMPTS = [
+  {
+    name: "plan_search_from_preferences",
+    title: "好みから検索条件を組み立てる",
+    description: "利用者の好み（地域・分野・時期）を ExpoGraph の検索条件に変換する手順",
+    arguments: [{ name: "preferences", description: "利用者の言葉での好み（例: 来月、関西で製造業系の展示会と情報系の学会）", required: true }],
+  },
+];
+
+function promptText(preferences: string): string {
+  return `次の好みを ExpoGraph の検索条件に変換し、候補を探してください。
+
+好み: ${preferences}
+
+手順:
+1. list_areas で地域をエリア ID にする（「関西」は jp-kansai）。
+2. list_genres で分野をジャンル ID にする（複数可。展示会の業界は business.*、学会は academic.*、勉強会やカンファレンスは tech.*）。
+3. 「来月」などの時期は、今日の日付（Asia/Tokyo）から from / to（YYYY-MM-DD）にする。
+4. search_events を呼び、名称と日程から利用者に合いそうなものを選ぶ。confidence が低いもの（0.6 未満）は source_url で確かめるよう伝える。
+5. 利用者がカレンダーへの登録を望んだら get_ics で iCal を作るか、継続して受け取りたい場合は create_watch で購読 URL を作る。`;
+}
+
+async function handleRpc(msg: any, ctx: Ctx): Promise<any | null> {
+  const id = msg?.id;
+  const isNotification = id === undefined || id === null;
+  const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+  const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+  if (msg?.jsonrpc !== "2.0" || typeof msg?.method !== "string") return err(-32600, "Invalid Request");
+
+  switch (msg.method) {
+    case "initialize": {
+      const requested = msg.params?.protocolVersion;
+      const version = SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0];
+      return ok({ protocolVersion: version, capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS });
+    }
+    case "notifications/initialized":
+    case "notifications/cancelled":
+      return null;
+    case "ping":
+      return ok({});
+    case "tools/list":
+      return ok({ tools: TOOLS.map(({ call: _c, ...t }) => t) });
+    case "tools/call": {
+      const tool = TOOLS.find((t) => t.name === msg.params?.name);
+      if (!tool) return err(-32602, `Unknown tool: ${msg.params?.name}`);
+      try {
+        const r = await tool.call(msg.params?.arguments ?? {}, ctx);
+        return ok({ content: [{ type: "text", text: r.text }], ...(r.structured !== undefined ? { structuredContent: r.structured } : {}), isError: r.isError ?? false });
+      } catch (e) {
+        return ok({ content: [{ type: "text", text: `ツールの実行に失敗しました: ${(e as Error).message}` }], isError: true });
+      }
+    }
+    case "resources/list":
+      return ok({
+        resources: [
+          { uri: "expograph://taxonomy/areas", name: "areas", title: "エリアの分類体系", mimeType: "application/json" },
+          { uri: "expograph://taxonomy/genres", name: "genres", title: "ジャンルの分類体系", mimeType: "application/json" },
+        ],
+      });
+    case "resources/templates/list":
+      return ok({ resourceTemplates: [] });
+    case "resources/read": {
+      const uri = msg.params?.uri;
+      const path = uri === "expograph://taxonomy/areas" ? "/v1/taxonomy/areas" : uri === "expograph://taxonomy/genres" ? "/v1/taxonomy/genres" : null;
+      if (!path) return err(-32002, `Resource not found: ${uri}`);
+      const r = await ctx.api(path);
+      return ok({ contents: [{ uri, mimeType: "application/json", text: r.text }] });
+    }
+    case "prompts/list":
+      return ok({ prompts: PROMPTS });
+    case "prompts/get": {
+      if (msg.params?.name !== "plan_search_from_preferences") return err(-32602, "Unknown prompt");
+      const pref = String(msg.params?.arguments?.preferences ?? "");
+      return ok({ description: PROMPTS[0].description, messages: [{ role: "user", content: { type: "text", text: promptText(pref) } }] });
+    }
+    default:
+      return isNotification ? null : err(-32601, `Method not found: ${msg.method}`);
+  }
+}
+
+export async function handleMcp(req: Request, env: Env): Promise<Response> {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (req.method === "GET") {
+    // サーバーからの通知ストリーム（SSE）は提供しない
+    return new Response("This MCP server does not offer an SSE stream. Use POST.", { status: 405, headers: { Allow: "POST", ...CORS_HEADERS } });
+  }
+  if (req.method === "DELETE") return new Response(null, { status: 405, headers: { Allow: "POST", ...CORS_HEADERS } });
+  if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: CORS_HEADERS });
+
+  let payload: any;
+  try {
+    payload = await req.json();
+  } catch {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400, headers: CORS_HEADERS });
+  }
+  const base = baseUrl(env, req);
+  const origin = new URL(req.url).origin;
+  const ctx: Ctx = {
+    env,
+    base,
+    api: async (path, init) => {
+      const res = (await handleApi(new Request(origin + path, init), env)) ?? new Response("not found", { status: 404 });
+      const text = await res.text();
+      let body: any = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        /* iCal など */
+      }
+      return { status: res.status, body, text };
+    },
+  };
+  const batch = Array.isArray(payload);
+  const msgs = batch ? payload : [payload];
+  const results = (await Promise.all(msgs.map((m: any) => handleRpc(m, ctx)))).filter((r) => r !== null);
+  if (results.length === 0) return new Response(null, { status: 202, headers: CORS_HEADERS });
+  return new Response(JSON.stringify(batch ? results : results[0]), { headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
+}

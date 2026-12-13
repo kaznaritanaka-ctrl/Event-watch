@@ -1,0 +1,127 @@
+// OpenAPI 3.1 定義。MCP のツール定義もこの API を写したものになっている。
+export function openApiSpec(base: string) {
+  const searchParams = [
+    { name: "area", in: "query", description: "エリア ID または名称（例: jp-kansai、関西、jp-27、大阪、jp-27127）。下位のエリアを含む", schema: { type: "string" } },
+    { name: "pref", in: "query", description: "都道府県コード（JIS X 0401、カンマ区切り可。例: 27,28）", schema: { type: "string" } },
+    { name: "near", in: "query", description: "中心の緯度経度（例: 34.69,135.50）", schema: { type: "string" } },
+    { name: "radius_km", in: "query", description: "near からの半径（km、既定 10）", schema: { type: "number" } },
+    { name: "genre", in: "query", description: "ジャンル ID または名称（カンマ区切り可。例: business.manufacturing,academic）。下位ジャンルを含む", schema: { type: "string" } },
+    { name: "audience", in: "query", schema: { type: "string", enum: ["general", "business", "academic"] } },
+    { name: "free", in: "query", description: "true で無料のものだけ", schema: { type: "boolean" } },
+    { name: "from", in: "query", description: "この日以降に終わるもの（YYYY-MM-DD、既定は今日）", schema: { type: "string", format: "date" } },
+    { name: "to", in: "query", description: "この日までに始まるもの（YYYY-MM-DD）", schema: { type: "string", format: "date" } },
+    { name: "q", in: "query", description: "名称・会場・主催者のキーワード（空白区切りで AND）", schema: { type: "string" } },
+    { name: "min_confidence", in: "query", description: "信頼度の下限（0〜1）", schema: { type: "number" } },
+    { name: "updated_since", in: "query", description: "この日時より後に追加・変更されたもの（ISO 8601）。差分同期用。中止も含む", schema: { type: "string", format: "date-time" } },
+    { name: "include_cancelled", in: "query", schema: { type: "boolean" } },
+    { name: "limit", in: "query", description: "件数（1〜100、既定 20）", schema: { type: "integer" } },
+    { name: "cursor", in: "query", description: "前の応答の next_cursor", schema: { type: "string" } },
+  ];
+  const eventSchema = {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      summary: { type: "string", description: "ExpoGraph が書いた短い要約（日時・会場・主催）" },
+      status: { type: "string", enum: ["scheduled", "cancelled", "postponed"] },
+      start_date: { type: "string", format: "date" },
+      end_date: { type: "string", format: "date" },
+      start_time: { type: ["string", "null"], description: "HH:MM（日本時間）。null は終日" },
+      end_time: { type: ["string", "null"] },
+      all_day: { type: "boolean" },
+      timezone: { type: "string", const: "Asia/Tokyo" },
+      start: { type: "string", description: "ISO 8601（時刻があれば +09:00 付き）" },
+      end: { type: "string" },
+      venue: { type: ["object", "null"] },
+      hall: { type: ["string", "null"] },
+      pref_code: { type: ["string", "null"] },
+      organizer: { type: ["object", "null"] },
+      genres: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } } },
+      audience: { type: ["string", "null"] },
+      admission: { type: "string", enum: ["free", "paid", "registration", "invitation", "unknown"] },
+      attendance_mode: { type: "string", enum: ["offline", "online", "mixed"] },
+      url: { type: ["string", "null"], description: "公式ページ" },
+      source_url: { type: "string", description: "取得元のページ（一次情報）" },
+      fetched_at: { type: "string", format: "date-time" },
+      confidence: { type: "number", minimum: 0, maximum: 1 },
+      source_count: { type: "integer" },
+      updated_at: { type: "string", format: "date-time" },
+      links: { type: "object" },
+    },
+  };
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "ExpoGraph API",
+      version: "0.1.0",
+      description:
+        "近畿圏の技術系の展示会・学会・テックイベントを、エージェントが扱いやすい形で返す公開 API。すべての応答に出典 URL（source_url）・取得日時（fetched_at）・信頼度（confidence）を含む。情報の正確性は保証しないため、参加前に公式ページで確認すること。",
+    },
+    servers: [{ url: base }],
+    paths: {
+      "/v1/events": {
+        get: {
+          operationId: "searchEvents",
+          summary: "イベントを検索する",
+          parameters: searchParams,
+          responses: {
+            "200": {
+              description: "検索結果。Accept: application/ld+json または format=jsonld で schema.org の ItemList",
+              content: { "application/json": { schema: { type: "object", properties: { items: { type: "array", items: eventSchema }, next_cursor: { type: ["string", "null"] }, query: { type: "object" } } } } },
+            },
+          },
+        },
+      },
+      "/v1/events.ics": { get: { operationId: "searchEventsIcal", summary: "検索結果を iCalendar で返す", parameters: [...searchParams, { name: "ical_mode", in: "query", schema: { type: "string", enum: ["all_days", "first_day"] } }], responses: { "200": { description: "text/calendar" } } } },
+      "/v1/events/{id}": {
+        get: {
+          operationId: "getEvent",
+          summary: "イベントの詳細（出典と変更履歴付き）",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "format", in: "query", schema: { type: "string", enum: ["json", "jsonld"] } }],
+          responses: { "200": { description: "詳細", content: { "application/json": { schema: eventSchema } } }, "404": { description: "見つからない" } },
+        },
+      },
+      "/v1/events/{id}.ics": { get: { operationId: "getEventIcal", summary: "1 件を iCalendar で返す", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "text/calendar" } } } },
+      "/v1/venues": { get: { operationId: "listVenues", summary: "会場を探す", parameters: [{ name: "q", in: "query", schema: { type: "string" } }, { name: "pref", in: "query", schema: { type: "string" } }], responses: { "200": { description: "会場の一覧" } } } },
+      "/v1/venues/{id}/events": { get: { operationId: "venueEvents", summary: "会場の予定", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...searchParams], responses: { "200": { description: "イベントの一覧" } } } },
+      "/v1/organizers": { get: { operationId: "listOrganizers", summary: "主催者を探す", parameters: [{ name: "q", in: "query", schema: { type: "string" } }], responses: { "200": { description: "主催者の一覧" } } } },
+      "/v1/organizers/{id}/events": { get: { operationId: "organizerEvents", summary: "主催者の予定", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...searchParams], responses: { "200": { description: "イベントの一覧" } } } },
+      "/v1/taxonomy/areas": { get: { operationId: "listAreas", summary: "エリアの分類体系（バージョン付き）", parameters: [{ name: "parent", in: "query", schema: { type: "string" } }], responses: { "200": { description: "エリア" } } } },
+      "/v1/taxonomy/genres": { get: { operationId: "listGenres", summary: "ジャンルの分類体系（バージョン付き）", parameters: [{ name: "parent", in: "query", schema: { type: "string" } }], responses: { "200": { description: "ジャンル" } } } },
+      "/v1/watches": {
+        post: {
+          operationId: "createWatch",
+          summary: "保存検索（ウォッチ）を作り、iCal 購読 URL を発行する",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    query: { type: "object", description: "searchEvents と同じ条件（area, genre, q など）" },
+                    ical_mode: { type: "string", enum: ["all_days", "first_day"], description: "会期の長い展示会を毎日の終日予定にするか、初日だけにするか" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "ウォッチの ID・秘密のトークン・iCal URL" } },
+        },
+      },
+      "/v1/watches/{id}/changes": {
+        get: {
+          operationId: "getWatchChanges",
+          summary: "ウォッチ条件に合うイベントの新着・変更・中止",
+          security: [{ watchToken: [] }],
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "since", in: "query", schema: { type: "string", format: "date-time" } }],
+          responses: { "200": { description: "変更の一覧" }, "401": { description: "トークンが違う" } },
+        },
+      },
+      "/w/{token}.ics": { get: { operationId: "watchIcal", summary: "ウォッチの iCal 購読フィード", parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "text/calendar" } } } },
+      "/v1/sources": { get: { operationId: "listSources", summary: "巡回しているソースと未対応のソース（網羅率の確認用）", responses: { "200": { description: "ソースの一覧" } } } },
+    },
+    components: { securitySchemes: { watchToken: { type: "http", scheme: "bearer", description: "POST /v1/watches が返す token" } } },
+  };
+}

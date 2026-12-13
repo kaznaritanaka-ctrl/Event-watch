@@ -1,0 +1,124 @@
+# ExpoGraph
+
+近畿圏（大阪・京都・兵庫・奈良・滋賀・和歌山）の技術系の展示会・学会・テックイベントを毎日集め、AI エージェントが「エリア × ジャンル × 日付」で絞り込めるようにする公開イベント情報ハブです。旧称は Event Watch です。
+
+- 利用者の一番手は AI エージェントです。提供手段は公開 REST API（OpenAPI 付き）、iCal、リモート MCP（REST API の薄いラッパー）、llms.txt の 4 つです。
+- MVP では LLM を使いません。JSON-LD、ICS、RSS、公式 API、会場カレンダーのパーサー、ルールベースの日付解析、キーワード辞書によるジャンル分類で集めます。
+- 全イベントに出典 URL（`source_url`）、取得日時（`fetched_at`）、信頼度（`confidence`）が付きます。保存するのは事実（名称・日時・場所・主催・URL）だけで、元ページの紹介文や画像は転載しません。
+
+設計書: [docs/design.md](docs/design.md)（[元の設計書](https://claude.ai/artifact/KWSBUYB1VGsgpygVxTCTqn) の 2026-12-13 時点の写し）
+
+## 構成
+
+Cloudflare Workers の 1 つの Worker と D1 だけで動きます。
+
+| 部品 | 役割 |
+| --- | --- |
+| `fetch` ハンドラー | REST API、iCal、MCP（`/mcp`）、`llms.txt`、`openapi.json`、簡易一覧ページ（`/`） |
+| `scheduled` ハンドラー（毎時 17 分） | 巡回期限の来たソースを優先度順に処理する。1 回のサブリクエストは 45 回まで（Workers 無料プランの上限 50 に収める） |
+| D1 | 会場・主催者・イベント・観測（来歴）・変更履歴・ウォッチ・ソース・robots.txt のキャッシュ |
+
+設計書にある Queues、Durable Objects、R2、KV、Vectorize、Browser Rendering、Workers AI は MVP では使っていません。ソースが数十件の規模では Cron の中で順番に処理すれば足りるためです。会場数が増えたら Queues とドメインごとの Durable Object に分けます。
+
+### 収集の流れ
+
+1. `sources` 表から `status = 'active'` で期限の来たものを選ぶ。
+2. robots.txt を確認する（D1 に 24 時間キャッシュ）。同じホストへは 3 秒以上（`Crawl-delay` があればそれ以上）空ける。User-Agent は `ExpoGraphBot` と連絡先 URL を名乗る。
+3. 抽出する。JSON-LD があればそれを使い、なければ会場カレンダーとして読む。会場カレンダーの読み方は次の 2 つで、会場ごとの設定でセレクタも指定できる（`src/ingest/extract/calendar.ts`）。
+   - `table`: 見出し行に「開催日」「催事名」「主催者名」「会場」などがある表を、列の対応づけで読む。
+   - `blocks`: 日付と題名リンクを含む繰り返しの塊を探す。
+4. 正規化する。日付は `src/ingest/dates.ts` で読む（「2027年1月15日(金)〜17日(日)」「1/15〜17」「令和9年」「2026.12.03（木） - 2026.12.05（土）」など）。会場と主催者は名称・別名で DB に解決し、ジャンルはキーワード辞書（`data/genres.json`）と会場・主催者の性格で付ける。
+5. 重複を除く。同じ会場で期間が重なり、正規化名の文字 bigram の類似度が 0.6 以上なら同一とみなす。公式 URL が同じなら確定。誤統合は誤分割より害が大きいので閾値は高めです。
+6. 変更があれば `sequence` を上げ、`event_changes` に記録する（`updated_since` とウォッチの差分に使う）。中止・延期は信頼度にかかわらず反映する。
+7. 取得件数が前回の半分未満に減ったソースは `extracted_count_drop` の警告をログに出す（パーサーが壊れた可能性）。
+
+## API
+
+| メソッドとパス | 用途 |
+| --- | --- |
+| `GET /v1/events` | 検索。`area`（ID か「関西」「大阪」などの名称）、`pref`、`near`＋`radius_km`、`genre`（ID か名称、下位を含む）、`audience`、`free`、`from`、`to`、`q`、`min_confidence`、`updated_since`、`include_cancelled`、`limit`、`cursor` |
+| `GET /v1/events/{id}` | 詳細（出典と変更履歴付き）。`Accept: application/ld+json` か `?format=jsonld` で schema.org 形式 |
+| `GET /v1/events/{id}.ics` / `GET /v1/events.ics?...` | 1 件、または検索結果を iCal で |
+| `GET /v1/venues`、`/v1/venues/{id}/events` | 会場と、その会場の予定 |
+| `GET /v1/organizers`、`/v1/organizers/{id}/events` | 主催者と、その主催者の予定 |
+| `GET /v1/taxonomy/areas`、`/v1/taxonomy/genres` | 分類体系（バージョン付き） |
+| `POST /v1/watches` | 保存検索。iCal 購読 URL（`/w/{token}.ics`）と差分取得用のトークンを返す |
+| `GET /v1/watches/{id}/changes` | 新着・変更・中止（`Authorization: Bearer <token>`） |
+| `GET /v1/sources` | 巡回中のソースと未対応のソース（網羅率の確認用。見逃しを隠さない） |
+| `GET /openapi.json`、`GET /llms.txt` | 機械向けの案内 |
+
+## MCP
+
+`https://<公開 URL>/mcp` に Streamable HTTP のリモート MCP サーバーがあります。状態を持たず、JSON で応答します。各ツールは同じ Worker の REST API を内部で呼ぶだけの薄いラッパーです。
+
+| ツール | 内容 |
+| --- | --- |
+| `search_events` | エリア・ジャンル・期間・キーワードで検索。1 件 1 行の要約を返す |
+| `get_event` | 詳細（schema.org 形式、出典付き） |
+| `list_areas` / `list_genres` | 利用者の言葉を ID に変換するための分類体系 |
+| `find_venues` | 会場を探す |
+| `get_ics` | イベント ID の配列から iCal を作る |
+| `create_watch` / `get_watch_changes` | 保存検索と、その差分 |
+
+分類体系はリソース（`expograph://taxonomy/areas`、`expograph://taxonomy/genres`）として、「好みから検索条件を組み立てる」手順はプロンプト（`plan_search_from_preferences`）として公開しています。
+
+Claude Code から使う例:
+
+```sh
+claude mcp add --transport http expograph https://<公開 URL>/mcp
+```
+
+## 開発
+
+```sh
+npm install
+npm test                     # vitest（D1 は node:sqlite の簡易シムで代用）
+npm run typecheck
+npm run db:migrate:local     # ローカルの D1 にスキーマと種データを入れる
+npm run dev                  # http://localhost:8787
+```
+
+会場・主催者・ソースの種データは `data/*.json` にあります。編集したら `npm run seed:gen` で `migrations/0002_seed.sql` を作り直します（すでに適用済みの環境には、新しいマイグレーションとして差分を追加してください）。
+
+手動で巡回するには、`ADMIN_TOKEN` を設定したうえで次を呼びます。
+
+```sh
+curl -X POST "https://<公開 URL>/admin/crawl?source=s-kobe-cc-calendar" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+## プレビュー（GitHub Pages）
+
+公開ドメインが決まるまでは、GitHub Pages に静的なプレビューを置きます（`.github/workflows/pages.yml`）。GitHub Actions が毎日日本時間 3 時と `main` への push のたびに、巡回して次のファイルを書き出します。
+
+- `index.html`（一覧。ブラウザ内で府県・ジャンル・キーワードで絞り込める）
+- `v1/events.json`、`v1/events.ics`（今後の予定のスナップショット）、`v1/events/{id}.json`、`v1/events/{id}.ics`
+- `v1/taxonomy/areas.json`、`v1/taxonomy/genres.json`、`v1/venues.json`、`v1/sources.json`、`openapi.json`、`llms.txt`
+
+GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッチは動きません。D1 の代わりに node:sqlite のファイルを使い、Actions のキャッシュで実行をまたいで引き継ぎます。手元では `npm run build:static -- --base http://localhost:8000` で同じものを作れます。
+
+## デプロイ
+
+公開先は既存ドメインのサブドメインかパスを使う予定で、どのドメインにするかは未定です。
+
+1. `npx wrangler d1 create expograph` を実行し、表示された `database_id` を `wrangler.jsonc` に入れる。
+2. `npm run db:migrate:remote`
+3. `wrangler.jsonc` の `PUBLIC_BASE_URL` を公開 URL にし、`routes` を有効にする（例: `{ "pattern": "expograph.example.com", "custom_domain": true }`）。
+4. 任意: `npx wrangler secret put ADMIN_TOKEN`、`npx wrangler secret put CONNPASS_API_KEY`
+5. `npm run deploy`
+
+## ソースの状況（2026-12-13 時点）
+
+| 状態 | ソース |
+| --- | --- |
+| 巡回中（構造を確認済み） | グランキューブ大阪（`blocks`、月別ページを 4 か月分）、神戸コンベンションセンター（`table`、神戸国際会議場と神戸国際展示場を含む） |
+| 未対応（URL と構造の確認待ち） | インテックス大阪、ATC ホール、マイドームおおさか、ナレッジキャピタル、国立京都国際会館、みやこめっせ、京都パルスプラザ、奈良県コンベンションセンター、和歌山ビッグホエール、ピアザ淡海 |
+| 利用条件の確認待ち（停止中） | Doorkeeper API、connpass API v2（API キーが必要） |
+
+未対応のソースは `GET /v1/sources` にも載せ、網羅率の分母に含めます。会場を追加するときは、カレンダーのページを開いて `table` か `blocks` で読めるかを確かめ、`data/sources.json` の `status` を `active` にします。読めない場合は `config.calendar` に `mode: "selectors"` とセレクタを書きます。
+
+## 未決事項
+
+- 公開するドメイン
+- Doorkeeper と connpass の API の利用条件（再配布・帰属表示）
+- 提供データのライセンス、運営主体、公開前の法務レビュー
+- ウォッチ作成の API キー必須化とレート制限（MVP では匿名で作成でき、レート制限はない）

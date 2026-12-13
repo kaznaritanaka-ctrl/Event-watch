@@ -1,0 +1,153 @@
+// API の出力形式（自前の JSON、エージェント向けの要約、schema.org の JSON-LD）。
+import type { EventWithVenue } from "./search";
+import { genreById } from "../ingest/classify";
+import { parseJsonArray } from "../db";
+
+export function isoStart(e: EventWithVenue): string {
+  return e.start_time ? `${e.start_date}T${e.start_time}:00+09:00` : e.start_date;
+}
+export function isoEnd(e: EventWithVenue): string {
+  return e.end_time ? `${e.end_date}T${e.end_time}:00+09:00` : e.end_date;
+}
+
+export function dateLabel(e: EventWithVenue): string {
+  const s = e.start_date + (e.start_time ? ` ${e.start_time}` : "");
+  if (e.start_date === e.end_date) return e.end_time ? `${s}〜${e.end_time}` : s;
+  return `${s}〜${e.end_date}`;
+}
+
+export function toEventJson(e: EventWithVenue, base: string) {
+  const genres = parseJsonArray(e.genres);
+  return {
+    id: e.id,
+    name: e.name,
+    summary: e.summary,
+    status: e.status,
+    start_date: e.start_date,
+    end_date: e.end_date,
+    start_time: e.start_time,
+    end_time: e.end_time,
+    all_day: !e.start_time,
+    timezone: e.timezone,
+    start: isoStart(e),
+    end: isoEnd(e),
+    venue: e.venue_id
+      ? { id: e.venue_id, name: e.v_name, address: e.v_address, lat: e.v_lat, lng: e.v_lng, area_id: e.v_area_id, url: e.v_url }
+      : e.venue_name
+        ? { id: null, name: e.venue_name }
+        : null,
+    hall: e.hall,
+    pref_code: e.pref_code,
+    organizer: e.organizer_id ? { id: e.organizer_id, name: e.o_name, url: e.o_url } : e.organizer_name ? { id: null, name: e.organizer_name } : null,
+    genres: genres.map((g) => ({ id: g, name: genreById(g)?.name ?? g })),
+    primary_genre: e.primary_genre,
+    audience: e.audience,
+    admission: e.admission,
+    attendance_mode: e.attendance_mode,
+    url: e.url,
+    source_url: e.source_url,
+    fetched_at: e.fetched_at,
+    confidence: e.confidence,
+    source_count: e.source_count,
+    updated_at: e.updated_at,
+    links: {
+      self: `${base}/v1/events/${e.id}`,
+      jsonld: `${base}/v1/events/${e.id}?format=jsonld`,
+      ics: `${base}/v1/events/${e.id}.ics`,
+      google_calendar: googleCalendarUrl(e),
+    },
+  };
+}
+
+/** エージェントが少ないトークンで読めるよう、1 件 1 行の要約にする */
+export function toSummaryLine(e: EventWithVenue): string {
+  const venue = e.v_name ?? e.venue_name ?? (e.attendance_mode === "online" ? "オンライン" : "会場不明");
+  const genres = parseJsonArray(e.genres).slice(0, 3).join(",");
+  const status = e.status !== "scheduled" ? ` [${e.status}]` : "";
+  return `${e.id} | ${dateLabel(e)} | ${e.name}${status} | ${venue}${e.hall && !venue.includes(e.hall) ? `（${e.hall}）` : ""} | ${genres || "-"} | 信頼度${e.confidence} | ${e.url ?? e.source_url}`;
+}
+
+export function toSummaryJson(e: EventWithVenue) {
+  return {
+    id: e.id,
+    name: e.name,
+    dates: dateLabel(e),
+    status: e.status,
+    venue: e.v_name ?? e.venue_name ?? null,
+    pref_code: e.pref_code,
+    genres: parseJsonArray(e.genres),
+    url: e.url ?? e.source_url,
+    confidence: e.confidence,
+  };
+}
+
+const SCHEMA_STATUS: Record<string, string> = {
+  scheduled: "https://schema.org/EventScheduled",
+  cancelled: "https://schema.org/EventCancelled",
+  postponed: "https://schema.org/EventPostponed",
+};
+const SCHEMA_MODE: Record<string, string> = {
+  offline: "https://schema.org/OfflineEventAttendanceMode",
+  online: "https://schema.org/OnlineEventAttendanceMode",
+  mixed: "https://schema.org/MixedEventAttendanceMode",
+};
+
+export function toJsonLd(e: EventWithVenue, base: string) {
+  const primary = e.primary_genre ? genreById(e.primary_genre) : undefined;
+  const top = primary?.parent_id ? genreById(primary.parent_id) : primary;
+  const type = top?.schema_type ?? "Event";
+  const location =
+    e.attendance_mode === "online"
+      ? { "@type": "VirtualLocation", url: e.url }
+      : {
+          "@type": "Place",
+          name: e.v_name ?? e.venue_name ?? undefined,
+          address: e.v_address ? { "@type": "PostalAddress", streetAddress: e.v_address, addressCountry: "JP" } : undefined,
+          geo: e.v_lat !== null && e.v_lng !== null ? { "@type": "GeoCoordinates", latitude: e.v_lat, longitude: e.v_lng } : undefined,
+        };
+  return {
+    "@context": "https://schema.org",
+    "@type": type,
+    "@id": `${base}/v1/events/${e.id}`,
+    name: e.name,
+    description: e.summary ?? undefined,
+    startDate: isoStart(e),
+    endDate: isoEnd(e),
+    eventStatus: SCHEMA_STATUS[e.status] ?? SCHEMA_STATUS.scheduled,
+    eventAttendanceMode: SCHEMA_MODE[e.attendance_mode] ?? SCHEMA_MODE.offline,
+    location,
+    organizer: e.o_name ?? e.organizer_name ? { "@type": "Organization", name: e.o_name ?? e.organizer_name, url: e.o_url ?? undefined } : undefined,
+    url: e.url ?? undefined,
+    isAccessibleForFree: e.admission === "free" ? true : undefined,
+    additionalProperty: [
+      { "@type": "PropertyValue", name: "genres", value: parseJsonArray(e.genres).join(",") },
+      { "@type": "PropertyValue", name: "area_id", value: e.v_area_id ?? (e.pref_code ? `jp-${e.pref_code}` : null) },
+      { "@type": "PropertyValue", name: "confidence", value: e.confidence },
+      { "@type": "PropertyValue", name: "source_url", value: e.source_url },
+      { "@type": "PropertyValue", name: "fetched_at", value: e.fetched_at },
+    ],
+  };
+}
+
+export function googleCalendarUrl(e: EventWithVenue): string {
+  const fmt = (d: string) => d.replace(/-/g, "");
+  let dates: string;
+  if (e.start_time) {
+    const st = `${fmt(e.start_date)}T${e.start_time.replace(":", "")}00`;
+    const et = `${fmt(e.end_date)}T${(e.end_time ?? e.start_time).replace(":", "")}00`;
+    dates = `${st}/${et}`;
+  } else {
+    const d = new Date(e.end_date + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + 1);
+    dates = `${fmt(e.start_date)}/${fmt(d.toISOString().slice(0, 10))}`;
+  }
+  const u = new URL("https://calendar.google.com/calendar/render");
+  u.searchParams.set("action", "TEMPLATE");
+  u.searchParams.set("text", e.name);
+  u.searchParams.set("dates", dates);
+  if (e.start_time) u.searchParams.set("ctz", "Asia/Tokyo");
+  const loc = [e.v_name ?? e.venue_name, e.v_address].filter(Boolean).join(" ");
+  if (loc) u.searchParams.set("location", loc);
+  u.searchParams.set("details", `${e.summary ?? ""}\n${e.url ?? e.source_url}`);
+  return u.toString();
+}
