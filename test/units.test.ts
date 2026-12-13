@@ -103,3 +103,16 @@ describe("iCal の折り返し", () => {
     expect(out.replace(/\r\n /g, "")).toBe(line);
   });
 });
+
+describe("分類の誤りの修正", () => {
+  it("高校の軽音楽部の全国大会は学会にしない", () => {
+    const r = classify({ name: "全国高校軽音楽部大会 関西エリア 全国大会" });
+    expect(r.genres).not.toContain("academic");
+    expect(r.genres).toContain("music");
+  });
+  it("討論会は学会として扱う", () => {
+    const r = classify({ name: "第65回セラミックス基礎科学討論会(日本セラミックス協会)" });
+    expect(r.genres[0]).toBe("academic");
+    expect(r.audience).toBe("academic");
+  });
+});

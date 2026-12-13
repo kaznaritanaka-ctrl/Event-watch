@@ -1,0 +1,21 @@
+# 会場ページの構造をログに出す（パーサーを作るときの調査用）。scripts/probe-urls.txt を変えて push すると走る。
+name: Probe venue pages
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/probe-urls.txt", "scripts/probe.ts"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/probe.ts $(grep -v '^#' scripts/probe-urls.txt)

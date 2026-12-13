@@ -33,9 +33,10 @@ jobs:
       # 変更履歴（updated_since とウォッチの差分）を引き継ぐため、DB を実行をまたいで保存する
       - uses: actions/cache@v4
         with:
+          # 抽出・分類の規則を変えたら v の番号を上げ、古い誤データを持ち越さない
           path: .cache/expograph.sqlite
-          key: expograph-db-${{ github.run_id }}
-          restore-keys: expograph-db-
+          key: expograph-db-v2-${{ github.run_id }}
+          restore-keys: expograph-db-v2-
       - id: pages
         uses: actions/configure-pages@v5
       - run: npx tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site --base "${{ steps.pages.outputs.base_url }}"
