@@ -16,23 +16,34 @@ function outline(el: HTMLElement, depth: number, out: string[]) {
   for (const c of el.childNodes) if (c instanceof HTMLElement) outline(c, depth + 1, out);
 }
 
-for (const url of process.argv.slice(2)) {
+// 引数は URL。「URL@@文字列」と書くと、その文字列を含む要素の周り（4 階層上）だけを出す
+for (const arg of process.argv.slice(2)) {
+  const [url, find] = arg.split("@@");
   try {
-    await probe(url);
+    await probe(url, find);
   } catch (e) {
     console.log(`===== ${url} 取得失敗: ${(e as Error).message} ${String((e as any).cause?.code ?? "")}`);
   }
 }
 
-async function probe(url: string) {
+async function probe(url: string, find?: string) {
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)" } });
   const html = decodeBody(new Uint8Array(await res.arrayBuffer()), res.headers.get("content-type"));
   console.log(`===== ${url} (HTTP ${res.status}, ${html.length} chars)`);
   const root = parse(html);
   const out: string[] = [];
-  const main = root.querySelector("main");
+  if (find) {
+    const hits = root.querySelectorAll("*").filter((e) => e.childNodes.some((c) => !(c instanceof HTMLElement) && c.text.includes(find)));
+    for (const h of hits.slice(0, 3)) {
+      let a: HTMLElement = h;
+      for (let i = 0; i < 4 && a.parentNode instanceof HTMLElement; i++) a = a.parentNode;
+      out.push(`--- 「${find}」の周り`);
+      outline(a, 0, out);
+    }
+  }
+  const main = find ? null : root.querySelector("main");
   if (main) outline(main, 0, out);
-  if (out.length < 30) {
+  if (!find && out.length < 30) {
     out.length = 0;
     outline(root.querySelector("body") ?? root, 0, out);
   }
