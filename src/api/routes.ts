@@ -9,7 +9,10 @@ import { randomToken, ulid } from "../lib/ids";
 import { nowIso } from "../lib/time";
 import { openApiSpec } from "./openapi";
 import { llmsTxt } from "./llms";
-import { renderIndexPage } from "./page";
+import { renderListPage } from "../web/list";
+import { renderEventPage } from "../web/event";
+import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
+import { eventPath } from "../web/common";
 
 export const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -283,18 +286,58 @@ route("GET", "/v1/sources", async (_req, env) => {
 
 route("GET", "/openapi.json", async (req, env) => json(openApiSpec(baseUrl(env, req))));
 route("GET", "/llms.txt", async (req, env) => new Response(llmsTxt(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
-route("GET", "/robots.txt", async () => new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain" } }));
+route("GET", "/robots.txt", async (req, env) => new Response(`User-agent: *\nAllow: /\nDisallow: /embed/\nSitemap: ${baseUrl(env, req)}/sitemap.xml\n`, { headers: { "Content-Type": "text/plain" } }));
+// ---------- 人向けのページ ----------
+
+const html = (body: string, maxAge = 600, extra: Record<string, string> = {}) =>
+  new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": `public, max-age=${maxAge}`, ...extra } });
+
+/** これからの催事をすべて（絞り込みはページ側で行う） */
+export async function allUpcoming(db: D1Database, extra: SearchParams = {}, max = 500): Promise<EventWithVenue[]> {
+  const items: EventWithVenue[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await searchEvents(db, { ...extra, limit: "100", cursor });
+    items.push(...r.items);
+    cursor = r.next_cursor ?? undefined;
+  } while (cursor && items.length < max);
+  return items;
+}
+
 route("GET", "/", async (req, env, _p, url) => {
   const p = paramsFrom(url);
   let items: EventWithVenue[] = [];
   let message: string | null = null;
   try {
-    items = (await searchEvents(env.DB, { ...p, limit: p.limit ?? "100" })).items;
+    items = await allUpcoming(env.DB, p.from ? { from: p.from } : {});
   } catch (e) {
     message = (e as Error).message;
   }
-  return new Response(renderIndexPage(items, p, baseUrl(env, req), message), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  return html(renderListPage(items, baseUrl(env, req), { params: p, message }));
 });
+
+const eventPage: Handler = async (req, env, { id }) => {
+  const e = await getEvent(env.DB, id);
+  if (!e) return new Response('<!doctype html><meta charset="utf-8"><title>見つかりません</title><p>このイベントは見つかりません。<a href="/">一覧へ</a></p>', { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  const related = e.venue_id ? (await searchEvents(env.DB, { venue_id: e.venue_id, limit: "8" })).items : [];
+  return html(renderEventPage(e, baseUrl(env, req), { related }));
+};
+route("GET", "/e/{id}/", eventPage);
+route("GET", "/e/{id}", async (req, env, params, url) => Response.redirect(`${url.origin}${eventPath(params.id)}`, 301));
+
+route("GET", "/embed/", async (req, env) => html(renderEmbedPage(await allUpcoming(env.DB), baseUrl(env, req)), 1800, { "Content-Security-Policy": "frame-ancestors *" }));
+route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));
+route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(env, req), (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name })))));
+
+route("GET", "/sitemap.xml", async (req, env) => {
+  const base = baseUrl(env, req);
+  return new Response(sitemapXml(base, await allUpcoming(env.DB)), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+});
+
+export function sitemapXml(base: string, items: EventWithVenue[]): string {
+  const urls = [`${base}/`, ...items.map((e) => base + eventPath(e.id))];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;
+}
 
 export async function handleApi(req: Request, env: Env): Promise<Response | null> {
   const url = new URL(req.url);

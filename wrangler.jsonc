@@ -1,5 +1,5 @@
 {
-  // ExpoGraph の Worker 設定。デプロイ先のドメインは未決定（routes はデプロイ時に追加する）。
+  // ExpoGraph の Worker 設定。公開先は event.ai-investment-research.net（.github/workflows/deploy.yml でデプロイする）。
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "expograph",
   "main": "src/index.ts",
@@ -9,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "expograph",
-      // `wrangler d1 create expograph` で作成した ID に置き換える
+      // デプロイ時に scripts/ensure-d1.mjs が実際の ID に書き換える（手元で使うときは `wrangler d1 create expograph` の ID を入れる）
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
@@ -22,6 +22,9 @@
     "CONTACT_URL": "https://github.com/kaznaritanaka-ctrl/event-watch",
     "SOURCES_PER_RUN": "8"
   },
-  "observability": { "enabled": true }
-  // routes: [{ "pattern": "expograph.<既存ドメイン>", "custom_domain": true }]
+  // OGP 画像などの静的ファイル。ファイルに当たらないリクエストは Worker が処理する
+  "assets": { "directory": "./public" },
+  "observability": { "enabled": true },
+  // 公開先（既存ドメインのサブドメイン）。カスタムドメインにすると DNS レコードと証明書は Cloudflare が作る
+  "routes": [{ "pattern": "event.ai-investment-research.net", "custom_domain": true }]
 }

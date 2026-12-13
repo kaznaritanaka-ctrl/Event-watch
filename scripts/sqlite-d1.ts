@@ -22,7 +22,7 @@ class Stmt {
   }
 }
 
-/** path を省略するとメモリ上に作る。ファイルが既にあれば、未適用のマイグレーションだけを流す */
+/** path を省略するとメモリ上に作る。ファイルが既にあれば、未適用のマイグレーションだけを流す。種データ（upsert）は毎回流す */
 export function createSqliteD1(path = ":memory:"): D1Database {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON;");
@@ -34,6 +34,7 @@ export function createSqliteD1(path = ":memory:"): D1Database {
     db.exec(readFileSync(new URL(f, dir), "utf8"));
     db.prepare("INSERT INTO _migrations (name) VALUES (?)").run(f);
   }
+  db.exec(readFileSync(new URL("../seed/seed.sql", import.meta.url), "utf8"));
   const d1 = {
     prepare: (sql: string) => new Stmt(db, sql),
     batch: async (stmts: Stmt[]) => {

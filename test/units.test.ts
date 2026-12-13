@@ -116,3 +116,13 @@ describe("分類の誤りの修正", () => {
     expect(r.audience).toBe("academic");
   });
 });
+
+describe("イベント ID", () => {
+  it("同じ内容からは同じ ID になる（DB を作り直しても固定 URL が変わらない）", async () => {
+    const { stableEventId } = await import("../src/lib/ids");
+    const a = await stableEventId("v-icc-kyoto|日本皮膚免疫アレルギー学会学術大会|2026-12-18");
+    expect(a).toMatch(/^[0-9a-z]{16}$/);
+    expect(await stableEventId("v-icc-kyoto|日本皮膚免疫アレルギー学会学術大会|2026-12-18")).toBe(a);
+    expect(await stableEventId("v-icc-kyoto|日本皮膚免疫アレルギー学会学術大会|2026-12-19")).not.toBe(a);
+  });
+});

@@ -78,7 +78,7 @@ npm run db:migrate:local     # ローカルの D1 にスキーマと種データ
 npm run dev                  # http://localhost:8787
 ```
 
-会場・主催者・ソースの種データは `data/*.json` にあります。編集したら `npm run seed:gen` で `migrations/0002_seed.sql` を作り直します（すでに適用済みの環境には、新しいマイグレーションとして差分を追加してください）。
+会場・主催者・ソースの種データは `data/*.json` にあります。編集したら `npm run seed:gen` で `seed/seed.sql` を作り直します。種データはすべて upsert なので、マイグレーションの後に毎回流します（`npm run db:migrate:*` とデプロイのワークフローが行います）。
 
 手動で巡回するには、`ADMIN_TOKEN` を設定したうえで次を呼びます。
 
@@ -105,6 +105,18 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 3. `wrangler.jsonc` の `PUBLIC_BASE_URL` を公開 URL にし、`routes` を有効にする（例: `{ "pattern": "expograph.example.com", "custom_domain": true }`）。
 4. 任意: `npx wrangler secret put ADMIN_TOKEN`、`npx wrangler secret put CONNPASS_API_KEY`
 5. `npm run deploy`
+
+## 人向けのページ
+
+| URL | 内容 |
+| --- | --- |
+| `/` | 月ごとの一覧。地域・ジャンル（「技術系」を含む）・キーワードでブラウザ内で絞り込む。`?pref=26&genre=academic&q=AI` のように URL でも指定できる |
+| `/e/{id}/` | イベントごとの固定 URL。OGP（note などのリンクカード）と schema.org の JSON-LD、Google カレンダー追加・iCal のボタン、同じ会場のこれからの催事 |
+| `/embed/` | 他サイトに iframe で埋め込む一覧。`?pref=&genre=&venue=&q=&limit=` で絞る。高さは postMessage で親ページに知らせる |
+| `/embed/help/` | 条件を選ぶと埋め込みコードができる説明ページ |
+| `/sitemap.xml` | 一覧とイベントごとのページ |
+
+イベントの ID は「会場・正規化した名前・開始日」から決めるので、DB を作り直しても同じ催事の URL は変わりません。
 
 ## ソースの状況（2026-12-13 時点）
 

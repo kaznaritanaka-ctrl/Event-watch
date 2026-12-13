@@ -4,7 +4,7 @@ import type { RawEvent } from "./types";
 import { parseDateRange } from "./dates";
 import { classify } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
-import { ulid } from "../lib/ids";
+import { stableEventId, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
 import { allVenues, allOrganizers, parseJsonArray, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
 
@@ -277,7 +277,9 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
     const dup = await findDuplicate(db, ev);
     let eventId: string;
     if (!dup) {
-      eventId = ulid();
+      // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
+      eventId = await stableEventId(`${ev.venue_id ?? ev.venue_name ?? ""}|${ev.normalized_name}|${ev.start_date}`);
+      if (await db.prepare("SELECT 1 FROM events WHERE id = ?1").bind(eventId).first()) eventId = ulid();
       await db
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,

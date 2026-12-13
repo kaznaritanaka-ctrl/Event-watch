@@ -156,6 +156,31 @@ describe("REST API", () => {
     const html = await (await call("/?from=2026-12-01")).text();
     expect(html).toContain("第67回日本肺癌学会学術集会");
   });
+
+  it("イベントごとのページに OGP と JSON-LD を付ける", async () => {
+    const list: any = await (await call("/v1/events?from=2026-12-01&q=肺癌")).json();
+    const id = list.items[0].id;
+    expect(id).toMatch(/^[0-9a-z]{16}$/);
+    const res = await call(`/e/${id}/`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(`<meta property="og:url" content="https://expograph.example/e/${id}/">`);
+    expect(html).toContain('<meta property="og:title" content="第67回日本肺癌学会学術集会 | ExpoGraph">');
+    expect(html).toContain("2026年12月3日（木）〜5日（土）");
+    expect(html).toContain('"@type":"');
+    expect(html).toContain("calendar.google.com");
+    const redirect = await call(`/e/${id}`);
+    expect(redirect.status).toBe(301);
+    expect((await call("/e/nonexistent/")).status).toBe(404);
+  });
+
+  it("埋め込み一覧とサイトマップ", async () => {
+    const embed = await call("/embed/");
+    expect(embed.status).toBe(200);
+    expect(embed.headers.get("Content-Security-Policy")).toContain("frame-ancestors");
+    expect(await (await call("/embed/help/")).text()).toContain("貼り付け用のコード");
+    expect(await (await call("/sitemap.xml")).text()).toContain("<urlset");
+  });
 });
 
 describe("MCP", () => {

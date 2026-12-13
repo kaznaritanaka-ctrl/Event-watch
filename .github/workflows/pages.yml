@@ -1,10 +1,11 @@
 # GitHub Pages の静的プレビュー。
-# 公開ドメインが決まるまでの間、毎日（日本時間 3 時）巡回して、一覧ページと JSON・iCal のスナップショットを公開する。
+# 毎日（日本時間 3 時）巡回して、一覧ページ・イベントごとのページ・JSON・iCal のスナップショットを公開する。
+# claude/ で始まるブランチでは公開せず、作ったファイルを成果物（site-preview）として残す（見た目の確認用）。
 name: Pages preview
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
@@ -15,7 +16,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,16 +36,24 @@ jobs:
         with:
           # 抽出・分類の規則を変えたら v の番号を上げ、古い誤データを持ち越さない
           path: .cache/expograph.sqlite
-          key: expograph-db-v2-${{ github.run_id }}
-          restore-keys: expograph-db-v2-
+          key: expograph-db-v3-${{ github.run_id }}
+          restore-keys: expograph-db-v3-
       - id: pages
         uses: actions/configure-pages@v5
       - run: npx tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site --base "${{ steps.pages.outputs.base_url }}"
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-preview
+          path: _site
+          retention-days: 3
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:
