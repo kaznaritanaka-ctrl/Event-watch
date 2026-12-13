@@ -17,13 +17,25 @@ function outline(el: HTMLElement, depth: number, out: string[]) {
 }
 
 for (const url of process.argv.slice(2)) {
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)" } });
+  try {
+    await probe(url);
+  } catch (e) {
+    console.log(`===== ${url} 取得失敗: ${(e as Error).message} ${String((e as any).cause?.code ?? "")}`);
+  }
+}
+
+async function probe(url: string) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)" } });
   const html = decodeBody(new Uint8Array(await res.arrayBuffer()), res.headers.get("content-type"));
   console.log(`===== ${url} (HTTP ${res.status}, ${html.length} chars)`);
   const root = parse(html);
-  const main = root.querySelector("main") ?? root.querySelector("body") ?? root;
   const out: string[] = [];
-  outline(main, 0, out);
+  const main = root.querySelector("main");
+  if (main) outline(main, 0, out);
+  if (out.length < 30) {
+    out.length = 0;
+    outline(root.querySelector("body") ?? root, 0, out);
+  }
   console.log(out.join("\n"));
   const ctx = { url, refDate: new Date().toISOString().slice(0, 10) };
   console.log("----- jsonld:", JSON.stringify(extractJsonLd(html, ctx)).slice(0, 2000));
