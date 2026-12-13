@@ -25,6 +25,24 @@ export function jaDateRange(e: Pick<EventWithVenue, "start_date" | "end_date" | 
   return `${head}〜${tail}${time}`;
 }
 
+/** 会場名と同じ（空白などの違いだけ）なら場所は出さない */
+export function hallLabel(e: EventWithVenue): string | null {
+  if (!e.hall) return null;
+  const norm = (x: string) => x.normalize("NFKC").replace(/[\s・（）()]/g, "");
+  const v = norm(venueLabel(e));
+  const hl = norm(e.hall);
+  return v.includes(hl) || hl.includes(v) ? null : e.hall;
+}
+
+/** 一覧用の短い日付「12/14(月)〜15(火)」 */
+export function shortDateRange(e: Pick<EventWithVenue, "start_date" | "end_date">): string {
+  const s = parts(e.start_date);
+  const t = parts(e.end_date);
+  const a = `${s.m}/${s.d}(${s.wd})`;
+  if (e.start_date === e.end_date) return a;
+  return `${a}〜${s.m === t.m && s.y === t.y ? "" : `${t.m}/`}${t.d}(${t.wd})`;
+}
+
 export function venueLabel(e: EventWithVenue): string {
   return e.v_name ?? e.venue_name ?? (e.attendance_mode === "online" ? "オンライン" : "会場未確認");
 }
@@ -57,6 +75,7 @@ export function dataAttrs(e: EventWithVenue): string {
 export const BASE_CSS = `
 :root{--fg:#1b1d21;--sub:#5d6470;--line:#e4e7ec;--bg:#f7f8fa;--card:#fff;--accent:#1f5fbf;--accent-bg:#eaf1fd;--warn:#fff6dc}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;color:var(--fg);background:var(--bg);line-height:1.6}
 a{color:var(--accent)}
 .wrap{max-width:960px;margin:0 auto;padding:16px}

@@ -1,7 +1,7 @@
 // イベントごとのページ（固定 URL）。note などから張ったときにリンクカードが出るよう OGP を付ける。
 import type { EventWithVenue } from "../api/search";
 import { googleCalendarUrl, toJsonLd } from "../api/format";
-import { h, head, siteHeader, siteFooter, jaDateRange, venueLabel, genreNames, eventPath, SITE_NAME } from "./common";
+import { h, head, siteHeader, siteFooter, jaDateRange, hallLabel, venueLabel, genreNames, eventPath, SITE_NAME } from "./common";
 
 export interface EventPageOptions {
   staticPreview?: { generatedAt: string };
@@ -14,7 +14,7 @@ const STATUS_LABEL: Record<string, string> = { cancelled: "中止", postponed: "
 export function eventDescription(e: EventWithVenue): string {
   const org = e.o_name ?? e.organizer_name;
   const g = genreNames(e, 2).join("・");
-  return [`${jaDateRange(e)}`, `${venueLabel(e)}${e.hall && e.hall !== venueLabel(e) ? `（${e.hall}）` : ""}`, org ? `主催: ${org}` : "", g].filter(Boolean).join(" / ");
+  return [`${jaDateRange(e)}`, `${venueLabel(e)}${hallLabel(e) ? `（${hallLabel(e)}）` : ""}`, org ? `主催: ${org}` : "", g].filter(Boolean).join(" / ");
 }
 
 export function renderEventPage(e: EventWithVenue, base: string, opts: EventPageOptions = {}): string {
@@ -25,7 +25,7 @@ export function renderEventPage(e: EventWithVenue, base: string, opts: EventPage
   const jsonUrl = opts.staticPreview ? `${base}/v1/events/${e.id}.json` : `${base}/v1/events/${e.id}`;
   const rows: [string, string][] = [
     ["日程", h(jaDateRange(e))],
-    ["会場", `${e.v_url ? `<a href="${h(e.v_url)}" rel="noopener">${h(venueLabel(e))}</a>` : h(venueLabel(e))}${e.hall && e.hall !== venueLabel(e) ? `<div class="muted">${h(e.hall)}</div>` : ""}${e.v_address ? `<div class="muted">${h(e.v_address)}</div>` : ""}`],
+    ["会場", `${e.v_url ? `<a href="${h(e.v_url)}" rel="noopener">${h(venueLabel(e))}</a>` : h(venueLabel(e))}${hallLabel(e) ? `<div class="muted">${h(hallLabel(e))}</div>` : ""}${e.v_address ? `<div class="muted">${h(e.v_address)}</div>` : ""}`],
   ];
   if (org) rows.push(["主催", e.o_url ? `<a href="${h(e.o_url)}" rel="noopener">${h(org)}</a>` : h(org)]);
   const genres = genreNames(e, 4);

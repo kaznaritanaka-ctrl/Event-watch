@@ -1,6 +1,6 @@
 // 人向けの一覧ページ。月ごとにまとめ、1 件ごとにイベントのページへつなぐ。
 import type { EventWithVenue, SearchParams } from "../api/search";
-import { h, head, siteHeader, siteFooter, jaDateRange, venueLabel, genreNames, eventPath, dataAttrs, PREF_OPTIONS, GENRE_OPTIONS, SITE_NAME, SITE_TAGLINE } from "./common";
+import { h, head, siteHeader, siteFooter, shortDateRange, hallLabel, venueLabel, genreNames, eventPath, dataAttrs, PREF_OPTIONS, GENRE_OPTIONS, SITE_NAME, SITE_TAGLINE } from "./common";
 
 export interface ListPageOptions {
   /** 静的プレビュー。絞り込みはブラウザ内で行う */
@@ -17,9 +17,9 @@ export function eventCard(e: EventWithVenue, base: string, target = ""): string 
   const g = genreNames(e, 3);
   const cancelled = e.status === "cancelled";
   return `<li class="card${cancelled ? " cancelled" : ""}" ${dataAttrs(e)}>
-<div class="when">${h(jaDateRange(e, false))}</div>
+<div class="when">${h(shortDateRange(e))}</div>
 <div class="what"><a href="${base}${eventPath(e.id)}"${target}>${h(e.name)}</a>${cancelled ? ' <span class="chip warn">中止</span>' : ""}
-<div class="where">${h(venueLabel(e))}${e.hall && e.hall !== venueLabel(e) ? ` · ${h(e.hall)}` : ""}${(e.o_name ?? e.organizer_name) ? ` · ${h(e.o_name ?? e.organizer_name)}` : ""}</div>
+<div class="where">${h(venueLabel(e))}${hallLabel(e) ? ` · ${h(hallLabel(e))}` : ""}${(e.o_name ?? e.organizer_name) ? ` · ${h(e.o_name ?? e.organizer_name)}` : ""}</div>
 <div>${g.map((x) => `<span class="chip">${h(x)}</span>`).join("")}</div></div>
 </li>`;
 }
@@ -79,7 +79,7 @@ export const LIST_CSS = `
 .cards{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
 .card{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .card:last-child{border-bottom:0}
-.card .when{flex:0 0 9.5em;font-size:.85rem;color:var(--sub);padding-top:2px}
+.card .when{flex:0 0 9.5em;font-size:.9rem;color:var(--sub);padding-top:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .card .what a{font-weight:600;text-decoration:none}.card .what a:hover{text-decoration:underline}
 .card .where{font-size:.85rem;color:var(--sub)}
 .card.cancelled .what a{text-decoration:line-through;color:var(--sub)}
