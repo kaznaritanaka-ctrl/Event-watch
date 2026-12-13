@@ -212,6 +212,8 @@ export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[
   const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
   // 見出し・ナビ・フッターは除く
   for (const el of body.querySelectorAll("header, nav, footer, script, style, noscript, form")) el.remove();
+  // 月の切り替え（「開催月」のスライダーなど）やページ送りも除く
+  for (const el of body.querySelectorAll("[class*=nav], [class*=pager], [class*=pagination], [class*=swiper]")) el.remove();
   const dateEls = elementsWithDates(body, dctx);
   const items = new Map<HTMLElement, { dateEl: HTMLElement; title: TitleCandidate }>();
   for (const dateEl of dateEls) {

@@ -1,3 +1,3 @@
 # 構造を調べたいページ（1 行 1 URL。「URL@@文字列」でその周りだけ）
-https://www.gco.co.jp/event/@@開催月
-https://www.gco.co.jp/event/@@松山千春
+https://www.gco.co.jp/event/
+https://kobe-cc.jp/ja/visitors/upcoming-events/
