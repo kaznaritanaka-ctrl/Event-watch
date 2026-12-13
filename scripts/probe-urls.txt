@@ -1,0 +1,9 @@
+# 構造を調べたいページ（1 行 1 URL）
+https://kobe-cc.jp/ja/visitors/upcoming-events/
+https://www.gco.co.jp/event/
+https://www.intex-osaka.com/
+https://www.icckyoto.or.jp/
+https://www.miyakomesse.jp/
+https://www.pulse-plaza.jp/
+https://www.atc-co.com/
+https://www.mydome.jp/
