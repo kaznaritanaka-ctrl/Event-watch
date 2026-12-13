@@ -18,4 +18,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe.ts $(grep -v '^#' scripts/probe-urls.txt)
+      # 先頭に「#quiet」と書くと、ページの骨組みを省いてリンクと抽出結果だけを出す
+      - run: PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts $(grep -v "^#" scripts/probe-urls.txt)

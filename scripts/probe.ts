@@ -41,13 +41,35 @@ async function probe(url: string, find?: string) {
       outline(a, 0, out);
     }
   }
-  const main = find ? null : root.querySelector("main");
+  const quiet = process.env.PROBE_QUIET === "1";
+  const main = find || quiet ? null : root.querySelector("main");
   if (main) outline(main, 0, out);
-  if (!find && out.length < 30) {
+  if (!find && !quiet && out.length < 30) {
     out.length = 0;
     outline(root.querySelector("body") ?? root, 0, out);
   }
   console.log(out.join("\n"));
+  // 催事の一覧らしいリンク（巡回先を探すため）
+  const evLinks = new Map<string, string>();
+  for (const a of root.querySelectorAll("a")) {
+    const t = a.text.replace(/\s+/g, " ").trim().slice(0, 40);
+    const href = a.getAttribute("href") ?? "";
+    if (/イベント|催事|催し|行事|スケジュール|カレンダー|開催予定|event|schedule|calendar/i.test(t + " " + href)) {
+      try {
+        const u = new URL(href, url).toString();
+        if (!evLinks.has(u)) evLinks.set(u, t);
+      } catch {}
+    }
+  }
+  console.log(`----- 催事らしいリンク: ${evLinks.size}`);
+  for (const [u, t] of [...evLinks].slice(0, 25)) console.log(`  ${t} -> ${u}`);
+  try {
+    const r = await fetch(new URL("/robots.txt", url), { signal: AbortSignal.timeout(10000) });
+    const body = r.ok ? (await r.text()).split("\n").filter((l) => /^(user-agent|disallow|allow|crawl-delay)/i.test(l.trim())).slice(0, 15).join(" | ") : "";
+    console.log(`----- robots.txt: HTTP ${r.status} ${body}`);
+  } catch (e) {
+    console.log(`----- robots.txt: 取得失敗 ${(e as Error).message}`);
+  }
   const ctx = { url, refDate: new Date().toISOString().slice(0, 10) };
   console.log("----- jsonld:", JSON.stringify(extractJsonLd(html, ctx)).slice(0, 2000));
   for (const mode of ["table", "blocks"] as const) {
