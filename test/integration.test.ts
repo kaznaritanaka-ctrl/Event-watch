@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
-import { createTestDb } from "./d1-shim";
+import { createTestDb } from "../scripts/sqlite-d1";
 import worker from "../src/index";
 import { crawlSource, runScheduledCrawl } from "../src/ingest/crawl";
 import type { Env } from "../src/env";

@@ -6,7 +6,7 @@
 - MVP では LLM を使いません。JSON-LD、ICS、RSS、公式 API、会場カレンダーのパーサー、ルールベースの日付解析、キーワード辞書によるジャンル分類で集めます。
 - 全イベントに出典 URL（`source_url`）、取得日時（`fetched_at`）、信頼度（`confidence`）が付きます。保存するのは事実（名称・日時・場所・主催・URL）だけで、元ページの紹介文や画像は転載しません。
 
-設計書: https://claude.ai/artifact/KWSBUYB1VGsgpygVxTCTqn
+設計書: [docs/design.md](docs/design.md)（[元の設計書](https://claude.ai/artifact/KWSBUYB1VGsgpygVxTCTqn) の 2026-12-13 時点の写し）
 
 ## 構成
 
@@ -85,6 +85,16 @@ npm run dev                  # http://localhost:8787
 ```sh
 curl -X POST "https://<公開 URL>/admin/crawl?source=s-kobe-cc-calendar" -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
+
+## プレビュー（GitHub Pages）
+
+公開ドメインが決まるまでは、GitHub Pages に静的なプレビューを置きます（`.github/workflows/pages.yml`）。GitHub Actions が毎日日本時間 3 時と `main` への push のたびに、巡回して次のファイルを書き出します。
+
+- `index.html`（一覧。ブラウザ内で府県・ジャンル・キーワードで絞り込める）
+- `v1/events.json`、`v1/events.ics`（今後の予定のスナップショット）、`v1/events/{id}.json`、`v1/events/{id}.ics`
+- `v1/taxonomy/areas.json`、`v1/taxonomy/genres.json`、`v1/venues.json`、`v1/sources.json`、`openapi.json`、`llms.txt`
+
+GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッチは動きません。D1 の代わりに node:sqlite のファイルを使い、Actions のキャッシュで実行をまたいで引き継ぎます。手元では `npm run build:static -- --base http://localhost:8000` で同じものを作れます。
 
 ## デプロイ
 
