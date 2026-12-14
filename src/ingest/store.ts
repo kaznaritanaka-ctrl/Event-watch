@@ -141,6 +141,10 @@ export interface NormalizedEvent {
   confidence: number;
 }
 
+/** 近畿の外の地名（会場を持たない情報源で、府県を補ってよいかの判定に使う） */
+export const OUTSIDE_KINKI =
+  /東京|日本橋|丸の内|品川|渋谷|新宿|横浜|幕張|名古屋|札幌|博多|福岡|広島|仙台|那覇|北海道|沖縄|つくば|(青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|鳥取|島根|岡山|山口|徳島|香川|愛媛|高知|佐賀|長崎|熊本|大分|宮崎|鹿児島)県|海外|シンガポール|台湾|ソウル|上海|北京|シリコンバレー|サンフランシスコ|ボストン|ロンドン|パリ|ベルリン/;
+
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config">, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
@@ -156,9 +160,13 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   if (!start) return null;
   end = end && end >= start ? end : start;
 
+  const cfg = safeJson(source.config);
   const venue = resolveVenue(raw, source, lookup);
-  const organizer = resolveOrganizer(raw.organizerName, lookup);
-  const pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName);
+  const organizerName: string | undefined = raw.organizerName ?? (typeof cfg.organizer === "string" ? cfg.organizer : undefined);
+  const organizer = resolveOrganizer(organizerName, lookup);
+  let pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName) ?? prefFromAddress(raw.hall);
+  // 大学や支援機関など会場を持たない情報源は、その機関の府県で開くものとみなす（題名や場所に近畿の外の地名があれば除く）
+  if (!pref && typeof cfg.defaultPref === "string" && !OUTSIDE_KINKI.test(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`)) pref = cfg.defaultPref;
   // MVP は近畿圏だけを扱う（オンライン開催は会場の府県が分からなくても受け入れる）
   if (!pref && raw.attendanceMode !== "online") return null;
   if (pref && !Object.values(KINKI_PREFS).includes(pref)) return null;
@@ -175,7 +183,7 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   });
 
   const venueLabel = venue?.name ?? raw.venueName ?? null;
-  const orgLabel = organizer?.name ?? (raw.organizerName ? cleanText(raw.organizerName) : null);
+  const orgLabel = organizer?.name ?? (organizerName ? cleanText(organizerName) : null);
   // 自前の短い要約（元ページの紹介文は使わない）
   const summaryParts = [`${formatDateJa(start, end)}に${venueLabel ? `${venueLabel}${raw.hall && !venueLabel.includes(raw.hall) ? `（${raw.hall}）` : ""}で` : raw.attendanceMode === "online" ? "オンラインで" : ""}開催。`];
   if (orgLabel) summaryParts.push(`主催: ${orgLabel}。`);
