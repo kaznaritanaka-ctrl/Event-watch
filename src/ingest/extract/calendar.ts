@@ -25,6 +25,8 @@ export interface CalendarConfig {
   hallPattern?: string;
   /** 分類の表示（「イベント」「お知らせ」など）がこの正規表現に合うものだけを残す */
   categoryPattern?: string;
+  /** 題名がこの正規表現に合うものを除く（貸切の「PRIVATE」や式典など） */
+  excludePattern?: string;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -359,6 +361,10 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   if (cfg.categoryPattern) {
     const re = new RegExp(cfg.categoryPattern);
     events = events.filter((e) => e.hints?.some((h) => re.test(h)));
+  }
+  if (cfg.excludePattern) {
+    const re = new RegExp(cfg.excludePattern);
+    events = events.filter((e) => !re.test(e.name));
   }
   events = mergeDailyRepeats(events);
   if (cfg.stripFromName) {

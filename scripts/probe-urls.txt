@@ -1,8 +1,8 @@
 #quiet
-https://www.m-osaka.com/events/
-https://www.kih.co.jp/kokusaihall/event/index
-https://www.ritsumei.ac.jp/events/
-https://www.doshisha.ac.jp/event/index.html
-https://www.biwako-hall.or.jp/performance/
-https://www.atr.jp/event/event.html
-https://www.naist.jp/event/
+src:s-mobio
+src:s-naist
+src:s-kobe-kokusai-kaikan
+src:s-biwako-hall
+src:s-krp
+https://www.doshisha.ac.jp/event/index.html@@2027@@4
+https://www.ritsumei.ac.jp/events/?period=2026-12@@講座@@4
