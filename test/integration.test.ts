@@ -296,3 +296,46 @@ describe("選んだイベントをカレンダーに登録", () => {
     expect((await call(`/v1/events.ics?ids=${Array.from({ length: 101 }, (_, i) => `x${i}`).join(",")}`)).status).toBe(400);
   });
 });
+
+describe("利用統計（個人を特定しない集計）", () => {
+  const points: { indexes?: string[]; blobs?: string[]; doubles?: number[] }[] = [];
+  beforeAll(() => {
+    env.USAGE = { writeDataPoint: (p: any) => points.push(p) } as unknown as AnalyticsEngineDataset;
+  });
+
+  it("REST の検索は条件と取得されたイベントを記録し、IP や User-Agent の原文は残さない", async () => {
+    points.length = 0;
+    await call("/v1/events?from=2026-12-01&q=ポリマー 090-1234-5678&pref=28", { headers: { "CF-Connecting-IP": "203.0.113.7", "User-Agent": "curl/8.5" } });
+    const search = points.find((p) => p.blobs?.[0] === "search")!;
+    expect(search.blobs!.slice(0, 6)).toEqual(["search", "api", "script", "ポリマー [num]", "", "pref:28"]);
+    expect(JSON.stringify(points)).not.toContain("203.0.113.7");
+    expect(JSON.stringify(points)).not.toContain("curl/8.5");
+  });
+
+  it("MCP 経由はツール名と経路 mcp で記録する", async () => {
+    points.length = 0;
+    await call("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "claude-code/2.1" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_events", arguments: { q: "学会", from: "2026-12-01" } } }),
+    });
+    expect(points.find((p) => p.blobs?.[0] === "mcp_tool")?.blobs?.slice(0, 3)).toEqual(["mcp_tool", "mcp", "claude"]);
+    expect(points.find((p) => p.blobs?.[0] === "search")?.blobs?.slice(1, 4)).toEqual(["mcp", "claude", "学会"]);
+  });
+
+  it("一覧ページからのビーコンを受けて 204 を返す", async () => {
+    points.length = 0;
+    const r = await call("/v1/usage", { method: "POST", body: JSON.stringify({ kind: "search", pref: "r-kanto", q: "AI", count: 3 }) });
+    expect(r.status).toBe(204);
+    expect(points[0].blobs!.slice(0, 6)).toEqual(["search", "web", "other", "ai", "", "region:kanto"]);
+    expect((await call("/v1/usage", { method: "POST", body: "not json" })).status).toBe(204);
+  });
+
+  it("一覧ページはビーコンを送り、フッターからプライバシーポリシーに行ける", async () => {
+    const body = await (await call("/")).text();
+    expect(body).toContain("sendBeacon");
+    expect(body).toContain("/privacy/");
+    const p = await (await call("/privacy/")).text();
+    expect(p).toContain("IP アドレス");
+  });
+});

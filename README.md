@@ -118,6 +118,12 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 
 イベントの ID は「会場・正規化した名前・開始日」から決めるので、DB を作り直しても同じ催事の URL は変わりません。
 
+## 利用統計
+
+個人を特定しない形で、検索の条件（キーワード・ジャンル・地域）、取得・閲覧・カレンダー登録されたイベント、経路（Web・REST・MCP・iCal）、クライアントの大まかな種類を Workers Analytics Engine（データセット `expograph_usage`）に記録します。IP アドレス・User-Agent の原文・Cookie は残しません。項目の対応は `src/lib/usage.ts` の冒頭、公開している説明は `/privacy/` にあります。一覧ページの絞り込みはブラウザの中で行うため、入力が落ち着いてから条件だけを `POST /v1/usage` に送ります。
+
+集計の要約は `GET /admin/usage?days=30`（`ADMIN_TOKEN` が必要）で読めます。読むには Worker のシークレットに `CF_ACCOUNT_ID` と `CF_ANALYTICS_TOKEN`（権限 Account Analytics: Read）を入れます。Analytics Engine のデータは 3 か月で消えるので、長く残したい集計はそれまでに書き出します。
+
 ## ソースの状況（2026-12-14 時点）
 
 | 状態 | ソース |

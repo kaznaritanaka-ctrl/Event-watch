@@ -73,6 +73,26 @@ export const FILTER_SCRIPT = `
   addEventListener("resize", apply);
 })();`;
 
+/** 利用統計: 絞り込みの条件を、入力が落ち着いてから 1 回だけ送る（個人を特定しない。/privacy/ 参照） */
+export const STATS_SCRIPT = (base: string) => `
+(() => {
+  if (!navigator.sendBeacon) return;
+  let timer = 0, last = "";
+  const send = () => {
+    const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
+    const body = { kind: "search", pref: v("f-pref"), genre: v("f-genre"), q: v("f-q") };
+    if (!body.pref && !body.genre && body.q.length < 2) return;
+    const c = document.getElementById("count"); body.count = c ? parseInt(c.textContent, 10) || 0 : 0;
+    const key = JSON.stringify([body.pref, body.genre, body.q]);
+    if (key === last) return;
+    last = key;
+    navigator.sendBeacon(${JSON.stringify(base + "/v1/usage")}, new Blob([JSON.stringify(body)], { type: "text/plain" }));
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(send, 2000); };
+  for (const id of ["f-pref", "f-genre", "f-q"]) { const el = document.getElementById(id); if (el) el.addEventListener("input", later); }
+  later();
+})();`;
+
 export const LIST_CSS = `
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 4px}
 .filters select,.filters input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
@@ -170,6 +190,6 @@ ${groupedList(items, base, "", true)}
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>
 </main>
 ${siteFooter(base)}
-<script>${SAVE_SCRIPT}${FILTER_SCRIPT}${PICK_SCRIPT(base)}</script>
+<script>${SAVE_SCRIPT}${FILTER_SCRIPT}${PICK_SCRIPT(base)}${STATS_SCRIPT(base)}</script>
 </body></html>`;
 }
