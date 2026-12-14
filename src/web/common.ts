@@ -118,6 +118,7 @@ export function head(m: HeadMeta, base: string, extraCss = ""): string {
 <title>${h(m.title)}</title>
 <meta name="description" content="${h(m.description)}">
 <link rel="canonical" href="${h(m.url)}">
+<link rel="icon" type="image/png" sizes="32x32" href="${base}/favicon-32.png"><link rel="apple-touch-icon" href="${base}/icon-192.png">
 <meta property="og:site_name" content="${SITE_NAME}">
 <meta property="og:type" content="${m.type ?? "website"}">
 <meta property="og:title" content="${h(m.title)}">
@@ -145,6 +146,6 @@ export function siteFooter(base: string): string {
   return `<footer class="site-foot"><div class="wrap">
 情報は各会場・主催者の公開ページから自動で集めたもので、正確さは保証しません。参加の前に公式ページをご確認ください。
 掲載の停止・訂正のご依頼は、<a href="${base}/connect/">つないだ AI エージェント</a>から送るか、<a href="https://github.com/kaznaritanaka-ctrl/event-watch/issues">GitHub の Issue</a> へ。
-<br><a href="${base}/v1/sources.json">収集元と網羅状況</a> ・ <a href="${base}/privacy/">プライバシーポリシー</a>
+<br><a href="${base}/v1/sources.json">収集元と網羅状況</a> ・ <a href="${base}/privacy/">プライバシーポリシー</a> ・ <a href="${base}/terms/">利用規約</a> ・ <a href="${base}/support/">サポート</a>
 </div></footer>`;
 }

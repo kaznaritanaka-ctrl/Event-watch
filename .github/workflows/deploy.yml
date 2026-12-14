@@ -48,4 +48,10 @@ jobs:
           npx wrangler d1 execute expograph --remote --file seed/seed.sql
       - if: steps.check.outputs.skip != 'true'
         name: デプロイ
-        run: npx wrangler deploy --var PUBLIC_BASE_URL:https://event.ai-investment-research.net
+        env:
+          # ChatGPT（OpenAI Apps）のドメイン確認の値。リポジトリの Variables に OPENAI_APPS_CHALLENGE を入れたときだけ渡す
+          OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
+        run: |
+          extra=()
+          if [ -n "$OPENAI_APPS_CHALLENGE" ]; then extra+=(--var "OPENAI_APPS_CHALLENGE:$OPENAI_APPS_CHALLENGE"); fi
+          npx wrangler deploy --var PUBLIC_BASE_URL:https://event.ai-investment-research.net "${extra[@]}"

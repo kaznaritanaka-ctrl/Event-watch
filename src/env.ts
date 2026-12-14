@@ -15,4 +15,6 @@ export interface Env {
   /** 利用統計を /admin/usage で読むための Cloudflare アカウント ID と API トークン（Account Analytics: Read）。任意 */
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
+  /** ChatGPT（OpenAI Apps）のドメイン確認の値（任意。/.well-known/openai-apps-challenge で返す） */
+  OPENAI_APPS_CHALLENGE?: string;
 }

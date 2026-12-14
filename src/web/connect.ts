@@ -28,7 +28,12 @@ function snippets(base: string): Snippet[] {
     },
     { title: "Cursor", note: "~/.cursor/mcp.json（プロジェクトごとなら .cursor/mcp.json）に書きます。", code: JSON.stringify({ mcpServers: { expograph: { url: mcp } } }, null, 2) },
     { title: "VS Code", note: "ターミナルで実行します。", code: `code --add-mcp '${JSON.stringify({ name: "expograph", type: "http", url: mcp })}'` },
-    { title: "その他の MCP クライアント（ChatGPT など）", note: "カスタムコネクタや MCP サーバーを追加する画面に URL を入れます。認証は要りません。", code: mcp },
+    {
+      title: "ChatGPT",
+      note: "chatgpt.com/plugins の「＋」から「Add custom MCP server」を選び、名前と URL を入れて、認証は「No authentication」にします（プランや組織の設定によっては使えません）。",
+      code: `名前: ExpoGraph\nURL: ${mcp}`,
+    },
+    { title: "その他の MCP クライアント", note: "カスタムコネクタや MCP サーバーを追加する画面に URL を入れます。認証は要りません。", code: mcp },
   ];
 }
 

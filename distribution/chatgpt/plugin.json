@@ -1,0 +1,68 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "expograph",
+  "version": "1.0.0",
+  "description": "Find events across Japan, from trade shows and academic conferences to tech meetups, and add them to your calendar. Useful for residents, international conference attendees and travelers. Listings are collected daily from official venue and organizer pages.",
+  "author": {
+    "name": "ExpoGraph",
+    "url": "https://event.ai-investment-research.net/"
+  },
+  "homepage": "https://event.ai-investment-research.net/",
+  "keywords": [
+    "events",
+    "trade show",
+    "conference",
+    "calendar",
+    "japan",
+    "展示会",
+    "学会"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ExpoGraph – Events in Japan",
+        "shortDescription": "Find events across Japan",
+        "longDescription": "ExpoGraph – Events in Japan helps residents, international conference attendees and travelers find events held across Japan. Coverage today centers on trade shows, academic conferences and tech community events, with the strongest coverage in the Kansai region (Osaka, Kyoto, Kobe) and major national exhibition centers.\n\nWhat you can do:\n- Search events by area, genre, dates and keywords (Japanese or English area/genre names work).\n- See details for an event, including venue, dates, organizer, admission and a link to the official page.\n- Create an iCal file for the events you choose, or a subscription URL that keeps adding new matching events to your calendar.\n- Send corrections or requests for new venues to the operator.\n\nListings are collected automatically from official venue and organizer websites every day. Always confirm details on the official page before attending. Most event names and descriptions are in Japanese. No account is required.",
+        "developerName": "ExpoGraph",
+        "category": "Productivity",
+        "capabilities": [
+          "Search",
+          "Read"
+        ],
+        "websiteURL": "https://event.ai-investment-research.net/",
+        "supportURL": "https://event.ai-investment-research.net/support/",
+        "privacyPolicyURL": "https://event.ai-investment-research.net/privacy/",
+        "termsOfServiceURL": "https://event.ai-investment-research.net/terms/",
+        "defaultPrompt": [
+          "来月、関西で開かれる製造業系の展示会を教えて",
+          "東京で今後3か月の情報系の学会をカレンダーに入れて",
+          "What events are happening in Osaka next week?"
+        ],
+        "brandColor": "#0F2A52",
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "publication": {
+        "countries": [
+          "JP",
+          "US",
+          "GB",
+          "CA",
+          "AU",
+          "NZ",
+          "SG",
+          "HK",
+          "TW",
+          "KR",
+          "IN",
+          "PH",
+          "MY",
+          "TH",
+          "ID",
+          "VN"
+        ],
+        "release_notes": "Initial release: search events, event details, iCal export, saved-search calendar subscriptions and feedback."
+      }
+    }
+  }
+}

@@ -14,7 +14,7 @@ import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
 import { renderConnectPage } from "../web/connect";
 import { eventPath } from "../web/common";
-import { renderPrivacyPage } from "../web/privacy";
+import { renderPrivacyPage, renderTermsPage, renderSupportPage } from "../web/privacy";
 import { recordUsage, channelOf, placeOf, type UsagePoint } from "../lib/usage";
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -417,6 +417,14 @@ route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(en
 
 route("GET", "/privacy/", async (req, env) => html(renderPrivacyPage(baseUrl(env, req))));
 route("GET", "/privacy", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/privacy/`, 301));
+route("GET", "/terms/", async (req, env) => html(renderTermsPage(baseUrl(env, req))));
+route("GET", "/terms", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/terms/`, 301));
+route("GET", "/support/", async (req, env) => html(renderSupportPage(baseUrl(env, req))));
+route("GET", "/support", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/support/`, 301));
+// ChatGPT（OpenAI Apps）の申請で求められるドメイン確認。ダッシュボードに出る値を Secret の OPENAI_APPS_CHALLENGE に入れる
+route("GET", "/.well-known/openai-apps-challenge", async (_req, env) =>
+  env.OPENAI_APPS_CHALLENGE ? new Response(env.OPENAI_APPS_CHALLENGE.trim(), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } }) : error(404, "not configured"),
+);
 
 // 一覧ページの絞り込みはブラウザの中で行うので、条件だけを軽く送ってもらう（navigator.sendBeacon）
 route("POST", "/v1/usage", async (req, env) => {
@@ -445,7 +453,7 @@ route("GET", "/sitemap.xml", async (req, env) => {
 });
 
 export function sitemapXml(base: string, items: EventWithVenue[]): string {
-  const urls = [`${base}/`, `${base}/connect/`, `${base}/privacy/`, ...items.map((e) => base + eventPath(e.id))];
+  const urls = [`${base}/`, `${base}/connect/`, `${base}/privacy/`, `${base}/terms/`, `${base}/support/`, ...items.map((e) => base + eventPath(e.id))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;
 }
 
