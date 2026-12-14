@@ -339,3 +339,40 @@ describe("利用統計（個人を特定しない集計）", () => {
     expect(p).toContain("IP アドレス");
   });
 });
+
+describe("ChatGPT・Claude のアプリ一覧への掲載準備", () => {
+  it("プライバシーポリシー・利用規約・サポートのページがあり、フッターから行ける", async () => {
+    const top = await (await call("/")).text();
+    for (const path of ["/privacy/", "/terms/", "/support/"]) {
+      expect(top).toContain(`https://expograph.example${path}`);
+      const r = await call(path);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain('lang="en"');
+      expect((await call(path.slice(0, -1))).status).toBe(301);
+    }
+    const privacy = await (await call("/privacy/")).text();
+    for (const w of ["保存期間", "第三者", "会話の内容", "Retention", "Contact"]) expect(privacy).toContain(w);
+    const sitemap = await (await call("/sitemap.xml")).text();
+    expect(sitemap).toContain("https://expograph.example/terms/");
+  });
+
+  it("OpenAI のドメイン確認の値は設定したときだけ返す", async () => {
+    expect((await call("/.well-known/openai-apps-challenge")).status).toBe(404);
+    const withToken = { ...env, OPENAI_APPS_CHALLENGE: "abc123\n" };
+    const r = await worker.fetch(new Request("http://test.local/.well-known/openai-apps-challenge"), withToken);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("abc123");
+  });
+
+  it("すべてのツールに title と readOnlyHint / destructiveHint があり、名前は 64 文字以内", async () => {
+    const r: any = await (await call("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).json();
+    expect(r.result.tools.length).toBeGreaterThan(0);
+    for (const t of r.result.tools) {
+      expect(t.name.length).toBeLessThanOrEqual(64);
+      expect(t.title).toBeTruthy();
+      expect(typeof t.annotations.readOnlyHint).toBe("boolean");
+      if (!t.annotations.readOnlyHint) expect(typeof t.annotations.destructiveHint).toBe("boolean");
+      expect(typeof t.annotations.openWorldHint).toBe("boolean");
+    }
+  });
+});

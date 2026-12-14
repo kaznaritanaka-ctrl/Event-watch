@@ -207,7 +207,7 @@ const TOOLS: Tool[] = [
       },
       required: ["kind", "message"],
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     call: async (args, ctx) => {
       const r = await ctx.api(`/v1/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) });
       if (r.status !== 201) return apiError(r);

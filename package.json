@@ -12,7 +12,8 @@
     "seed:gen": "node --experimental-strip-types scripts/gen-seed.ts",
     "db:migrate:local": "wrangler d1 migrations apply expograph --local && wrangler d1 execute expograph --local --file seed/seed.sql",
     "db:migrate:remote": "wrangler d1 migrations apply expograph --remote && wrangler d1 execute expograph --remote --file seed/seed.sql",
-    "build:static": "tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site"
+    "build:static": "tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site",
+    "package:chatgpt": "cd distribution/chatgpt && rm -f ../expograph-chatgpt.zip && zip -r ../expograph-chatgpt.zip plugin.json mcp.json assets"
   },
   "dependencies": {
     "node-html-parser": "^7.0.1"
