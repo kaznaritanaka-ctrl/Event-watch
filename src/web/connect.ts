@@ -3,7 +3,7 @@ import { h, SITE_NAME, head, siteHeader, siteFooter } from "./common";
 
 /** どのエージェントにも貼れる最短の文 */
 export function connectPrompt(base: string): string {
-  return `ExpoGraph（近畿の技術系の展示会・学会カレンダー）を使えるようにして。MCP サーバーは ${base}/mcp （認証なし、Streamable HTTP）。MCP を追加できないなら ${base}/llms.txt を読んで REST API を使って。つないだら、来月の関西の技術系イベントを 5 件教えて。`;
+  return `ExpoGraph（全国の技術系の展示会・学会カレンダー）を使えるようにして。MCP サーバーは ${base}/mcp （認証なし、Streamable HTTP）。MCP を追加できないなら ${base}/llms.txt を読んで REST API を使って。つないだら、来月の関西の技術系イベントを 5 件教えて。`;
 }
 
 /** 要望をエージェント経由で送るときの例文 */
@@ -61,7 +61,7 @@ export function renderConnectPage(base: string): string {
 ${siteHeader(base)}
 <main class="wrap">
 <h1 style="font-size:1.3rem">AI エージェントにつなぐ</h1>
-<p>ExpoGraph は、AI エージェントから近畿の技術系の展示会・学会を探して、カレンダーに入れるためのデータです。いちばん早いのは、次の文をエージェントにそのまま貼ることです。</p>
+<p>ExpoGraph は、AI エージェントから全国の技術系の展示会・学会を探して、カレンダーに入れるためのデータです。いちばん早いのは、次の文をエージェントにそのまま貼ることです。</p>
 ${copyBlock(connectPrompt(base), true)}
 <p class="muted">MCP を自分で追加できないエージェントでも、ウェブを読めれば llms.txt と REST API で使えます。</p>
 

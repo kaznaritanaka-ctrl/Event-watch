@@ -1,5 +1,6 @@
 // 正規化・重複排除・保存。
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
+import { prefFromText } from "../lib/prefs";
 import type { RawEvent } from "./types";
 import { parseDateRange } from "./dates";
 import { classify } from "./classify";
@@ -8,7 +9,6 @@ import { stableEventId, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
 import { allVenues, allOrganizers, parseJsonArray, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
 
-const KINKI_PREFS: Record<string, string> = { "滋賀": "25", "京都": "26", "大阪": "27", "兵庫": "28", "奈良": "29", "和歌山": "30" };
 
 /** 抽出器ごとの基本の信頼度 */
 const BASE_CONFIDENCE: Record<string, number> = {
@@ -93,10 +93,7 @@ export function resolveOrganizer(name: string | undefined, lookup: Lookup): Orga
 }
 
 export function prefFromAddress(address: string | undefined): string | null {
-  if (!address) return null;
-  const t = address.normalize("NFKC");
-  for (const [name, code] of Object.entries(KINKI_PREFS)) if (t.includes(name)) return code;
-  return null;
+  return prefFromText(address, true);
 }
 
 function safeJson(s: string | null | undefined): any {
@@ -141,10 +138,6 @@ export interface NormalizedEvent {
   confidence: number;
 }
 
-/** 近畿の外の地名（会場を持たない情報源で、府県を補ってよいかの判定に使う） */
-export const OUTSIDE_KINKI =
-  /東京|日本橋|丸の内|品川|渋谷|新宿|横浜|幕張|名古屋|札幌|博多|福岡|広島|仙台|那覇|北海道|沖縄|つくば|(青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|鳥取|島根|岡山|山口|徳島|香川|愛媛|高知|佐賀|長崎|熊本|大分|宮崎|鹿児島)県|海外|シンガポール|台湾|ソウル|上海|北京|シリコンバレー|サンフランシスコ|ボストン|ロンドン|パリ|ベルリン/;
-
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config">, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
@@ -164,12 +157,11 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   const venue = resolveVenue(raw, source, lookup);
   const organizerName: string | undefined = raw.organizerName ?? (typeof cfg.organizer === "string" ? cfg.organizer : undefined);
   const organizer = resolveOrganizer(organizerName, lookup);
-  let pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName) ?? prefFromAddress(raw.hall);
-  // 大学や支援機関など会場を持たない情報源は、その機関の府県で開くものとみなす（題名や場所に近畿の外の地名があれば除く）
-  if (!pref && typeof cfg.defaultPref === "string" && !OUTSIDE_KINKI.test(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`)) pref = cfg.defaultPref;
-  // MVP は近畿圏だけを扱う（オンライン開催は会場の府県が分からなくても受け入れる）
+  let pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName) ?? prefFromText(raw.hall);
+  // 大学や支援機関など会場を持たない情報源: 題名や場所に地名があればその府県、無ければ機関の府県で開くものとみなす
+  if (!pref && typeof cfg.defaultPref === "string") pref = prefFromText(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`) ?? cfg.defaultPref;
+  // 府県が分からないものは取り込まない（オンライン開催は除く）
   if (!pref && raw.attendanceMode !== "online") return null;
-  if (pref && !Object.values(KINKI_PREFS).includes(pref)) return null;
 
   let status = raw.status ?? "scheduled";
   if (/【?(開催)?中止】?|開催中止|中止となりました/.test(name)) status = "cancelled";

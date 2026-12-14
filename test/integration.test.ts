@@ -275,6 +275,13 @@ describe("選んだイベントをカレンダーに登録", () => {
     expect(body).toContain('class="pick-box"');
     expect(body).toContain("カレンダーに登録");
     expect(body).not.toContain("iCal で購読");
+    // 検索条件は localStorage にだけ保存する（Cookie は使わない）
+    expect(body).toContain('id="f-save"');
+    expect(body).toContain("localStorage");
+    expect(body).not.toContain("document.cookie");
+    // 全国の地方・都道府県を選べる
+    expect(body).toContain('value="r-kanto"');
+    expect(body).toContain('value="13"');
   });
 
   it("ids で選んだものだけを 1 つの .ics にし、ダウンロードさせる", async () => {

@@ -55,7 +55,7 @@ export function openApiSpec(base: string) {
       title: "ExpoGraph API",
       version: "0.1.0",
       description:
-        "近畿圏の技術系の展示会・学会・テックイベントを、エージェントが扱いやすい形で返す公開 API。すべての応答に出典 URL（source_url）・取得日時（fetched_at）・信頼度（confidence）を含む。情報の正確性は保証しないため、参加前に公式ページで確認すること。",
+        "日本全国の技術系の展示会・学会・テックイベントを、エージェントが扱いやすい形で返す公開 API。すべての応答に出典 URL（source_url）・取得日時（fetched_at）・信頼度（confidence）を含む。情報の正確性は保証しないため、参加前に公式ページで確認すること。",
     },
     servers: [{ url: base }],
     paths: {
