@@ -5,7 +5,7 @@ import { extractIcs } from "../src/ingest/extract/ics";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { extractRss } from "../src/ingest/extract/rss";
 import { mapDoorkeeper } from "../src/ingest/extract/apis";
-import { isSameEvent, type NormalizedEvent } from "../src/ingest/store";
+import { isSameEvent, normalizeEvent, type NormalizedEvent } from "../src/ingest/store";
 import { normalizeName, nameSimilarity } from "../src/lib/text";
 import { fold } from "../src/api/ical";
 
@@ -124,5 +124,21 @@ describe("イベント ID", () => {
     expect(a).toMatch(/^[0-9a-z]{16}$/);
     expect(await stableEventId("v-icc-kyoto|日本皮膚免疫アレルギー学会学術大会|2026-12-18")).toBe(a);
     expect(await stableEventId("v-icc-kyoto|日本皮膚免疫アレルギー学会学術大会|2026-12-19")).not.toBe(a);
+  });
+});
+
+describe("会場を持たない情報源（大学・支援機関）", () => {
+  const lookup = { venues: [], organizers: [] } as any;
+  const source = { venue_id: null, config: JSON.stringify({ defaultPref: "28", organizer: "神戸医療産業都市推進機構" }) };
+  const raw = (name: string) => ({ name, start: "2027-01-21", end: "2027-01-21", extractor: "html:blocks" });
+
+  it("機関の府県と主催者を補う", () => {
+    const ev = normalizeEvent(raw("第20回 神戸先端研セミナー"), source, lookup, "2026-12-14");
+    expect(ev).toMatchObject({ pref_code: "28", organizer_name: "神戸医療産業都市推進機構", venue_id: null });
+  });
+
+  it("題名に近畿の外の地名があれば府県を補わない（取り込まない）", () => {
+    expect(normalizeEvent(raw("再生医療産業化フォーラム2027 in 日本橋"), source, lookup, "2026-12-14")).toBeNull();
+    expect(normalizeEvent(raw("福岡県での交流会"), source, lookup, "2026-12-14")).toBeNull();
   });
 });
