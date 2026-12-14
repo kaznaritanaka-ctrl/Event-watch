@@ -4,7 +4,7 @@
 import puppeteer, { type Browser } from "@cloudflare/puppeteer";
 
 export interface Renderer {
-  render(url: string, userAgent: string): Promise<{ status: number; html: string }>;
+  render(url: string, userAgent: string, waitFor?: string): Promise<{ status: number; html: string }>;
   close(): Promise<void>;
 }
 
@@ -16,7 +16,7 @@ const SETTLE_MS = 1_500;
 export function browserRenderer(binding: Fetcher): Renderer {
   let browser: Browser | null = null;
   return {
-    async render(url, userAgent) {
+    async render(url, userAgent, waitFor) {
       browser ??= await puppeteer.launch(binding);
       const page = await browser.newPage();
       try {
@@ -37,7 +37,9 @@ export function browserRenderer(binding: Fetcher): Renderer {
           if (!/timeout/i.test((e as Error).message)) throw e;
           status = 200;
         }
-        await new Promise((r) => setTimeout(r, SETTLE_MS));
+        // 一覧が後から読み込まれるページは、催事の要素が現れるまで待つ（config.renderWaitFor）
+        if (waitFor) await page.waitForSelector(waitFor, { timeout: 10_000 }).catch(() => {});
+        else await new Promise((r) => setTimeout(r, SETTLE_MS));
         return { status, html: await page.content() };
       } finally {
         await page.close().catch(() => {});

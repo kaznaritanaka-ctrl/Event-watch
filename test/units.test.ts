@@ -169,3 +169,12 @@ describe("一覧の日付表示", () => {
     expect(SITE_TAGLINE).toBe("全国のイベントカレンダー");
   });
 });
+
+import { dropLongPast } from "../src/ingest/crawl";
+describe("過去の催事の扱い", () => {
+  it("60 日より前に終わったものは捨て、会期中や近い過去は残す", () => {
+    const ev = (start: string, end: string) => ({ name: start, start, end, extractor: "html:blocks" }) as any;
+    const out = dropLongPast([ev("2024-01-10", "2024-01-10"), ev("2026-10-20", "2026-10-20"), ev("2026-11-01", "2027-01-30"), ev("2027-01-31", "2027-01-31")], "2026-12-14");
+    expect(out.map((e) => e.start)).toEqual(["2026-10-20", "2026-11-01", "2027-01-31"]);
+  });
+});
