@@ -6,3 +6,6 @@ dist/
 .cache/
 _site/
 distribution/*.zip
+
+# 中継スクリプトのトークン
+relay/.env

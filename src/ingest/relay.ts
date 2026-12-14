@@ -1,0 +1,108 @@
+// 中継取得: 海外から接続できない会場サイト（インテックス大阪など）を、利用者の NAS など国内の端末が取得して送る。
+//   GET  /relay/plan    … 取得してほしい URL の一覧（config.fetchVia = "relay" のソース）
+//   POST /relay/ingest  … 取得したページを送る。受け取ったら通常の巡回と同じ抽出・保存を行う
+// どちらも Authorization: Bearer <RELAY_TOKEN> が必要。RELAY_TOKEN が未設定なら 404。
+import type { Env } from "../env";
+import type { SourceRow } from "../db";
+import { crawlSource, monthPages, isRelaySource, type SourceConfig, type CrawlOutcome } from "./crawl";
+import { jstDate, nowIso } from "../lib/time";
+
+export interface RelayPlanItem {
+  source_id: string;
+  name: string;
+  urls: string[];
+  /** robots.txt も取得して一緒に送る（禁止されている URL は送られても読まない） */
+  robots: string[];
+}
+
+export async function relayPlan(env: Env): Promise<RelayPlanItem[]> {
+  const rows = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'active'").all<SourceRow>()).results.filter(isRelaySource);
+  const today = jstDate();
+  return rows.map((s) => {
+    const cfg: SourceConfig = JSON.parse(s.config || "{}");
+    const urls = monthPages(cfg, s.url, today);
+    return { source_id: s.id, name: s.name, urls, robots: [...new Set(urls.map((u) => new URL(u).origin + "/robots.txt"))] };
+  });
+}
+
+const MAX_PAGE_CHARS = 3_000_000;
+const MAX_PAGES = 20;
+
+export interface RelayPage {
+  url: string;
+  status: number;
+  body: string;
+}
+
+export class RelayError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutcome> {
+  const p = payload as { source_id?: unknown; pages?: unknown };
+  if (typeof p?.source_id !== "string" || !Array.isArray(p.pages)) throw new RelayError(400, "source_id と pages が必要です");
+  if (p.pages.length > MAX_PAGES) throw new RelayError(400, `pages は ${MAX_PAGES} 件までです`);
+  const source = await env.DB.prepare("SELECT * FROM sources WHERE id = ?1").bind(p.source_id).first<SourceRow>();
+  if (!source || source.status !== "active" || !isRelaySource(source)) throw new RelayError(404, "中継取得のソースではありません");
+
+  const pages = new Map<string, RelayPage>();
+  const allowedOrigins = new Set(monthPages(JSON.parse(source.config || "{}"), source.url, jstDate()).map((u) => new URL(u).origin));
+  for (const raw of p.pages as RelayPage[]) {
+    if (typeof raw?.url !== "string" || typeof raw.body !== "string" || typeof raw.status !== "number") throw new RelayError(400, "pages の各要素は url・status・body が必要です");
+    let origin: string;
+    try {
+      origin = new URL(raw.url).origin;
+    } catch {
+      throw new RelayError(400, `URL が不正です: ${raw.url}`);
+    }
+    // ソースのサイト以外のページは受け取らない（中継を別の目的に使わせない）
+    if (!allowedOrigins.has(origin)) throw new RelayError(400, `ソースのサイト以外の URL です: ${raw.url}`);
+    const page = { url: raw.url, status: raw.status, body: raw.body.slice(0, MAX_PAGE_CHARS) };
+    pages.set(page.url, page);
+    await env.DB.prepare(
+      "INSERT INTO relay_pages (source_id, url, status, body, received_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(source_id, url) DO UPDATE SET status = excluded.status, body = excluded.body, received_at = excluded.received_at",
+    )
+      .bind(source.id, page.url, page.status, page.body, nowIso())
+      .run();
+  }
+
+  // 受け取ったページだけを返す取得関数で、通常の巡回と同じ処理を通す（robots.txt の判定・抽出・保存・次回予定）
+  const fetchFn = async (input: Request | string) => {
+    const url = typeof input === "string" ? input : input.url;
+    const page = pages.get(url);
+    if (!page) return new Response("not relayed", { status: 404 });
+    return new Response(page.body, { status: page.status, headers: { "content-type": "text/html; charset=utf-8" } });
+  };
+  return crawlSource(env, { ...source, etag: null, last_modified: null }, { fetchFn, budget: { remaining: 45 }, sleep: async () => {} });
+}
+
+/** 受け取ったページの骨組み（タグ・class・短い文字列）。パーサーの設定を決めるための公開情報（会場の公開ページの構造だけ） */
+export async function relayOutline(env: Env, sourceId: string): Promise<{ url: string; status: number; received_at: string; outline: string }[]> {
+  const { parse, HTMLElement } = await import("node-html-parser");
+  const rows = (await env.DB.prepare("SELECT url, status, body, received_at FROM relay_pages WHERE source_id = ?1 ORDER BY url").bind(sourceId).all<{ url: string; status: number; body: string | null; received_at: string }>()).results;
+  return rows
+    .filter((r) => !r.url.endsWith("/robots.txt"))
+    .map((r) => {
+      const out: string[] = [];
+      const walk = (el: InstanceType<typeof HTMLElement>, depth: number) => {
+        if (out.length > 1500) return;
+        const tag = el.tagName?.toLowerCase();
+        if (!tag || ["script", "style", "noscript", "svg", "head"].includes(tag)) return;
+        const cls = el.getAttribute("class") ? "." + el.getAttribute("class")!.trim().split(/\s+/).join(".") : "";
+        const own = el.childNodes.filter((c) => !(c instanceof HTMLElement)).map((c) => c.text.trim()).join(" ").replace(/\s+/g, " ").slice(0, 60);
+        const href = tag === "a" ? ` href=${(el.getAttribute("href") ?? "").slice(0, 100)}` : "";
+        out.push(`${"  ".repeat(depth)}${tag}${cls}${href}${own ? ` "${own}"` : ""}`);
+        for (const c of el.childNodes) if (c instanceof HTMLElement) walk(c, depth + 1);
+      };
+      const root = parse(r.body ?? "");
+      const body = root.querySelector("body");
+      if (body) walk(body, 0);
+      else for (const c of root.childNodes) if (c instanceof HTMLElement) walk(c, 0);
+      return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n") };
+    });
+}

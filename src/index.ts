@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { handleApi, json } from "./api/routes";
 import { handleMcp } from "./mcp";
 import { runScheduledCrawl, crawlSource } from "./ingest/crawl";
+import { relayPlan, relayIngest, relayOutline, RelayError } from "./ingest/relay";
 import type { SourceRow } from "./db";
 
 async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> {
@@ -57,9 +58,32 @@ async function usageReport(env: Env, url: URL): Promise<unknown> {
   return out;
 }
 
+/** 中継取得（NAS など国内の端末から）。RELAY_TOKEN が未設定なら存在しないものとして扱う */
+async function handleRelay(req: Request, env: Env, url: URL): Promise<Response> {
+  if (!env.RELAY_TOKEN) return json({ error: { status: 404, message: "not found" } }, 404);
+  if (req.headers.get("Authorization") !== `Bearer ${env.RELAY_TOKEN}`) return json({ error: { status: 401, message: "unauthorized" } }, 401);
+  try {
+    if (req.method === "GET" && url.pathname === "/relay/plan") return json({ items: await relayPlan(env) });
+    if (req.method === "POST" && url.pathname === "/relay/ingest") {
+      const len = Number(req.headers.get("Content-Length") ?? "0");
+      if (len > 30_000_000) return json({ error: { status: 413, message: "too large" } }, 413);
+      return json(await relayIngest(env, await req.json()));
+    }
+  } catch (e) {
+    if (e instanceof RelayError) return json({ error: { status: e.status, message: e.message } }, e.status);
+    if (e instanceof SyntaxError) return json({ error: { status: 400, message: "JSON が不正です" } }, 400);
+    throw e;
+  }
+  return json({ error: { status: 404, message: "not found" } }, 404);
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/relay/")) return handleRelay(req, env, url);
+    // 中継で受け取ったページの骨組み（会場の公開ページの構造だけ。パーサーの設定を決めるため）
+    const m = url.pathname.match(/^\/v1\/sources\/([\w-]+)\/relay-outline$/);
+    if (m && req.method === "GET") return json({ items: await relayOutline(env, m[1]) });
     if (url.pathname === "/mcp") return handleMcp(req, env);
     if (url.pathname.startsWith("/admin/")) return handleAdmin(req, env, url);
     const res = await handleApi(req, env);

@@ -13,7 +13,7 @@ import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
 
-interface SourceConfig {
+export interface SourceConfig {
   calendar?: CalendarConfig;
   /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
@@ -24,6 +24,8 @@ interface SourceConfig {
   render?: boolean;
   /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
   renderWaitFor?: string;
+  /** "relay": 海外から読めないサイト。利用者の NAS など国内の端末が取得して /relay/ingest に送る（Cron では取りに行かない） */
+  fetchVia?: "relay";
 }
 
 export interface CrawlOutcome {
@@ -40,7 +42,7 @@ export function dropLongPast(events: RawEvent[], refDate: string, days = 60): Ra
   return events.filter((e) => !e.end || e.end >= cutoff);
 }
 
-function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
+export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
   const urls = [baseUrl];
   if (!cfg.months) return urls;
   let y = Number(today.slice(0, 4));
@@ -192,6 +194,14 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
 }
 
 /** Cron から呼ぶ。期限の来た active なソースを優先度順に処理する */
+export function isRelaySource(s: Pick<SourceRow, "config">): boolean {
+  try {
+    return JSON.parse(s.config || "{}").fetchVia === "relay";
+  } catch {
+    return false;
+  }
+}
+
 function isRenderSource(s: SourceRow): boolean {
   try {
     return JSON.parse(s.config || "{}").render === true;
@@ -217,6 +227,7 @@ export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sle
   let rendered = 0;
   for (const s of due) {
     if (budget.remaining <= 2) break;
+    if (isRelaySource(s)) continue;
     if (isRenderSource(s)) {
       if (rendered >= 1) continue;
       rendered++;

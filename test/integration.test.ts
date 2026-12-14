@@ -404,3 +404,46 @@ describe("描画が必要なソース（Browser Rendering）", () => {
     expect(r.message).toContain("Browser Rendering");
   });
 });
+
+describe("中継取得（NAS など国内の端末から）", () => {
+  const auth = { Authorization: "Bearer relay-secret" };
+  beforeAll(() => {
+    env.RELAY_TOKEN = "relay-secret";
+  });
+
+  it("トークンが無ければ 401、合っていれば取得してほしい URL を返す", async () => {
+    expect((await call("/relay/plan")).status).toBe(401);
+    const r: any = await (await call("/relay/plan", { headers: auth })).json();
+    const intex = r.items.find((i: any) => i.source_id === "s-intex-osaka");
+    expect(intex.urls).toEqual(["https://www.intex-osaka.com/"]);
+    expect(intex.robots).toEqual(["https://www.intex-osaka.com/robots.txt"]);
+  });
+
+  it("送られたページを通常の巡回と同じように抽出・保存する", async () => {
+    const html = `<ul><li><span>2027年2月4日〜6日</span><a href="https://www.intex-osaka.com/event/1">関西ものづくりワールド2027</a></li></ul>`;
+    const res = await call("/relay/ingest", {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ source_id: "s-intex-osaka", pages: [{ url: "https://www.intex-osaka.com/robots.txt", status: 404, body: "" }, { url: "https://www.intex-osaka.com/", status: 200, body: html }] }),
+    });
+    const out: any = await res.json();
+    expect(out.outcome).toBe("ok");
+    const body: any = await (await call("/v1/events?q=関西ものづくりワールド&from=2027-01-01")).json();
+    expect(body.items[0].venue.id).toBe("v-intex-osaka");
+    const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline")).json();
+    expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
+  });
+
+  it("ソースのサイト以外のページや、中継でないソースは受け取らない", async () => {
+    const post = (b: unknown) => call("/relay/ingest", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    expect((await post({ source_id: "s-intex-osaka", pages: [{ url: "https://evil.example/", status: 200, body: "x" }] })).status).toBe(400);
+    expect((await post({ source_id: "s-gco-calendar", pages: [] })).status).toBe(404);
+  });
+
+  it("Cron の巡回は中継のソースを取りに行かない", async () => {
+    await env.DB.prepare("UPDATE sources SET next_fetch_at = NULL WHERE id = 's-intex-osaka'").run();
+    const log: string[] = [];
+    await runScheduledCrawl(env, { fetchFn: fakeFetch({}, log), sleep: noSleep });
+    expect(log.some((u) => u.includes("intex-osaka"))).toBe(false);
+  });
+});
