@@ -1,9 +1,3 @@
-#quiet render
-src:s-miyakomesse
+#quiet
+src:s-fukiage-hall
 src:s-nitech
-render:https://www.iri-tokyo.jp/seminar-event/
-https://www.ki21.jp/informations/?current=1&genre=2
-render:https://www.osaka-u.ac.jp/ja/event@@Re:union 2026@@5
-render:https://nipc.or.jp/fukiage/event/index.php@@スノーボード天国@@6
-https://www.idec.or.jp/
-https://www.waseda.jp/top/event

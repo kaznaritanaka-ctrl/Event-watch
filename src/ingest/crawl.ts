@@ -35,6 +35,11 @@ export interface CrawlOutcome {
   httpStatus?: number;
 }
 
+export function dropLongPast(events: RawEvent[], refDate: string, days = 60): RawEvent[] {
+  const cutoff = new Date(Date.parse(refDate + "T00:00:00Z") - days * 86400_000).toISOString().slice(0, 10);
+  return events.filter((e) => !e.end || e.end >= cutoff);
+}
+
 function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
   const urls = [baseUrl];
   if (!cfg.months) return urls;
@@ -122,8 +127,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       url = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
     }
   }
-  // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる
-  if (source.kind === "html") return { events: mergeDailyRepeats(events), hashInput, ...meta, pageUrl: source.url };
+  // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
+  // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
+  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url };
   return { events, hashInput, ...meta, pageUrl: source.url };
 }
 
