@@ -1,15 +1,10 @@
 #quiet
-https://www.pacifico.co.jp/
-https://www.aichiskyexpo.com/
-https://www.portmesse.com/
-https://www.marinemesse.or.jp/
-https://www.marinemesse.or.jp/congress/
-https://www.convention-a.jp/
-https://www.oki-conven.jp/
-https://www.tokimesse.com/
-https://www.nagoya-congress-center.jp/
-https://www.sapporo-cc.jp/
-https://www.sicc.or.jp/
-https://www.westjapan-expo.com/
-https://www.bigsight.jp/visitor/event/@@Eight EXPO@@6
-https://www.m-messe.co.jp/event/@@臨床検査医学会@@5
+src:s-tokyo-bigsight
+src:s-makuhari-messe
+src:s-tokyo-intl-forum
+src:s-yume-messe
+src:s-aichi-sky-expo
+src:s-port-messe-nagoya
+src:s-toki-messe
+src:s-okinawa-cc
+https://www.bigsight.jp/visitor/event/search.php?page=2
