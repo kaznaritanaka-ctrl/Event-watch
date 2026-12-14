@@ -15,5 +15,8 @@ src:s-fbri-kobe
 src:s-kobe-u
 src:s-kyoto-u
 src:s-krp
+src:s-mobio
+src:s-naist
+src:s-kobe-kokusai-kaikan
 src:s-kyocera-dome-arena
 src:s-kyocera-dome-skyhall

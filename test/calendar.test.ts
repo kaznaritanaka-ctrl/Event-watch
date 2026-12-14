@@ -133,6 +133,12 @@ describe("会場ごとの設定（selectors）", () => {
     expect(ev.map((e) => [e.name, e.start, e.end, e.hall])).toEqual([["量子科学とAIの最先端", "2026-12-16", "2026-12-17", "吉田キャンパス"]]);
   });
 
+  it("題名で除く（貸切の PRIVATE など）", () => {
+    const html = `<ul><li><span>2026年12月18日</span><a href="/d/1">BUCK∞TICK</a></li><li><span>2026年12月16日</span><a href="/d/2">PRIVATE</a></li></ul>`;
+    const ev = extractCalendar(html, { mode: "blocks", excludePattern: "^PRIVATE$" }, ctx("https://www.kih.co.jp/kokusaihall/event/index"));
+    expect(ev.map((e) => e.name)).toEqual(["BUCK∞TICK"]);
+  });
+
   it("リンク先で絞る（トップページのお知らせを除く）", () => {
     const html = `<ul><li><span>2026年12月19日〜20日</span><a href="https://www.atc-co.com/event/bazaar/">アート&てづくりバザール</a></li>
       <li><span>2026年12月11日</span><a href="https://www.atc-co.com/blog/xmas/">クリスマスの過ごし方</a></li></ul>`;
