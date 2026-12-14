@@ -100,7 +100,7 @@ export const LIST_CSS = `
 .cards{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
 .card{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .card:last-child{border-bottom:0}
-.card .when{flex:0 0 9.5em;font-size:.9rem;color:var(--sub);padding-top:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.card .when{flex:0 0 9.5em;font-size:.9rem;color:var(--sub);padding-top:2px;font-variant-numeric:tabular-nums}
 .card .what a{font-weight:600;text-decoration:none}.card .what a:hover{text-decoration:underline}
 .card .where{font-size:.85rem;color:var(--sub)}
 .card.cancelled .what a{text-decoration:line-through;color:var(--sub)}

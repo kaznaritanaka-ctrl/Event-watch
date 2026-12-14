@@ -84,7 +84,7 @@ async function main() {
     "v1/events.json",
     JSON.stringify({ generated_at: generatedAt, note: "静的プレビューのスナップショット。検索 API は公開ドメインの決定後に提供する。", count: upcoming.length, items: upcoming.map((e) => toEventJson(e, base)) }, null, 2),
   );
-  write("v1/events.ics", buildIcal(upcoming, { calName: "ExpoGraph（近畿の技術系展示会・学会）", base, host }));
+  write("v1/events.ics", buildIcal(upcoming, { calName: "ExpoGraph（全国のイベントカレンダー）", base, host }));
   for (const e of items) {
     const full = (await getEvent(env.DB, e.id))!;
     write(`v1/events/${e.id}.json`, JSON.stringify(toEventJson(full, base), null, 2));

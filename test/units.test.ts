@@ -156,3 +156,16 @@ describe("府県の推定", async () => {
     expect(prefFromText("名古屋市港区", true)).toBe("23");
   });
 });
+
+import { shortDateRange as sdr, jaDateRange as jdr, SITE_TAGLINE } from "../src/web/common";
+describe("一覧の日付表示", () => {
+  it("同じ年なら西暦を省き、年をまたぐときは両端に西暦を付ける", () => {
+    expect(sdr({ start_date: "2026-12-14", end_date: "2026-12-15" })).toBe("12/14(月)〜15(火)");
+    expect(sdr({ start_date: "2026-11-30", end_date: "2026-12-02" })).toBe("11/30(月)〜12/2(水)");
+    expect(sdr({ start_date: "2026-04-21", end_date: "2027-02-04" })).toBe("2026/4/21(火)〜2027/2/4(木)");
+    expect(jdr({ start_date: "2026-12-28", end_date: "2027-01-05", start_time: null, end_time: null }, false)).toBe("2026年12月28日（月）〜2027年1月5日（火）");
+  });
+  it("サイト名は全国のイベントカレンダー", () => {
+    expect(SITE_TAGLINE).toBe("全国のイベントカレンダー");
+  });
+});
