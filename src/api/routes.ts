@@ -12,6 +12,7 @@ import { llmsTxt } from "./llms";
 import { renderListPage } from "../web/list";
 import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
+import { renderConnectPage } from "../web/connect";
 import { eventPath } from "../web/common";
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -221,6 +222,63 @@ route("POST", "/v1/watches", async (req, env) => {
   );
 });
 
+// ---------- 要望・訂正依頼（AI エージェント経由で受け付ける） ----------
+
+export const FEEDBACK_KINDS = ["add_venue", "add_source", "fix_event", "remove_event", "feature", "bug", "other"] as const;
+const FEEDBACK_PER_SENDER_PER_DAY = 20;
+const FEEDBACK_PER_DAY = 500;
+
+async function senderHash(req: Request, env: Env, day: string): Promise<string> {
+  // 生の IP は保存しない。日ごとに変わる塩つきハッシュにして、連投の制限にだけ使う
+  const ip = req.headers.get("CF-Connecting-IP") ?? req.headers.get("X-Forwarded-For") ?? "unknown";
+  const data = new TextEncoder().encode(`${day}|${env.PUBLIC_BASE_URL}|${ip}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+route("POST", "/v1/feedback", async (req, env) => {
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return error(400, "JSON の本文が必要です");
+  }
+  const kind = String(body?.kind ?? "other");
+  if (!(FEEDBACK_KINDS as readonly string[]).includes(kind)) return error(400, `kind は ${FEEDBACK_KINDS.join(" / ")} のどれかにしてください`);
+  const message = String(body?.message ?? "").trim();
+  if (message.length < 5) return error(400, "message に要望の内容を書いてください（5 文字以上）");
+  if (message.length > 2000) return error(400, "message は 2000 文字までです");
+  const eventId = body?.event_id ? String(body.event_id).slice(0, 40) : null;
+  let refUrl: string | null = null;
+  if (body?.url) {
+    try {
+      const u = new URL(String(body.url));
+      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("scheme");
+      refUrl = u.toString().slice(0, 500);
+    } catch {
+      return error(400, "url は http(s) の URL にしてください");
+    }
+  }
+  const now = nowIso();
+  const day = now.slice(0, 10);
+  const sender = await senderHash(req, env, day);
+  const counts = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN sender_hash = ?2 THEN 1 ELSE 0 END) AS mine FROM feedback WHERE created_at >= ?1",
+  )
+    .bind(`${day}T00:00:00`, sender)
+    .first<{ total: number; mine: number | null }>();
+  if ((counts?.mine ?? 0) >= FEEDBACK_PER_SENDER_PER_DAY || (counts?.total ?? 0) >= FEEDBACK_PER_DAY) return error(429, "本日の受付数の上限に達しました。明日もう一度送ってください");
+  const via = req.headers.get("X-ExpoGraph-Via") === "mcp" ? "mcp" : "rest";
+  const client = (req.headers.get("User-Agent") ?? "").slice(0, 120) || null;
+  const id = ulid();
+  await env.DB.prepare(
+    "INSERT INTO feedback (id, kind, message, event_id, url, via, client, sender_hash, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'new', ?9)",
+  )
+    .bind(id, kind, message, eventId, refUrl, via, client, sender, now)
+    .run();
+  return json({ id, kind, status: "new", received_at: now, note: "受け付けました。反映には数日かかることがあります。個別の返信はしません。" }, 201);
+});
+
 async function watchByToken(env: Env, token: string) {
   return env.DB.prepare("SELECT * FROM watches WHERE token = ?1").bind(token).first<{ id: string; token: string; name: string; query: string; ical_mode: string; created_at: string }>();
 }
@@ -329,13 +387,15 @@ route("GET", "/embed/", async (req, env) => html(renderEmbedPage(await allUpcomi
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));
 route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(env, req), (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name })))));
 
+route("GET", "/connect/", async (req, env) => html(renderConnectPage(baseUrl(env, req))));
+route("GET", "/connect", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/connect/`, 301));
 route("GET", "/sitemap.xml", async (req, env) => {
   const base = baseUrl(env, req);
   return new Response(sitemapXml(base, await allUpcoming(env.DB)), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
 });
 
 export function sitemapXml(base: string, items: EventWithVenue[]): string {
-  const urls = [`${base}/`, ...items.map((e) => base + eventPath(e.id))];
+  const urls = [`${base}/`, `${base}/connect/`, ...items.map((e) => base + eventPath(e.id))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;
 }
 

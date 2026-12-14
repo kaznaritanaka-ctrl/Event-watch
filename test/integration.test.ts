@@ -193,7 +193,7 @@ describe("MCP", () => {
     const note = await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
     expect(note.status).toBe(202);
     const list: any = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
-    expect(list.result.tools.map((t: any) => t.name)).toEqual(["search_events", "get_event", "list_areas", "list_genres", "find_venues", "get_ics", "create_watch", "get_watch_changes"]);
+    expect(list.result.tools.map((t: any) => t.name)).toEqual(["search_events", "get_event", "list_areas", "list_genres", "find_venues", "get_ics", "create_watch", "get_watch_changes", "send_feedback"]);
   });
 
   it("search_events は 1 件 1 行の要約を返し、get_ics で iCal にできる", async () => {
@@ -217,5 +217,54 @@ describe("MCP", () => {
     expect(JSON.parse(res.result.contents[0].text).items.length).toBeGreaterThan(10);
     const p: any = await (await rpc({ jsonrpc: "2.0", id: 8, method: "prompts/get", params: { name: "plan_search_from_preferences", arguments: { preferences: "来月の関西の製造業の展示会" } } })).json();
     expect(p.result.messages[0].content.text).toContain("来月の関西の製造業の展示会");
+  });
+});
+
+describe("要望の受付と接続手順", () => {
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    call("/v1/feedback", { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.9", ...headers }, body: JSON.stringify(body) });
+
+  it("REST で受け付け、生の IP は保存しない", async () => {
+    const r = await post({ kind: "add_venue", message: "大阪産業創造館のセミナーも載せてほしい", url: "https://www.sansokan.jp/events/" });
+    expect(r.status).toBe(201);
+    const row: any = await env.DB.prepare("SELECT * FROM feedback ORDER BY created_at DESC LIMIT 1").first();
+    expect(row).toMatchObject({ kind: "add_venue", via: "rest", status: "new", url: "https://www.sansokan.jp/events/" });
+    expect(JSON.stringify(row)).not.toContain("203.0.113.9");
+  });
+
+  it("入力の誤りは 400", async () => {
+    expect((await post({ kind: "spam", message: "あいうえおかきくけこ" })).status).toBe(400);
+    expect((await post({ kind: "other", message: "短" })).status).toBe(400);
+    expect((await post({ kind: "other", message: "x".repeat(2001) })).status).toBe(400);
+    expect((await post({ kind: "other", message: "URL が壊れている", url: "javascript:alert(1)" })).status).toBe(400);
+  });
+
+  it("同じ送信元からは 1 日 20 件まで", async () => {
+    const ip = { "CF-Connecting-IP": "198.51.100.7" };
+    for (let i = 0; i < 20; i++) expect((await post({ kind: "other", message: `連投のテスト ${i}` }, ip)).status).toBe(201);
+    expect((await post({ kind: "other", message: "21 件目のテスト" }, ip)).status).toBe(429);
+  });
+
+  it("MCP の send_feedback から送ると via=mcp で残る", async () => {
+    const r: any = await (
+      await call("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": "test-agent/1.0" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send_feedback", arguments: { kind: "fix_event", message: "肺癌学会の会期が 1 日ずれている" } } }),
+      })
+    ).json();
+    expect(r.result.isError).toBe(false);
+    const row: any = await env.DB.prepare("SELECT * FROM feedback WHERE kind = 'fix_event'").first();
+    expect(row).toMatchObject({ via: "mcp", client: "test-agent/1.0" });
+  });
+
+  it("接続手順のページに MCP の URL とコピペ文がある", async () => {
+    const r = await call("/connect/");
+    expect(r.status).toBe(200);
+    const body = await r.text();
+    expect(body).toContain("claude mcp add --transport http expograph https://expograph.example/mcp");
+    expect(body).toContain("https://expograph.example/llms.txt");
+    expect(body).toContain("send_feedback");
+    expect((await call("/connect")).status).toBe(301);
   });
 });

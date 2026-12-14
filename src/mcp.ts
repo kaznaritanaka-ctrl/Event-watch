@@ -1,7 +1,7 @@
 // リモート MCP サーバー（Streamable HTTP、状態を持たない JSON 応答）。
 // REST API の薄いラッパーで、各ツールは同じ Worker の REST エンドポイントを内部で呼ぶだけにしている。
 import type { Env } from "./env";
-import { handleApi, CORS_HEADERS, baseUrl } from "./api/routes";
+import { handleApi, CORS_HEADERS, baseUrl, FEEDBACK_KINDS } from "./api/routes";
 import { toSummaryLine } from "./api/format";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -9,6 +9,7 @@ const SERVER_INFO = { name: "expograph", title: "ExpoGraph", version: "0.1.0" };
 
 const INSTRUCTIONS = `ExpoGraph は近畿圏（大阪・京都・兵庫・奈良・滋賀・和歌山）の技術系の展示会・学会・テックイベントを返します。
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
+載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
 日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）と confidence を利用者に示してください。`;
 
 interface Tool {
@@ -188,6 +189,28 @@ const TOOLS: Tool[] = [
       return { text: [`${r.body.items.length} 件（${r.body.since} 以降、確認 ${r.body.checked_at}）`, ...lines].join("\n"), structured: r.body };
     },
   },
+  {
+    name: "send_feedback",
+    title: "ExpoGraph に要望・訂正を送る",
+    description:
+      "ExpoGraph の運営者に要望や訂正依頼を送る。載っていない会場・情報源の追加（add_venue / add_source）、イベントの日付や場所の誤り（fix_event）、掲載の停止（remove_event）、機能の要望（feature）、不具合（bug）など。利用者が頼んだときだけ使い、送る前に内容を利用者に見せて確認する。氏名・メールアドレス・電話番号など個人を特定できる情報は書かない。個別の返信はない。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: [...FEEDBACK_KINDS], description: "要望の種類" },
+        message: { type: "string", description: "要望の内容（日本語可、2000 文字まで）。会場名やイベント名、何が違うかを具体的に" },
+        event_id: { type: "string", description: "訂正・削除の対象のイベント ID（任意）" },
+        url: { type: "string", description: "参考になる URL（任意。会場の公式の催事一覧など）" },
+      },
+      required: ["kind", "message"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) });
+      if (r.status !== 201) return apiError(r);
+      return { text: `要望を受け付けました（受付番号 ${r.body.id}）。反映には数日かかることがあり、個別の返信はありません。`, structured: r.body };
+    },
+  },
 ];
 
 const PROMPTS = [
@@ -291,7 +314,14 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
     env,
     base,
     api: async (path, init) => {
-      const res = (await handleApi(new Request(origin + path, init), env)) ?? new Response("not found", { status: 404 });
+      // 送信元の判定（要望の連投制限）と、どのクライアントから来たかの記録のために、元の要求の一部の見出しを引き継ぐ
+      const headers = new Headers(init?.headers);
+      for (const k of ["CF-Connecting-IP", "User-Agent"]) {
+        const v = req.headers.get(k);
+        if (v) headers.set(k, v);
+      }
+      headers.set("X-ExpoGraph-Via", "mcp");
+      const res = (await handleApi(new Request(origin + path, { ...init, headers }), env)) ?? new Response("not found", { status: 404 });
       const text = await res.text();
       let body: any = null;
       try {
