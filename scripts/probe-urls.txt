@@ -1,13 +1,6 @@
 #quiet
 src:s-osaka-cci
-src:s-nagono-campus
-src:s-saitama-arena
+src:s-sanbo-hamamatsucho
+src:s-sanbo-taito
+src:s-gifu-ncc
 src:s-keio
-https://www.sanbo.metro.tokyo.lg.jp/hamamatsucho/event?year=2026&month=12@@日本プロモーショナル@@5
-https://www.sanbo.metro.tokyo.lg.jp/taito/event?year=2026&month=12@@ニーズ・シーズ@@5
-https://www.iri-tokyo.jp/seminar-event/
-https://www.g-ncc.jp/visitors/events/
-https://www.nitech.ac.jp/event/@@子供向け体験実験講座@@4
-https://nipc.or.jp/fukiage/event/index.php@@スノーボード天国@@5
-https://www.nagoya-u.ac.jp/event/index.html?all=all@@2026@@5
-https://www.kit.ac.jp/uni_index/lifelong-study_event/

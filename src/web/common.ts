@@ -7,7 +7,7 @@ import { parseJsonArray } from "../db";
 export const h = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export const SITE_NAME = "ExpoGraph";
-export const SITE_TAGLINE = "全国の技術系展示会・学会カレンダー";
+export const SITE_TAGLINE = "全国のイベントカレンダー";
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 function parts(ymd: string) {
@@ -19,7 +19,7 @@ function parts(ymd: string) {
 export function jaDateRange(e: Pick<EventWithVenue, "start_date" | "end_date" | "start_time" | "end_time">, withYear = true): string {
   const s = parts(e.start_date);
   const t = parts(e.end_date);
-  const head = `${withYear ? `${s.y}年` : ""}${s.m}月${s.d}日（${s.wd}）`;
+  const head = `${withYear || s.y !== t.y ? `${s.y}年` : ""}${s.m}月${s.d}日（${s.wd}）`;
   const time = e.start_time ? ` ${e.start_time}${e.end_time ? `〜${e.end_time}` : ""}` : "";
   if (e.start_date === e.end_date) return head + time;
   const tail = s.y !== t.y ? `${t.y}年${t.m}月${t.d}日（${t.wd}）` : s.m !== t.m ? `${t.m}月${t.d}日（${t.wd}）` : `${t.d}日（${t.wd}）`;
@@ -35,13 +35,15 @@ export function hallLabel(e: EventWithVenue): string | null {
   return v.includes(hl) || hl.includes(v) ? null : e.hall;
 }
 
-/** 一覧用の短い日付「12/14(月)〜15(火)」 */
+/** 一覧用の短い日付「12/14(月)〜15(火)」。年をまたぐときは「2026/12/28(月)〜2027/1/5(火)」 */
 export function shortDateRange(e: Pick<EventWithVenue, "start_date" | "end_date">): string {
   const s = parts(e.start_date);
   const t = parts(e.end_date);
   const a = `${s.m}/${s.d}(${s.wd})`;
   if (e.start_date === e.end_date) return a;
-  return `${a}〜${s.m === t.m && s.y === t.y ? "" : `${t.m}/`}${t.d}(${t.wd})`;
+  // 年をまたぐ会期は両端に西暦を付ける（「11/24〜1/30」では順序が分からないため）
+  if (s.y !== t.y) return `${s.y}/${s.m}/${s.d}(${s.wd})〜${t.y}/${t.m}/${t.d}(${t.wd})`;
+  return `${a}〜${s.m === t.m ? "" : `${t.m}/`}${t.d}(${t.wd})`;
 }
 
 export function venueLabel(e: EventWithVenue): string {
