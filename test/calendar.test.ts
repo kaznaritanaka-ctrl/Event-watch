@@ -107,6 +107,32 @@ describe("会場ごとの設定（selectors）", () => {
     expect(ev.map((e) => [e.name, e.start, e.end, e.url])).toEqual([["あましん Green Tech 2026", "2026-12-12", "2026-12-13", "https://kc-i.jp/event/2/"]]);
   });
 
+  it("京都リサーチパーク: カード全体がリンクで、開始日と終了日が別の要素", () => {
+    const html = `<ul><li><a class="sw-CardNavA" href="detail/5778.html"><span class="sw-CardNavA_Label">イベント</span>
+      <div class="sw-CardNavA_Date"><div class="sw-CardNavA_DataStart">12/18 <span>(金)</span></div><div class="sw-CardNavA_To"></div><div class="sw-CardNavA_DateEnd">12/19 <span>(土)</span></div></div>
+      <div class="sw-CardNavA_Text"> IMPACT FLOW KYOTO ファイナルピッチ</div></a></li></ul>`;
+    const ev = extractCalendar(
+      html,
+      { mode: "selectors", itemSelector: "a.sw-CardNavA", nameSelector: ".sw-CardNavA_Text", dateSelector: ".sw-CardNavA_Date", categorySelector: ".sw-CardNavA_Label" },
+      { url: "https://www.krp.co.jp/events/", refDate: "2026-12-14" },
+    );
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ name: "IMPACT FLOW KYOTO ファイナルピッチ", start: "2026-12-18", end: "2026-12-19", url: "https://www.krp.co.jp/events/detail/5778.html", hints: ["イベント"] });
+  });
+
+  it("京都大学: 開催地がキャンパスのものだけを残す", () => {
+    const item = (title: string, date: string, venue: string) => `<article class="node-list"><a class="node-list__link" href="/ja/event/x"><div class="field--name-field-category"><div class="field__item">研究</div></div>
+      <h2 class="node-list__title"><span>${title}</span></h2><div class="field--name-field-event-date"><div class="field__items"><div class="field__item">${date}</div></div></div>
+      <div class="field--name-field-venue"><div class="field__item">${venue}</div></div></a></article>`;
+    const html = item("量子科学とAIの最先端", "2026年12月16日 〜 2026年12月17日", "吉田キャンパス") + item("東京での講演会", "2026年12月20日", "その他の地域");
+    const ev = extractCalendar(
+      html,
+      { mode: "selectors", itemSelector: "article.node-list", nameSelector: ".node-list__title", dateSelector: ".field--name-field-event-date .field__items", linkSelector: "a.node-list__link", hallSelector: ".field--name-field-venue .field__item", categorySelector: ".field--name-field-category .field__item", hallPattern: "キャンパス" },
+      { url: "https://www.kyoto-u.ac.jp/ja/event", refDate: "2026-12-14" },
+    );
+    expect(ev.map((e) => [e.name, e.start, e.end, e.hall])).toEqual([["量子科学とAIの最先端", "2026-12-16", "2026-12-17", "吉田キャンパス"]]);
+  });
+
   it("リンク先で絞る（トップページのお知らせを除く）", () => {
     const html = `<ul><li><span>2026年12月19日〜20日</span><a href="https://www.atc-co.com/event/bazaar/">アート&てづくりバザール</a></li>
       <li><span>2026年12月11日</span><a href="https://www.atc-co.com/blog/xmas/">クリスマスの過ごし方</a></li></ul>`;
