@@ -1,6 +1,1 @@
 #quiet
-src:s-osaka-cci
-src:s-sanbo-hamamatsucho
-src:s-sanbo-taito
-src:s-gifu-ncc
-src:s-keio
