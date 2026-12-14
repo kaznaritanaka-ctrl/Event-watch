@@ -12,6 +12,8 @@ export interface Env {
   ADMIN_TOKEN?: string;
   /** 利用統計（Workers Analytics Engine。未設定なら記録しない） */
   USAGE?: AnalyticsEngineDataset;
+  /** Browser Rendering（JavaScript で一覧を描く会場だけに使う。src/ingest/render.ts） */
+  BROWSER?: Fetcher;
   /** 利用統計を /admin/usage で読むための Cloudflare アカウント ID と API トークン（Account Analytics: Read）。任意 */
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;

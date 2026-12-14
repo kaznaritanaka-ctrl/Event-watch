@@ -1,1 +1,13 @@
 #quiet
+render:https://www.pacifico.co.jp/
+render:https://stationai.co.jp/event
+render:https://www.quintbridge.jp/event/
+render:https://www.oki-conven.jp/allevent/
+render:https://www.miyakomesse.jp/
+render:https://www.miraikan.jst.go.jp/events/
+render:https://www.sonic-city.or.jp/visitors/calendar.html
+render:https://www.nagoya-u.ac.jp/event/index.html?all=all
+render:https://www.osaka-u.ac.jp/ja/event
+render:https://nipc.or.jp/fukiage/event/index.php
+render:https://www.dojimariver.com/event/
+render:https://www.u-tokyo.ac.jp/focus/ja/events/

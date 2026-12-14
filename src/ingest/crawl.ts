@@ -2,7 +2,8 @@
 import type { Env } from "../env";
 import type { SourceRow } from "../db";
 import type { RawEvent } from "./types";
-import { Fetcher, type FetchFn } from "./fetcher";
+import { Fetcher, type FetchFn, type FetchResult } from "./fetcher";
+import { browserRenderer, type Renderer } from "./render";
 import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
@@ -19,6 +20,8 @@ interface SourceConfig {
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
   prefectures?: string[];
+  /** 一覧を JavaScript で描くページ。Browser Rendering で描画してから読む */
+  render?: boolean;
 }
 
 export interface CrawlOutcome {
@@ -94,7 +97,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       seen.add(url);
       if (fetcher.budget.remaining <= 1) break;
       const single = pages.length === 1 && (cfg.maxPagesPerMonth ?? 1) === 1;
-      const r = await fetcher.get(url, single ? { etag: source.etag, lastModified: source.last_modified } : undefined);
+      const r: FetchResult = cfg.render
+        ? await fetcher.get(url, undefined, undefined, {}, { render: true })
+        : await fetcher.get(url, single ? { etag: source.etag, lastModified: source.last_modified } : undefined);
       if (first) {
         meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, notModified: r.notModified };
         first = false;
@@ -125,10 +130,12 @@ async function fetcherGetWithHeader(fetcher: Fetcher, url: string, headers: Reco
   return r.body;
 }
 
-export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void> }): Promise<CrawlOutcome> {
+export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void>; renderer?: Renderer }): Promise<CrawlOutcome> {
   const started = nowIso();
   const cfg: SourceConfig = JSON.parse(source.config || "{}");
-  const fetcher = new Fetcher({ db: env.DB, contactUrl: env.CONTACT_URL, fetchFn: opts.fetchFn, budget: opts.budget, sleep: opts.sleep });
+  // 描画は config.render のソースだけ。テストでは opts.renderer を差し込む
+  const renderer: Renderer | undefined = cfg.render ? (opts.renderer ?? (env.BROWSER ? browserRenderer(env.BROWSER) : undefined)) : undefined;
+  const fetcher = new Fetcher({ db: env.DB, contactUrl: env.CONTACT_URL, fetchFn: opts.fetchFn, budget: opts.budget, sleep: opts.sleep, renderer });
   let outcome: CrawlOutcome;
   try {
     const r = await extractSource(source, cfg, fetcher, env);
@@ -157,6 +164,8 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
     }
   } catch (e) {
     outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: String((e as Error)?.message ?? e).slice(0, 500) };
+  } finally {
+    if (renderer && !opts.renderer) await renderer.close();
   }
 
   const failed = outcome.outcome === "error";
@@ -175,7 +184,15 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
 }
 
 /** Cron から呼ぶ。期限の来た active なソースを優先度順に処理する */
-export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void> } = {}): Promise<CrawlOutcome[]> {
+function isRenderSource(s: SourceRow): boolean {
+  try {
+    return JSON.parse(s.config || "{}").render === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer } = {}): Promise<CrawlOutcome[]> {
   const limit = Number(env.SOURCES_PER_RUN ?? "8");
   const due = (
     await env.DB.prepare(
@@ -188,8 +205,14 @@ export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sle
   // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
   const budget = { remaining: 45 };
   const out: CrawlOutcome[] = [];
+  // 描画（Browser Rendering）は無料枠が 1 日 10 分なので、1 回の実行で 1 ソースまで。残りは次の回に回る
+  let rendered = 0;
   for (const s of due) {
     if (budget.remaining <= 2) break;
+    if (isRenderSource(s)) {
+      if (rendered >= 1) continue;
+      rendered++;
+    }
     out.push(await crawlSource(env, s, { ...opts, budget }));
   }
   return out;
