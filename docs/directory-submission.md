@@ -31,8 +31,8 @@ ExpoGraph の MCP サーバー（`https://event.ai-investment-research.net/mcp`�
 1. **Connection**: `https://event.ai-investment-research.net/mcp`
 2. **Tools**: 自動で読み込まれる。注記の不足の警告が出ないことを確かめる。
 3. **Listing**
-   - 名前: `ExpoGraph`
-   - 一言（200 字以内）: `Find trade shows, academic conferences and tech events across Japan and add them to your calendar.`
+   - 名前: `ExpoGraph – Events in Japan`（2026-12-14 利用者が決定。海外の学会参加者・旅行者も対象、エンタメ系も含める想定）
+   - 一言（200 字以内）: `Find events across Japan, from trade shows and academic conferences to tech meetups, and add them to your calendar.`
    - 説明（2,000 字以内）: 下の「説明文」を貼る
    - カテゴリ: Productivity など（選択肢から近いもの）
    - Documentation URL: `https://event.ai-investment-research.net/connect/`
@@ -58,11 +58,11 @@ ExpoGraph の MCP サーバー（`https://event.ai-investment-research.net/mcp`�
 6. 「Review information」に、下の「テスト用の頼み方」（成功 5 件・失敗 3 件）、動作の様子の動画 URL（画面録画を YouTube の限定公開などに置く）、リリースノートを入れる。認証なしなのでテスト用アカウントは不要。
 7. 「Submit for review」→ ポリシーに同意。承認されたら「Publish plugin」。
 
-公開する国は `plugin.json` の `publication.countries`（いまは日本 `JP` のみ）。広げるなら書き換えて ZIP を作り直す。
+公開する国は `plugin.json` の `publication.countries`（日本と、英語圏・アジアの主な国）。変えるなら書き換えて ZIP を作り直す。
 
 ## 説明文
 
-ExpoGraph helps you find technical trade shows, academic conferences and tech community events held across Japan, with the strongest coverage in the Kansai region (Osaka, Kyoto, Kobe) and major national exhibition centers.
+ExpoGraph – Events in Japan helps residents, international conference attendees and travelers find events held across Japan. Coverage today centers on trade shows, academic conferences and tech community events, with the strongest coverage in the Kansai region (Osaka, Kyoto, Kobe) and major national exhibition centers.
 
 - Search events by area, genre, dates and keywords (Japanese or English area and genre names work).
 - See details for an event, including venue, dates, organizer, admission and a link to the official page.
