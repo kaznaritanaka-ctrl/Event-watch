@@ -133,6 +133,13 @@ describe("会場ごとの設定（selectors）", () => {
     expect(ev.map((e) => [e.name, e.start, e.end, e.hall])).toEqual([["量子科学とAIの最先端", "2026-12-16", "2026-12-17", "吉田キャンパス"]]);
   });
 
+  it("幕張メッセ型（li.eventInr）を項目の部品で読む", () => {
+    const html = `<ul><li class="eventInr"><a href="/event/detail/8933"><div class="rightCont"><p class="category">学会・会議</p><p class="date">2026.12.17(木) 〜 2026.12.20(日)</p><p class="eventTit">第73回日本臨床検査医学会学術集会</p><p class="target">一般</p></div></a></li></ul>`;
+    const ev = extractCalendar(html, { mode: "selectors", itemSelector: "li.eventInr", nameSelector: ".eventTit", dateSelector: ".date", categorySelector: ".category" }, ctx("https://www.m-messe.co.jp/event/"));
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ name: "第73回日本臨床検査医学会学術集会", start: "2026-12-17", end: "2026-12-20", url: "https://www.m-messe.co.jp/event/detail/8933" });
+  });
+
   it("題名で除く（貸切の PRIVATE など）", () => {
     const html = `<ul><li><span>2026年12月18日</span><a href="/d/1">BUCK∞TICK</a></li><li><span>2026年12月16日</span><a href="/d/2">PRIVATE</a></li></ul>`;
     const ev = extractCalendar(html, { mode: "blocks", excludePattern: "^PRIVATE$" }, ctx("https://www.kih.co.jp/kokusaihall/event/index"));
