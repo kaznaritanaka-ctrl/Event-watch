@@ -1,11 +1,3 @@
-#quiet
-src:s-osaka-jo-hall
-src:s-kiito
-src:s-l-osaka
-src:s-oih
-src:s-fbri-kobe
-src:s-kobe-u
-src:s-kyoto-u
-https://www.astem.or.jp/category/whatsnew/event
-https://www.krp.co.jp/events/
-https://www.kansai.meti.go.jp/event.html@@BioManufacturing@@3
+https://www.krp.co.jp/events/@@IMPACT FLOW@@5
+https://www.krp.co.jp/events/@@バイオエコノミー@@5
+https://www.astem.or.jp/category/whatsnew/event@@事業が動き出す瞬間@@4
