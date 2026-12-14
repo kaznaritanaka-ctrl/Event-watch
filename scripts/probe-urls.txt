@@ -1,10 +1,1 @@
-#quiet render
-src:s-quintbridge
-src:s-miraikan
-src:s-nagoya-u
-render:https://www.pacifico.co.jp/event
-render:https://stationai.co.jp/event@@詳細を見る@@6
-render:https://www.miyakomesse.jp/event/@@Tradition Meets Today@@5
-render:https://www.osaka-u.ac.jp/ja/event@@Re:union 2026@@5
-render:https://www.u-tokyo.ac.jp/focus/ja/events/@@デンソー東大ラボ@@5
-render:https://www.oki-conven.jp/allevent/@@印刷用ページ@@6
+#quiet

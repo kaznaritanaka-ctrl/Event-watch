@@ -376,3 +376,31 @@ describe("ChatGPT・Claude のアプリ一覧への掲載準備", () => {
     }
   });
 });
+
+describe("描画が必要なソース（Browser Rendering）", () => {
+  it("config.render のソースは本文を描画して読み、robots.txt は通常どおり守る", async () => {
+    const src = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-quintbridge'").first<SourceRow>();
+    const fetched: string[] = [];
+    const rendered: string[] = [];
+    const renderer = {
+      render: async (url: string) => {
+        rendered.push(url);
+        return { status: 200, html: `<ul><li><span>2027年1月20日</span><a href="https://www.quintbridge.jp/event/detail/1.html">共創ピッチ 2027</a></li></ul>` };
+      },
+      close: async () => {},
+    };
+    const r = await crawlSource(env, { ...src!, content_hash: null }, { fetchFn: fakeFetch({}, fetched), budget: { remaining: 45 }, sleep: noSleep, renderer });
+    expect(r.outcome).toBe("ok");
+    expect(rendered).toEqual(["https://www.quintbridge.jp/event/"]);
+    expect(fetched).toEqual(["https://www.quintbridge.jp/robots.txt"]);
+    const body: any = await (await call("/v1/events?q=共創ピッチ&from=2027-01-01")).json();
+    expect(body.items[0].venue.id).toBe("v-quintbridge");
+  });
+
+  it("描画の仕組みが無い環境ではエラーとして記録し、ほかのソースは止めない", async () => {
+    const src = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-miraikan'").first<SourceRow>();
+    const r = await crawlSource(env, src!, { fetchFn: fakeFetch({}), budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.outcome).toBe("error");
+    expect(r.message).toContain("Browser Rendering");
+  });
+});
