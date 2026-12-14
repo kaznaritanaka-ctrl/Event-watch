@@ -7,7 +7,7 @@ import { toSummaryLine } from "./api/format";
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_INFO = { name: "expograph", title: "ExpoGraph", version: "0.1.0" };
 
-const INSTRUCTIONS = `ExpoGraph は近畿圏（大阪・京都・兵庫・奈良・滋賀・和歌山）の技術系の展示会・学会・テックイベントを返します。
+const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会・テックイベントを返します（いまは関西が最も厚く、ほかの地域を順に増やしている）。
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
 載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
 日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）と confidence を利用者に示してください。`;
@@ -58,7 +58,7 @@ const TOOLS: Tool[] = [
     name: "search_events",
     title: "イベントを検索",
     description:
-      "近畿圏の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 信頼度 | URL）を返す。詳細は get_event で取る。",
+      "全国の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 信頼度 | URL）を返す。詳細は get_event で取る。",
     inputSchema: { type: "object", properties: { ...searchProps, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, cursor: { type: "string", description: "前回の next_cursor" } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     call: async (args, ctx) => {

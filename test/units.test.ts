@@ -137,8 +137,22 @@ describe("会場を持たない情報源（大学・支援機関）", () => {
     expect(ev).toMatchObject({ pref_code: "28", organizer_name: "神戸医療産業都市推進機構", venue_id: null });
   });
 
-  it("題名に近畿の外の地名があれば府県を補わない（取り込まない）", () => {
-    expect(normalizeEvent(raw("再生医療産業化フォーラム2027 in 日本橋"), source, lookup, "2026-12-14")).toBeNull();
-    expect(normalizeEvent(raw("福岡県での交流会"), source, lookup, "2026-12-14")).toBeNull();
+  it("題名に地名があればその府県にする（機関の府県で上書きしない）", () => {
+    expect(normalizeEvent(raw("再生医療産業化フォーラム2027 in 日本橋"), source, lookup, "2026-12-14")?.pref_code).toBe("13");
+    expect(normalizeEvent(raw("福岡県での交流会"), source, lookup, "2026-12-14")?.pref_code).toBe("40");
+    // 人名かもしれない短い地名（千葉・石川など）は題名からは拾わない
+    expect(normalizeEvent(raw("千葉教授 特別講演"), source, lookup, "2026-12-14")?.pref_code).toBe("28");
+  });
+});
+
+describe("府県の推定", async () => {
+  const { prefFromText } = await import("../src/lib/prefs");
+  it("住所や会場名からは短い府県名も読む。東京都の中の「京都」は京都府にしない", () => {
+    expect(prefFromText("東京都江東区有明3-11-1", true)).toBe("13");
+    expect(prefFromText("京都市左京区", true)).toBe("26");
+    expect(prefFromText("千葉市美浜区中瀬2-1", true)).toBe("12");
+    expect(prefFromText("幕張メッセ", true)).toBe("12");
+    expect(prefFromText("ポートメッセなごや", true)).toBe(null);
+    expect(prefFromText("名古屋市港区", true)).toBe("23");
   });
 });

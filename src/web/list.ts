@@ -54,7 +54,7 @@ export const FILTER_SCRIPT = `
     const limit = Number(qs.get("limit") || 0);
     let n = 0;
     for (const li of document.querySelectorAll("li.card")) {
-      const ok = li.dataset.end >= today && (!p || li.dataset.pref === p) && (!g || li.dataset.genres.split(" ").includes(g)) && (!v || li.dataset.venue === v) && (!q || li.dataset.text.includes(q));
+      const ok = li.dataset.end >= today && (!p || (p.startsWith("r-") ? li.dataset.region === p.slice(2) : li.dataset.pref === p)) && (!g || li.dataset.genres.split(" ").includes(g)) && (!v || li.dataset.venue === v) && (!q || li.dataset.text.includes(q));
       const show = ok && (!limit || n < limit);
       if (show) n++;
       li.hidden = !show;
@@ -84,6 +84,7 @@ export const LIST_CSS = `
 .card .what a{font-weight:600;text-decoration:none}.card .what a:hover{text-decoration:underline}
 .card .where{font-size:.85rem;color:var(--sub)}
 .card.cancelled .what a{text-decoration:line-through;color:var(--sub)}
+.linkbtn{font:inherit;font-size:.85rem;background:none;border:0;color:var(--sub);text-decoration:underline;cursor:pointer;padding:0}
 .pick{flex:0 0 auto;padding-top:3px}.pick input{width:18px;height:18px;cursor:pointer}
 .calbar{position:sticky;bottom:0;margin-top:16px;padding:10px 0;background:linear-gradient(transparent,var(--bg) 30%)}
 .calbar .inner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
@@ -92,6 +93,36 @@ export const LIST_CSS = `
 .calbar .clear{background:none;color:var(--sub);font-weight:400;padding:4px 6px;text-decoration:underline}
 @media (max-width:560px){.card{flex-wrap:wrap;gap:2px 10px}.card .when{flex:1 1 auto}.card .what{flex:1 1 100%}}
 `;
+
+/**
+ * 検索条件の保存（ブラウザの localStorage にだけ置き、サーバーには送らない）。
+ * 「この条件を保存」をオンにしている間だけ保存し、オフにするか「消す」で削除する。
+ * 一覧の絞り込み（FILTER_SCRIPT）より前に読み込み、URL に条件が無ければ保存した条件を URL に戻す。
+ */
+export const SAVE_SCRIPT = `
+(() => {
+  const KEY = "expograph.filters.v1";
+  const keys = [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"]];
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch {}
+  const u = new URL(location.href);
+  if (saved && !keys.some(([, k]) => u.searchParams.get(k))) {
+    for (const [, k] of keys) if (saved[k]) u.searchParams.set(k, saved[k]);
+    history.replaceState(null, "", u);
+  }
+  const box = document.getElementById("f-save"), del = document.getElementById("f-save-clear");
+  box.checked = !!saved; del.hidden = !saved;
+  const store = () => {
+    if (!box.checked) return;
+    const v = {};
+    for (const [id, k] of keys) { const el = document.getElementById(id); if (el && el.value) v[k] = el.value; }
+    try { localStorage.setItem(KEY, JSON.stringify(v)); del.hidden = false; } catch {}
+  };
+  const clear = () => { try { localStorage.removeItem(KEY); } catch {} box.checked = false; del.hidden = true; };
+  box.addEventListener("change", () => (box.checked ? store() : clear()));
+  del.addEventListener("click", clear);
+  for (const [id] of keys) { const el = document.getElementById(id); if (el) el.addEventListener("input", store); }
+})();`;
 
 /** チェックを入れたイベントだけを .ics にしてカレンダーに登録する */
 export const PICK_SCRIPT = (base: string) => `
@@ -119,16 +150,18 @@ export function renderListPage(items: EventWithVenue[], base: string, opts: List
   const st = opts.staticPreview;
   return `<!doctype html>
 <html lang="ja"><head>
-${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "近畿（大阪・京都・兵庫・奈良・滋賀・和歌山）の展示会・学会・技術イベントを、会場の公式情報から毎日自動で集めています。カレンダー登録、埋め込み、AI エージェントからの利用に対応。", url: `${base}/`, image: `${base}/og.png` }, base, LIST_CSS)}
+${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日自動で集めています。カレンダー登録、埋め込み、AI エージェントからの利用に対応。", url: `${base}/`, image: `${base}/og.png` }, base, LIST_CSS)}
 </head><body>
 ${siteHeader(base, st)}
 <main class="wrap">
-<p class="muted">近畿の展示会・学会・技術イベントを、会場の公式情報から毎日集めています。</p>
+<p class="muted">全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日集めています（いまは関西が中心で、ほかの地域を順に増やしています）。</p>
 <form class="filters" ${st ? 'onsubmit="return false"' : 'method="get" action="/"'}>
 ${sel("f-pref", PREF_OPTIONS, p.area?.replace("jp-", "") ?? "")}
 ${sel("f-genre", GENRE_OPTIONS, p.genre ?? "")}
 <input type="search" id="f-q" name="q" placeholder="キーワード（例: AI、ロボット、学会）" value="${h(p.q ?? "")}">
 <span id="count" class="muted"></span>
+<label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
+<button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>
 </form>
 <p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
@@ -137,6 +170,6 @@ ${groupedList(items, base, "", true)}
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>
 </main>
 ${siteFooter(base)}
-<script>${FILTER_SCRIPT}${PICK_SCRIPT(base)}</script>
+<script>${SAVE_SCRIPT}${FILTER_SCRIPT}${PICK_SCRIPT(base)}</script>
 </body></html>`;
 }

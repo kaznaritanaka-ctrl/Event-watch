@@ -1,4 +1,5 @@
 // 人が見るページ（一覧・イベントごとのページ・埋め込み）で共通に使う部品。
+import { PREFS, REGION_NAMES } from "../lib/prefs";
 import type { EventWithVenue } from "../api/search";
 import { genreById } from "../ingest/classify";
 import { parseJsonArray } from "../db";
@@ -6,7 +7,7 @@ import { parseJsonArray } from "../db";
 export const h = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export const SITE_NAME = "ExpoGraph";
-export const SITE_TAGLINE = "近畿の技術系展示会・学会カレンダー";
+export const SITE_TAGLINE = "全国の技術系展示会・学会カレンダー";
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 function parts(ymd: string) {
@@ -57,7 +58,16 @@ export function eventPath(id: string): string {
   return `/e/${encodeURIComponent(id)}/`;
 }
 
-export const PREF_OPTIONS: [string, string][] = [["", "近畿すべて"], ["27", "大阪"], ["26", "京都"], ["28", "兵庫"], ["29", "奈良"], ["25", "滋賀"], ["30", "和歌山"]];
+/** 地域の選択肢: 全国 → 地方（r-xxx）→ その地方の都道府県 */
+export const PREF_OPTIONS: [string, string][] = [
+  ["", "全国"],
+  ...Object.entries(REGION_NAMES).flatMap(([r, name]) => [
+    [`r-${r}`, `${name}すべて`] as [string, string],
+    ...PREFS.filter((p) => p.region === r).map((p) => [p.code, `\u3000${p.name}`] as [string, string]),
+  ]),
+];
+
+const REGION_OF_PREF: Record<string, string> = Object.fromEntries(PREFS.map((p) => [p.code, p.region]));
 export const GENRE_OPTIONS: [string, string][] = [["", "すべてのジャンル"], ["tech-focus", "技術系（IT・製造・学会など）"], ["business", "ビジネス・展示会"], ["academic", "学術・学会"], ["tech", "テック・コミュニティ"]];
 
 /** 技術系とみなすジャンル（「技術系」の絞り込みに使う） */
@@ -69,7 +79,7 @@ export function dataAttrs(e: EventWithVenue): string {
   const tech = genres.some((g) => TECH_GENRES.includes(g)) ? " tech-focus" : "";
   const top = genres.filter((g) => !g.includes(".")).join(" ");
   const text = `${e.name} ${venueLabel(e)} ${e.hall ?? ""} ${e.o_name ?? e.organizer_name ?? ""}`.toLowerCase();
-  return `data-pref="${h(e.pref_code ?? "")}" data-genres="${h(top + tech)}" data-venue="${h(e.venue_id ?? "")}" data-text="${h(text)}" data-end="${h(e.end_date)}"`;
+  return `data-pref="${h(e.pref_code ?? "")}" data-region="${h(REGION_OF_PREF[e.pref_code ?? ""] ?? "")}" data-genres="${h(top + tech)}" data-venue="${h(e.venue_id ?? "")}" data-text="${h(text)}" data-end="${h(e.end_date)}"`;
 }
 
 export const BASE_CSS = `
