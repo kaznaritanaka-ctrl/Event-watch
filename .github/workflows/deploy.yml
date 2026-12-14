@@ -48,6 +48,7 @@ jobs:
           npx wrangler d1 execute expograph --remote --file seed/seed.sql
       - if: steps.check.outputs.skip != 'true'
         name: デプロイ
+        id: deploy
         env:
           # ChatGPT（OpenAI Apps）のドメイン確認の値。リポジトリの Variables に OPENAI_APPS_CHALLENGE を入れたときだけ渡す
           OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
@@ -55,3 +56,10 @@ jobs:
           extra=()
           if [ -n "$OPENAI_APPS_CHALLENGE" ]; then extra+=(--var "OPENAI_APPS_CHALLENGE:$OPENAI_APPS_CHALLENGE"); fi
           npx wrangler deploy --var PUBLIC_BASE_URL:https://event.ai-investment-research.net "${extra[@]}"
+      # 中継取得（NAS など）の合言葉。リポジトリの Secrets に RELAY_TOKEN を入れたときだけ Worker に設定する
+      - if: steps.check.outputs.skip != 'true'
+        name: 中継取得のトークンを設定
+        env:
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+        run: |
+          if [ -n "$RELAY_TOKEN" ]; then printf '%s' "$RELAY_TOKEN" | npx wrangler secret put RELAY_TOKEN; else echo "RELAY_TOKEN は未設定"; fi

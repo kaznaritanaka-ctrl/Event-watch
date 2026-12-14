@@ -1,0 +1,15 @@
+# TerraMaster（TOS 7）の Docker Manager などで動かす。RELAY_TOKEN は .env に書く（このファイルには書かない）
+services:
+  expograph-relay:
+    image: python:3.12-alpine
+    container_name: expograph-relay
+    restart: unless-stopped
+    working_dir: /app
+    volumes:
+      - ./relay.py:/app/relay.py:ro
+    environment:
+      RELAY_TOKEN: ${RELAY_TOKEN}
+      EXPOGRAPH_URL: https://event.ai-investment-research.net
+      INTERVAL_HOURS: "24"
+      TZ: Asia/Tokyo
+    command: ["python", "-u", "/app/relay.py"]
