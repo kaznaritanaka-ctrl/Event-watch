@@ -3,6 +3,7 @@
 import type { Env } from "./env";
 import { handleApi, CORS_HEADERS, baseUrl, FEEDBACK_KINDS } from "./api/routes";
 import { toSummaryLine } from "./api/format";
+import { recordUsage } from "./lib/usage";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_INFO = { name: "expograph", title: "ExpoGraph", version: "0.1.0" };
@@ -23,6 +24,8 @@ interface Tool {
 
 interface Ctx {
   env: Env;
+  /** 元の要求（利用統計でクライアントの種類を見るため） */
+  req: Request;
   base: string;
   api: (path: string, init?: RequestInit) => Promise<{ status: number; body: any; text: string }>;
 }
@@ -259,6 +262,7 @@ async function handleRpc(msg: any, ctx: Ctx): Promise<any | null> {
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return err(-32602, `Unknown tool: ${msg.params?.name}`);
       try {
+        recordUsage(ctx.env, ctx.req, [{ kind: "mcp_tool", channel: "mcp", tool: tool.name }]);
         const r = await tool.call(msg.params?.arguments ?? {}, ctx);
         return ok({ content: [{ type: "text", text: r.text }], ...(r.structured !== undefined ? { structuredContent: r.structured } : {}), isError: r.isError ?? false });
       } catch (e) {
@@ -312,6 +316,7 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
   const origin = new URL(req.url).origin;
   const ctx: Ctx = {
     env,
+    req,
     base,
     api: async (path, init) => {
       // 送信元の判定（要望の連投制限）と、どのクライアントから来たかの記録のために、元の要求の一部の見出しを引き継ぐ

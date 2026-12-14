@@ -25,7 +25,36 @@ async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> 
     const rows = await env.DB.prepare("SELECT * FROM feedback WHERE status = ?1 ORDER BY created_at DESC LIMIT 200").bind(status).all();
     return json({ items: rows.results });
   }
+  if (req.method === "GET" && url.pathname === "/admin/usage") return json(await usageReport(env, url));
   return json({ error: { status: 404, message: "not found" } }, 404);
+}
+
+/** 利用統計の要約（Analytics Engine の SQL API を読む）。days は 1〜90 */
+async function usageReport(env: Env, url: URL): Promise<unknown> {
+  if (!env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) {
+    return { error: "CF_ACCOUNT_ID と CF_ANALYTICS_TOKEN（Account Analytics: Read）を Worker のシークレットに設定すると読めます" };
+  }
+  const days = Math.max(1, Math.min(90, Number(url.searchParams.get("days")) || 30));
+  const since = `timestamp > NOW() - INTERVAL '${days}' DAY`;
+  const queries: Record<string, string> = {
+    by_kind_channel: `SELECT blob1 AS kind, blob2 AS channel, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} GROUP BY kind, channel ORDER BY n DESC`,
+    by_client: `SELECT blob3 AS client, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} GROUP BY client ORDER BY n DESC`,
+    top_keywords: `SELECT blob4 AS q, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} AND blob1 = 'search' AND blob4 != '' GROUP BY q ORDER BY n DESC LIMIT 50`,
+    top_genres: `SELECT blob5 AS genre, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} AND blob1 = 'search' AND blob5 != '' GROUP BY genre ORDER BY n DESC LIMIT 30`,
+    top_places: `SELECT blob6 AS place, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} AND blob1 = 'search' AND blob6 != '' GROUP BY place ORDER BY n DESC LIMIT 30`,
+    top_events: `SELECT blob8 AS event_id, blob1 AS kind, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} AND blob8 != '' GROUP BY event_id, kind ORDER BY n DESC LIMIT 50`,
+    mcp_tools: `SELECT blob9 AS tool, SUM(_sample_interval) AS n FROM expograph_usage WHERE ${since} AND blob1 = 'mcp_tool' GROUP BY tool ORDER BY n DESC`,
+  };
+  const out: Record<string, unknown> = { days };
+  for (const [k, sql] of Object.entries(queries)) {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
+      body: sql,
+    });
+    out[k] = r.ok ? ((await r.json()) as { data?: unknown }).data : { error: r.status, message: (await r.text()).slice(0, 300) };
+  }
+  return out;
 }
 
 export default {

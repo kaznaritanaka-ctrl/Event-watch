@@ -14,6 +14,8 @@ import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
 import { renderConnectPage } from "../web/connect";
 import { eventPath } from "../web/common";
+import { renderPrivacyPage } from "../web/privacy";
+import { recordUsage, channelOf, placeOf, type UsagePoint } from "../lib/usage";
 
 export const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -68,7 +70,15 @@ function route(method: string, path: string, handler: Handler) {
 
 route("GET", "/v1/events", async (req, env, _p, url) => {
   const base = baseUrl(env, req);
-  const r = await searchEvents(env.DB, paramsFrom(url));
+  const params = paramsFrom(url);
+  const r = await searchEvents(env.DB, params);
+  const channel = channelOf(req, "api");
+  if (!params.cursor) {
+    recordUsage(env, req, [
+      { kind: "search", channel, q: params.q, genre: params.genre, place: placeOf(params), venueId: params.venue_id, count: r.items.length },
+      ...r.items.slice(0, 20).map((e): UsagePoint => ({ kind: "hit", channel, eventId: e.id, genre: params.genre, place: placeOf(params) })),
+    ]);
+  }
   if (wantsJsonLd(req, url)) {
     return json({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: r.items.map((e) => toJsonLd(e, base)) }, 200, { "Content-Type": "application/ld+json; charset=utf-8" });
   }
@@ -94,12 +104,14 @@ route("GET", "/v1/events.ics", async (req, env, _p, url) => {
     if (ids.length > 100) return error(400, "ids は 100 件までです");
     const found = (await Promise.all(ids.map((id) => getEvent(env.DB, id)))).filter((e): e is NonNullable<typeof e> => !!e);
     if (!found.length) return error(404, "event not found");
+    recordUsage(env, req, found.map((e) => ({ kind: "calendar_add", channel: channelOf(req, download ? "web" : "ical"), eventId: e.id })));
     const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
     return ics(buildIcal(found, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics", download);
   }
   const p = paramsFrom(url);
   p.limit = p.limit ?? "100";
   const r = await searchEvents(env.DB, { ...p, include_cancelled: "true" });
+  recordUsage(env, req, [{ kind: "ical_feed", channel: channelOf(req, "ical"), q: p.q, genre: p.genre, place: placeOf(p), venueId: p.venue_id, count: r.items.length }]);
   const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
   return ics(buildIcal(r.items, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics");
 });
@@ -108,6 +120,8 @@ route("GET", "/v1/events/{id}.ics", async (req, env, p, url) => {
   const e = await getEvent(env.DB, p.id);
   if (!e) return error(404, "event not found");
   const base = baseUrl(env, req);
+  const dl = url.searchParams.get("download") === "1";
+  recordUsage(env, req, [{ kind: "calendar_add", channel: channelOf(req, dl ? "web" : "ical"), eventId: e.id }]);
   return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`, url.searchParams.get("download") === "1");
 });
 
@@ -115,6 +129,8 @@ route("GET", "/v1/events/{id}", async (req, env, p, url) => {
   const e = await getEvent(env.DB, p.id);
   if (!e) return error(404, "event not found");
   const base = baseUrl(env, req);
+  // MCP の get_event は JSON と JSON-LD を続けて読むので、JSON-LD の側は数えない
+  if (!(wantsJsonLd(req, url) && channelOf(req, "api") === "mcp")) recordUsage(env, req, [{ kind: "event_view", channel: channelOf(req, "api"), eventId: e.id }]);
   if (wantsJsonLd(req, url)) return json(toJsonLd(e, base), 200, { "Content-Type": "application/ld+json; charset=utf-8" });
   const sources = (
     await env.DB.prepare(
@@ -388,6 +404,7 @@ route("GET", "/", async (req, env, _p, url) => {
 const eventPage: Handler = async (req, env, { id }) => {
   const e = await getEvent(env.DB, id);
   if (!e) return new Response('<!doctype html><meta charset="utf-8"><title>見つかりません</title><p>このイベントは見つかりません。<a href="/">一覧へ</a></p>', { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  recordUsage(env, req, [{ kind: "event_view", channel: "web", eventId: e.id }]);
   const related = e.venue_id ? (await searchEvents(env.DB, { venue_id: e.venue_id, limit: "8" })).items : [];
   return html(renderEventPage(e, baseUrl(env, req), { related }));
 };
@@ -398,6 +415,28 @@ route("GET", "/embed/", async (req, env) => html(renderEmbedPage(await allUpcomi
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));
 route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(env, req), (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name })))));
 
+route("GET", "/privacy/", async (req, env) => html(renderPrivacyPage(baseUrl(env, req))));
+route("GET", "/privacy", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/privacy/`, 301));
+
+// 一覧ページの絞り込みはブラウザの中で行うので、条件だけを軽く送ってもらう（navigator.sendBeacon）
+route("POST", "/v1/usage", async (req, env) => {
+  let b: any = null;
+  try {
+    const t = await req.text();
+    if (t.length > 2000) return new Response(null, { status: 204, headers: CORS_HEADERS });
+    b = JSON.parse(t);
+  } catch {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const pref = str(b?.pref);
+  const count = Number.isFinite(Number(b?.count)) ? Math.max(0, Math.min(10000, Number(b.count))) : 0;
+  if (b?.kind === "search" && (str(b.q) || str(b.genre) || pref)) {
+    recordUsage(env, req, [{ kind: "search", channel: "web", q: str(b.q), genre: str(b.genre), place: pref ? (pref.startsWith("r-") ? `region:${pref.slice(2)}` : `pref:${pref}`) : "", count }]);
+  }
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+});
+
 route("GET", "/connect/", async (req, env) => html(renderConnectPage(baseUrl(env, req))));
 route("GET", "/connect", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/connect/`, 301));
 route("GET", "/sitemap.xml", async (req, env) => {
@@ -406,7 +445,7 @@ route("GET", "/sitemap.xml", async (req, env) => {
 });
 
 export function sitemapXml(base: string, items: EventWithVenue[]): string {
-  const urls = [`${base}/`, `${base}/connect/`, ...items.map((e) => base + eventPath(e.id))];
+  const urls = [`${base}/`, `${base}/connect/`, `${base}/privacy/`, ...items.map((e) => base + eventPath(e.id))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;
 }
 

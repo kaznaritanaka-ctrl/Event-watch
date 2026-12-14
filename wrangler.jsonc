@@ -25,6 +25,8 @@
   // OGP 画像などの静的ファイル。ファイルに当たらないリクエストは Worker が処理する
   "assets": { "directory": "./public" },
   "observability": { "enabled": true },
+  // 利用統計（個人を特定しない集計。src/lib/usage.ts）。データセットは最初の書き込みで作られる
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "expograph_usage" }],
   // 公開先（既存ドメインのサブドメイン）。カスタムドメインにすると DNS レコードと証明書は Cloudflare が作る
   "routes": [{ "pattern": "event.ai-investment-research.net", "custom_domain": true }]
 }
