@@ -127,14 +127,14 @@ ${m.jsonld ? `<script type="application/ld+json">${JSON.stringify(m.jsonld).repl
 export function siteHeader(base: string, staticPreview?: { generatedAt: string }): string {
   return `<header class="site-head"><div class="wrap">
 <a class="brand" href="${base}/">${SITE_NAME}<small>${SITE_TAGLINE}</small></a>
-<nav><a href="${base}/embed/help/">埋め込み</a><a href="${base}/llms.txt">AI向け</a><a href="${base}/openapi.json">API</a></nav>
+<nav><a href="${base}/connect/">AIにつなぐ</a><a href="${base}/embed/help/">埋め込み</a><a href="${base}/llms.txt">AI向け</a><a href="${base}/openapi.json">API</a></nav>
 </div></header>${staticPreview ? `<div class="wrap" style="padding-bottom:0"><p class="notice">プレビュー版です（${h(staticPreview.generatedAt)} 時点）。毎日自動で更新します。</p></div>` : ""}`;
 }
 
 export function siteFooter(base: string): string {
   return `<footer class="site-foot"><div class="wrap">
 情報は各会場・主催者の公開ページから自動で集めたもので、正確さは保証しません。参加の前に公式ページをご確認ください。
-掲載の停止・訂正のご依頼は <a href="https://github.com/kaznaritanaka-ctrl/event-watch/issues">GitHub の Issue</a> へ。
+掲載の停止・訂正のご依頼は、<a href="${base}/connect/">つないだ AI エージェント</a>から送るか、<a href="https://github.com/kaznaritanaka-ctrl/event-watch/issues">GitHub の Issue</a> へ。
 <br><a href="${base}/v1/sources.json">収集元と網羅状況</a> · <a href="${base}/v1/events.ics">すべての予定を iCal で購読</a>
 </div></footer>`;
 }

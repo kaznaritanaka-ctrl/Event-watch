@@ -88,6 +88,31 @@ export function openApiSpec(base: string) {
       "/v1/organizers/{id}/events": { get: { operationId: "organizerEvents", summary: "主催者の予定", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...searchParams], responses: { "200": { description: "イベントの一覧" } } } },
       "/v1/taxonomy/areas": { get: { operationId: "listAreas", summary: "エリアの分類体系（バージョン付き）", parameters: [{ name: "parent", in: "query", schema: { type: "string" } }], responses: { "200": { description: "エリア" } } } },
       "/v1/taxonomy/genres": { get: { operationId: "listGenres", summary: "ジャンルの分類体系（バージョン付き）", parameters: [{ name: "parent", in: "query", schema: { type: "string" } }], responses: { "200": { description: "ジャンル" } } } },
+      "/v1/feedback": {
+        post: {
+          operationId: "sendFeedback",
+          summary: "要望・訂正依頼を送る（会場の追加、日付の誤り、掲載の停止など）",
+          description: "利用者が頼んだときだけ使う。個人を特定できる情報は書かない。送信元ごと・1 日あたりの件数に上限がある。",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["kind", "message"],
+                  properties: {
+                    kind: { type: "string", enum: ["add_venue", "add_source", "fix_event", "remove_event", "feature", "bug", "other"] },
+                    message: { type: "string", maxLength: 2000 },
+                    event_id: { type: "string" },
+                    url: { type: "string", format: "uri" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "受付番号" }, "400": { description: "入力の誤り" }, "429": { description: "本日の受付数の上限" } },
+        },
+      },
       "/v1/watches": {
         post: {
           operationId: "createWatch",

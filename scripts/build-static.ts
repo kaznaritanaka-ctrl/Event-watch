@@ -16,6 +16,7 @@ import { buildIcal } from "../src/api/ical";
 import { renderListPage } from "../src/web/list";
 import { renderEventPage } from "../src/web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../src/web/embed";
+import { renderConnectPage } from "../src/web/connect";
 import { sitemapXml } from "../src/api/routes";
 import { allVenues } from "../src/db";
 import { cpSync, existsSync } from "node:fs";
@@ -75,6 +76,7 @@ async function main() {
   write("index.html", renderListPage(upcoming, base, { staticPreview }));
   write("embed/index.html", renderEmbedPage(upcoming, base));
   write("embed/help/index.html", renderEmbedHelp(base, (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name }))));
+  write("connect/index.html", renderConnectPage(base));
   write("sitemap.xml", sitemapXml(base, upcoming));
   write("robots.txt", `User-agent: *\nAllow: /\nDisallow: /embed/\nSitemap: ${base}/sitemap.xml\n`);
   if (existsSync("public")) cpSync("public", out, { recursive: true });

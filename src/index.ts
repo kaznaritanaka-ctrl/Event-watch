@@ -20,6 +20,11 @@ async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> 
     }
     return json(await runScheduledCrawl(env));
   }
+  if (req.method === "GET" && url.pathname === "/admin/feedback") {
+    const status = url.searchParams.get("status") ?? "new";
+    const rows = await env.DB.prepare("SELECT * FROM feedback WHERE status = ?1 ORDER BY created_at DESC LIMIT 200").bind(status).all();
+    return json({ items: rows.results });
+  }
   return json({ error: { status: 404, message: "not found" } }, 404);
 }
 

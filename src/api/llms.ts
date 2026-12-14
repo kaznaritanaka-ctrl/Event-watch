@@ -26,8 +26,14 @@ ExpoGraph は利用者のカレンダーには書き込まない。イベント�
 ## MCP
 
 - リモート MCP サーバー: ${base}/mcp （Streamable HTTP）
-- ツール: search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes
+- ツール: search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- 接続の手順（クライアントごと）: ${base}/connect/
 - MCP は REST API の薄いラッパーで、同じ結果を返す。
+
+## 要望・訂正
+
+- 載っていない会場の追加、日付などの誤り、掲載の停止は send_feedback（MCP）か POST ${base}/v1/feedback で送る。本文は JSON: {"kind": "add_venue|add_source|fix_event|remove_event|feature|bug|other", "message": "…", "event_id": "任意", "url": "任意"}
+- 利用者が頼んだときだけ送り、送る前に内容を見せる。氏名・連絡先などの個人情報は書かない。
 
 ## 例: 「来月、関西の製造業系の展示会をカレンダーに入れて」
 
