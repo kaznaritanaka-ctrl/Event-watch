@@ -1,4 +1,4 @@
-#quiet
+#quiet render
 render:https://www.pacifico.co.jp/
 render:https://stationai.co.jp/event
 render:https://www.quintbridge.jp/event/
