@@ -135,6 +135,6 @@ export function siteFooter(base: string): string {
   return `<footer class="site-foot"><div class="wrap">
 情報は各会場・主催者の公開ページから自動で集めたもので、正確さは保証しません。参加の前に公式ページをご確認ください。
 掲載の停止・訂正のご依頼は、<a href="${base}/connect/">つないだ AI エージェント</a>から送るか、<a href="https://github.com/kaznaritanaka-ctrl/event-watch/issues">GitHub の Issue</a> へ。
-<br><a href="${base}/v1/sources.json">収集元と網羅状況</a> · <a href="${base}/v1/events.ics">すべての予定を iCal で購読</a>
+<br><a href="${base}/v1/sources.json">収集元と網羅状況</a>
 </div></footer>`;
 }
