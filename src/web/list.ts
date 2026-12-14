@@ -174,7 +174,7 @@ ${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "全国の展示�
 </head><body>
 ${siteHeader(base, st)}
 <main class="wrap">
-<p class="muted">全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日集めています（いまは関西が中心で、ほかの地域を順に増やしています）。</p>
+<p class="muted">全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日集めています（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしています）。</p>
 <form class="filters" ${st ? 'onsubmit="return false"' : 'method="get" action="/"'}>
 ${sel("f-pref", PREF_OPTIONS, p.area?.replace("jp-", "") ?? "")}
 ${sel("f-genre", GENRE_OPTIONS, p.genre ?? "")}
