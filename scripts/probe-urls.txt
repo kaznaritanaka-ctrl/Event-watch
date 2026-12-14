@@ -1,3 +1,1 @@
 #quiet
-src:s-fukiage-hall
-src:s-nitech
