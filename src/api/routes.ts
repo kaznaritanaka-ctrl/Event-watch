@@ -50,9 +50,9 @@ function wantsJsonLd(req: Request, url: URL): boolean {
   return url.searchParams.get("format") === "jsonld" || (req.headers.get("Accept") ?? "").includes("application/ld+json");
 }
 
-function ics(body: string, filename: string): Response {
+function ics(body: string, filename: string, download = false): Response {
   return new Response(body, {
-    headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `inline; filename="${filename}"`, "Cache-Control": "public, max-age=1800", ...CORS_HEADERS },
+    headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`, "Cache-Control": "public, max-age=1800", ...CORS_HEADERS },
   });
 }
 
@@ -85,19 +85,30 @@ route("GET", "/v1/events", async (req, env, _p, url) => {
 });
 
 route("GET", "/v1/events.ics", async (req, env, _p, url) => {
+  const base = baseUrl(env, req);
+  const download = url.searchParams.get("download") === "1";
+  // ids=A,B,C: 選んだイベントだけを 1 つの .ics にする（一覧ページの「カレンダーに登録」）
+  const idsParam = url.searchParams.get("ids");
+  if (idsParam) {
+    const ids = [...new Set(idsParam.split(",").map((s) => s.trim()).filter(Boolean))];
+    if (ids.length > 100) return error(400, "ids は 100 件までです");
+    const found = (await Promise.all(ids.map((id) => getEvent(env.DB, id)))).filter((e): e is NonNullable<typeof e> => !!e);
+    if (!found.length) return error(404, "event not found");
+    const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
+    return ics(buildIcal(found, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics", download);
+  }
   const p = paramsFrom(url);
   p.limit = p.limit ?? "100";
   const r = await searchEvents(env.DB, { ...p, include_cancelled: "true" });
-  const base = baseUrl(env, req);
   const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
   return ics(buildIcal(r.items, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics");
 });
 
-route("GET", "/v1/events/{id}.ics", async (req, env, p) => {
+route("GET", "/v1/events/{id}.ics", async (req, env, p, url) => {
   const e = await getEvent(env.DB, p.id);
   if (!e) return error(404, "event not found");
   const base = baseUrl(env, req);
-  return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`);
+  return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`, url.searchParams.get("download") === "1");
 });
 
 route("GET", "/v1/events/{id}", async (req, env, p, url) => {

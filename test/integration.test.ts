@@ -268,3 +268,24 @@ describe("要望の受付と接続手順", () => {
     expect((await call("/connect")).status).toBe(301);
   });
 });
+
+describe("選んだイベントをカレンダーに登録", () => {
+  it("一覧にチェックボックスと「カレンダーに登録」があり、一括購読のリンクは無い", async () => {
+    const body = await (await call("/")).text();
+    expect(body).toContain('class="pick-box"');
+    expect(body).toContain("カレンダーに登録");
+    expect(body).not.toContain("iCal で購読");
+  });
+
+  it("ids で選んだものだけを 1 つの .ics にし、ダウンロードさせる", async () => {
+    const list: any = await (await call("/v1/events?from=2026-01-01&limit=3")).json();
+    const ids = list.items.slice(0, 2).map((e: any) => e.id);
+    const r = await call(`/v1/events.ics?ids=${ids.join(",")},nope&download=1`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Disposition")).toMatch(/^attachment/);
+    const text = await r.text();
+    expect(text.match(/BEGIN:VEVENT/g)?.length).toBe(2);
+    expect((await call("/v1/events.ics?ids=nope")).status).toBe(404);
+    expect((await call(`/v1/events.ics?ids=${Array.from({ length: 101 }, (_, i) => `x${i}`).join(",")}`)).status).toBe(400);
+  });
+});

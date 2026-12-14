@@ -13,10 +13,11 @@ export function monthKey(ymd: string): string {
   return ymd.slice(0, 7);
 }
 
-export function eventCard(e: EventWithVenue, base: string, target = ""): string {
+export function eventCard(e: EventWithVenue, base: string, target = "", selectable = false): string {
   const g = genreNames(e, 3);
   const cancelled = e.status === "cancelled";
   return `<li class="card${cancelled ? " cancelled" : ""}" ${dataAttrs(e)}>
+${selectable && !cancelled ? `<label class="pick" title="カレンダーに登録する"><input type="checkbox" class="pick-box" value="${h(e.id)}" aria-label="${h(e.name)} をカレンダーに登録する"></label>` : selectable ? '<span class="pick"></span>' : ""}
 <div class="when">${h(shortDateRange(e))}</div>
 <div class="what"><a href="${base}${eventPath(e.id)}"${target}>${h(e.name)}</a>${cancelled ? ' <span class="chip warn">中止</span>' : ""}
 <div class="where">${h(venueLabel(e))}${hallLabel(e) ? ` · ${h(hallLabel(e))}` : ""}${(e.o_name ?? e.organizer_name) ? ` · ${h(e.o_name ?? e.organizer_name)}` : ""}</div>
@@ -24,7 +25,7 @@ export function eventCard(e: EventWithVenue, base: string, target = ""): string 
 </li>`;
 }
 
-export function groupedList(items: EventWithVenue[], base: string, target = ""): string {
+export function groupedList(items: EventWithVenue[], base: string, target = "", selectable = false): string {
   const groups = new Map<string, EventWithVenue[]>();
   for (const e of items) {
     // 開催中のものは今月に入れる
@@ -35,7 +36,7 @@ export function groupedList(items: EventWithVenue[], base: string, target = ""):
   return [...groups]
     .map(([k, list]) => {
       const [y, m] = k.split("-").map(Number);
-      return `<section class="month" data-month="${k}"><h2>${y}年${m}月</h2><ul class="cards">${list.map((e) => eventCard(e, base, target)).join("\n")}</ul></section>`;
+      return `<section class="month" data-month="${k}"><h2>${y}年${m}月</h2><ul class="cards">${list.map((e) => eventCard(e, base, target, selectable)).join("\n")}</ul></section>`;
     })
     .join("\n");
 }
@@ -83,13 +84,39 @@ export const LIST_CSS = `
 .card .what a{font-weight:600;text-decoration:none}.card .what a:hover{text-decoration:underline}
 .card .where{font-size:.85rem;color:var(--sub)}
 .card.cancelled .what a{text-decoration:line-through;color:var(--sub)}
-@media (max-width:560px){.card{flex-direction:column;gap:2px}.card .when{flex:none}}
+.pick{flex:0 0 auto;padding-top:3px}.pick input{width:18px;height:18px;cursor:pointer}
+.calbar{position:sticky;bottom:0;margin-top:16px;padding:10px 0;background:linear-gradient(transparent,var(--bg) 30%)}
+.calbar .inner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.calbar button{font:inherit;font-weight:600;padding:8px 14px;border:0;border-radius:8px;background:#1f3a5f;color:#fff;cursor:pointer}
+.calbar button:disabled{background:#c9cfd8;cursor:default}
+.calbar .clear{background:none;color:var(--sub);font-weight:400;padding:4px 6px;text-decoration:underline}
+@media (max-width:560px){.card{flex-wrap:wrap;gap:2px 10px}.card .when{flex:1 1 auto}.card .what{flex:1 1 100%}}
 `;
+
+/** チェックを入れたイベントだけを .ics にしてカレンダーに登録する */
+export const PICK_SCRIPT = (base: string) => `
+(() => {
+  const btn = document.getElementById("cal-add"), clear = document.getElementById("cal-clear"), n = document.getElementById("cal-n");
+  const boxes = () => [...document.querySelectorAll(".pick-box")];
+  const update = () => {
+    const ids = boxes().filter((b) => b.checked).map((b) => b.value);
+    n.textContent = ids.length;
+    btn.disabled = ids.length === 0;
+    clear.hidden = ids.length === 0;
+    return ids;
+  };
+  document.addEventListener("change", (e) => { if (e.target.classList && e.target.classList.contains("pick-box")) update(); });
+  btn.addEventListener("click", () => {
+    const ids = update();
+    if (ids.length) location.href = ${JSON.stringify(base)} + "/v1/events.ics?ids=" + ids.slice(0, 100).join(",") + "&download=1";
+  });
+  clear.addEventListener("click", () => { for (const b of boxes()) b.checked = false; update(); });
+  update();
+})();`;
 
 export function renderListPage(items: EventWithVenue[], base: string, opts: ListPageOptions = {}): string {
   const p = opts.params ?? {};
   const st = opts.staticPreview;
-  const icsQuery = st ? "" : new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString();
   return `<!doctype html>
 <html lang="ja"><head>
 ${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "近畿（大阪・京都・兵庫・奈良・滋賀・和歌山）の展示会・学会・技術イベントを、会場の公式情報から毎日自動で集めています。カレンダー登録、埋め込み、AI エージェントからの利用に対応。", url: `${base}/`, image: `${base}/og.png` }, base, LIST_CSS)}
@@ -102,13 +129,14 @@ ${sel("f-pref", PREF_OPTIONS, p.area?.replace("jp-", "") ?? "")}
 ${sel("f-genre", GENRE_OPTIONS, p.genre ?? "")}
 <input type="search" id="f-q" name="q" placeholder="キーワード（例: AI、ロボット、学会）" value="${h(p.q ?? "")}">
 <span id="count" class="muted"></span>
-<a class="muted" href="${base}/v1/events.ics${icsQuery ? `?${icsQuery}` : ""}">iCal で購読</a>
 </form>
+<p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
-${groupedList(items, base)}
+${groupedList(items, base, "", true)}
 <p id="empty" class="muted" hidden>条件に合う催事はありません。</p>
+<div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>
 </main>
 ${siteFooter(base)}
-<script>${FILTER_SCRIPT}</script>
+<script>${FILTER_SCRIPT}${PICK_SCRIPT(base)}</script>
 </body></html>`;
 }
