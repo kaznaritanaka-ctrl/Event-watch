@@ -22,6 +22,8 @@ interface SourceConfig {
   prefectures?: string[];
   /** 一覧を JavaScript で描くページ。Browser Rendering で描画してから読む */
   render?: boolean;
+  /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
+  renderWaitFor?: string;
 }
 
 export interface CrawlOutcome {
@@ -98,7 +100,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       if (fetcher.budget.remaining <= 1) break;
       const single = pages.length === 1 && (cfg.maxPagesPerMonth ?? 1) === 1;
       const r: FetchResult = cfg.render
-        ? await fetcher.get(url, undefined, undefined, {}, { render: true })
+        ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
         : await fetcher.get(url, single ? { etag: source.etag, lastModified: source.last_modified } : undefined);
       if (first) {
         meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, notModified: r.notModified };

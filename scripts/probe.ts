@@ -11,7 +11,7 @@ const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kazna
 // 「render:」を付けた行と config.render のソースは、ヘッドレス Chrome（Playwright）で描画してから読む。
 // 本番の Browser Rendering と同じく、画像・動画・フォントは読まない
 let browserP: Promise<any> | null = null;
-async function renderHtml(url: string): Promise<{ status: number; html: string; type: string }> {
+async function renderHtml(url: string, waitFor?: string): Promise<{ status: number; html: string; type: string }> {
   // @ts-ignore 調査用のワークフローでだけ入れる
   browserP ??= import("playwright").then((m: any) => m.chromium.launch());
   const browser = await browserP;
@@ -26,15 +26,16 @@ async function renderHtml(url: string): Promise<{ status: number; html: string; 
       if (!/timeout/i.test((e as Error).message)) throw e;
       status = 200;
     }
-    await page.waitForTimeout(1500);
+    if (waitFor) await page.waitForSelector(waitFor, { timeout: 10000 }).catch(() => {});
+    else await page.waitForTimeout(1500);
     return { status, html: await page.content(), type: "text/html (rendered)" };
   } finally {
     await page.close();
   }
 }
 
-async function getHtml(url: string, render = false): Promise<{ status: number; html: string; type: string }> {
-  if (render) return renderHtml(url);
+async function getHtml(url: string, render = false, waitFor?: string): Promise<{ status: number; html: string; type: string }> {
+  if (render) return renderHtml(url, waitFor);
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA } });
   const type = res.headers.get("content-type") ?? "";
   return { status: res.status, html: decodeBody(new Uint8Array(await res.arrayBuffer()), type), type };
@@ -53,7 +54,7 @@ async function probeSource(id: string) {
   }
   for (const url of urls) {
     try {
-      const { status, html } = await getHtml(url, cfg.render === true);
+      const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
       const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
       for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);

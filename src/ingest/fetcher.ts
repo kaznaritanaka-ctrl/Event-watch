@@ -96,7 +96,7 @@ export class Fetcher {
     return rules;
   }
 
-  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean } = {}): Promise<FetchResult> {
+  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string } = {}): Promise<FetchResult> {
     const u = new URL(url);
     const rules = await this.robotsFor(u.origin);
     const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url };
@@ -106,7 +106,7 @@ export class Fetcher {
     await this.politeWait(u.host, rules?.crawlDelay);
     if (opts.render) {
       if (!this.opts.renderer) throw new Error("描画が必要なソースだが Browser Rendering が使えない（BROWSER バインディング未設定）");
-      const r = await this.opts.renderer.render(url, this.userAgent);
+      const r = await this.opts.renderer.render(url, this.userAgent, opts.waitFor);
       return { ...base, status: r.status, body: r.status >= 400 ? null : r.html };
     }
     const headers: Record<string, string> = { ...extraHeaders, "User-Agent": this.userAgent, Accept: accept, "Accept-Language": "ja,en;q=0.5" };
