@@ -16,6 +16,7 @@
     "package:chatgpt": "cd distribution/chatgpt && rm -f ../expograph-chatgpt.zip && zip -r ../expograph-chatgpt.zip plugin.json mcp.json assets"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
     "node-html-parser": "^7.0.1"
   },
   "devDependencies": {

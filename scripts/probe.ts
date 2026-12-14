@@ -8,7 +8,33 @@ import { readFileSync } from "node:fs";
 
 const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
 
-async function getHtml(url: string): Promise<{ status: number; html: string; type: string }> {
+// 「render:」を付けた行と config.render のソースは、ヘッドレス Chrome（Playwright）で描画してから読む。
+// 本番の Browser Rendering と同じく、画像・動画・フォントは読まない
+let browserP: Promise<any> | null = null;
+async function renderHtml(url: string): Promise<{ status: number; html: string; type: string }> {
+  // @ts-ignore 調査用のワークフローでだけ入れる
+  browserP ??= import("playwright").then((m: any) => m.chromium.launch());
+  const browser = await browserP;
+  const page = await browser.newPage({ userAgent: UA, extraHTTPHeaders: { "Accept-Language": "ja,en;q=0.5" } });
+  try {
+    await page.route("**/*", (r: any) => (["image", "media", "font"].includes(r.request().resourceType()) ? r.abort() : r.continue()));
+    let status = 0;
+    try {
+      const res = await page.goto(url, { waitUntil: "networkidle", timeout: 25000 });
+      status = res?.status() ?? 0;
+    } catch (e) {
+      if (!/timeout/i.test((e as Error).message)) throw e;
+      status = 200;
+    }
+    await page.waitForTimeout(1500);
+    return { status, html: await page.content(), type: "text/html (rendered)" };
+  } finally {
+    await page.close();
+  }
+}
+
+async function getHtml(url: string, render = false): Promise<{ status: number; html: string; type: string }> {
+  if (render) return renderHtml(url);
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA } });
   const type = res.headers.get("content-type") ?? "";
   return { status: res.status, html: decodeBody(new Uint8Array(await res.arrayBuffer()), type), type };
@@ -27,7 +53,7 @@ async function probeSource(id: string) {
   }
   for (const url of urls) {
     try {
-      const { status, html } = await getHtml(url);
+      const { status, html } = await getHtml(url, cfg.render === true);
       const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
       for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
@@ -59,16 +85,17 @@ for (const arg of args) {
     await probeSource(arg.slice(4));
     continue;
   }
-  const [url, find, up] = arg.split("@@");
+  const render = arg.startsWith("render:");
+  const [url, find, up] = (render ? arg.slice(7) : arg).split("@@");
   try {
-    await probe(url, find, up ? Number(up) : 4);
+    await probe(url, find, up ? Number(up) : 4, render);
   } catch (e) {
     console.log(`===== ${url} 取得失敗: ${(e as Error).message} ${String((e as any).cause?.code ?? "")}`);
   }
 }
 
-async function probe(url: string, find?: string, up = 4) {
-  const { status, html, type } = await getHtml(url);
+async function probe(url: string, find?: string, up = 4, render = false) {
+  const { status, html, type } = await getHtml(url, render);
   console.log(`===== ${url} (HTTP ${status}, ${type}, ${html.length} chars)`);
   if (/json|calendar/.test(type) || /^\s*[\[{]/.test(html)) {
     console.log(html.slice(0, 3000));
@@ -126,3 +153,6 @@ async function probe(url: string, find?: string, up = 4) {
     for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.url ?? ""} | ${e.hints?.join(",") ?? ""}`);
   }
 }
+
+const openBrowser = browserP as Promise<any> | null;
+if (openBrowser) await openBrowser.then((b: any) => b.close()).catch(() => {});
