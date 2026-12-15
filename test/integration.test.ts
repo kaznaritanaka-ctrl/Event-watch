@@ -423,7 +423,7 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect((await call("/relay/plan")).status).toBe(401);
     const r: any = await (await call("/relay/plan", { headers: auth })).json();
     const intex = r.items.find((i: any) => i.source_id === "s-intex-osaka");
-    expect(intex.urls).toEqual(["https://www.intex-osaka.com/", "https://www.intex-osaka.com/jp/event/"]);
+    expect(intex.urls).toEqual(["https://www.intex-osaka.com/", "https://www.intex-osaka.com/jp/event/", "https://www.intex-osaka.com/common/js/event/script.js?v=1.9"]);
     expect(intex.robots).toEqual(["https://www.intex-osaka.com/robots.txt"]);
     // 構造を調べる段階の学会は、一覧の候補ページも一緒に頼む
     const ipsj = r.items.find((i: any) => i.source_id === "s-ipsj");
