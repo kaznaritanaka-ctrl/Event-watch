@@ -23,6 +23,8 @@ export interface SourceConfig {
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
   prefectures?: string[];
+  /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
+  officialApi?: boolean;
   /** API の最大ページ数（Doorkeeper。既定 10） */
   maxPages?: number;
   /** 一覧を JavaScript で描くページ。Browser Rendering で描画してから読む */
@@ -84,7 +86,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         u.searchParams.set("sort", "starts_at");
         u.searchParams.set("locale", "ja");
         u.searchParams.set("page", String(page));
-        const r = await fetcher.get(u.toString(), undefined, "application/json", { Authorization: `Bearer ${env.DOORKEEPER_TOKEN}` });
+        const r = await fetcher.get(u.toString(), undefined, "application/json", { Authorization: `Bearer ${env.DOORKEEPER_TOKEN}` }, { officialApi: cfg.officialApi === true });
         if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
         if (!r.body) break;
         const rows = JSON.parse(r.body);

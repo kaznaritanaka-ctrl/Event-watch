@@ -96,9 +96,11 @@ export class Fetcher {
     return rules;
   }
 
-  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string } = {}): Promise<FetchResult> {
+  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean } = {}): Promise<FetchResult> {
     const u = new URL(url);
-    const rules = await this.robotsFor(u.origin);
+    // officialApi: 利用規約でプログラムからの利用が認められた公式 API（トークン付き）。API 用ドメインの robots.txt は
+    // 検索エンジン向けに全体を拒否していることがあるので適用しない（2026-12-15 利用者の判断。会場・主催者のページには使わない）
+    const rules = opts.officialApi ? null : await this.robotsFor(u.origin);
     const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url };
     if (rules && !isAllowed(rules, u.pathname + u.search)) return { ...base, disallowed: true };
     if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
