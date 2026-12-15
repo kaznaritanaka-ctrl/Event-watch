@@ -9,3 +9,6 @@ distribution/*.zip
 
 # 中継スクリプトのトークン
 relay/.env
+
+# 要望の自動処理の作業ファイル（要望の本文を含むのでコミットしない）
+.feedback/
