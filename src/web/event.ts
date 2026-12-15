@@ -22,6 +22,8 @@ export function renderEventPage(e: EventWithVenue, base: string, opts: EventPage
   const status = STATUS_LABEL[e.status];
   const title = `${status ? `【${status}】` : ""}${e.name} | ${SITE_NAME}`;
   const org = e.o_name ?? e.organizer_name;
+  const shareText = [title, eventDescription(e), url].join("\n");
+  const lineUrl = `https://line.me/R/share?text=${encodeURIComponent(shareText)}`;
   const jsonUrl = opts.staticPreview ? `${base}/v1/events/${e.id}.json` : `${base}/v1/events/${e.id}`;
   const rows: [string, string][] = [
     ["日程", h(jaDateRange(e))],
@@ -48,6 +50,7 @@ ${status ? `<p class="chip warn">${h(status)}</p>` : ""}
 ${e.url ? `<a class="btn primary" href="${h(e.url)}" rel="noopener">公式ページ</a>` : ""}
 <a class="btn" href="${h(googleCalendarUrl(e))}" rel="noopener">Google カレンダーに追加</a>
 <a class="btn" href="${base}/v1/events/${h(e.id)}.ics?download=1">カレンダーに登録（.ics）</a>
+<a class="btn" href="${h(lineUrl)}" target="_blank" rel="noopener noreferrer">LINEで送る</a>
 </p>
 <p class="muted">この情報は自動で集めたものです。日程や内容は公式ページで確かめてください。 · <a href="${jsonUrl}">JSON</a></p>
 </article>
