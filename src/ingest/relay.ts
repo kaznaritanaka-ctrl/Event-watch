@@ -87,8 +87,23 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
   return crawlSource(env, { ...source, etag: null, last_modified: null }, { fetchFn, budget: { remaining: 45 }, sleep: async () => {} });
 }
 
+/** 一覧を JavaScript で読み込むページのために、読み込むスクリプトとデータの取得先らしい URL を挙げる */
+function scriptRefs(root: { querySelectorAll(sel: string): { getAttribute(n: string): string | undefined; text: string }[] }): string[] {
+  const refs = new Set<string>();
+  for (const s of root.querySelectorAll("script")) {
+    const src = s.getAttribute("src");
+    if (src) refs.add(`src ${src.slice(0, 200)}`);
+    else for (const m of s.text.matchAll(/["'`]((?:https?:)?\/[^"'`\s]*(?:\.json|\.xml|\.php|\.ics|\/api\/|ajax|feed|calendar|event)[^"'`\s]*)["'`]/gi)) refs.add(`inline ${m[1].slice(0, 200)}`);
+  }
+  for (const l of root.querySelectorAll("link[rel=alternate]")) {
+    const href = l.getAttribute("href");
+    if (href) refs.add(`alternate ${href.slice(0, 200)}`);
+  }
+  return [...refs].slice(0, 60);
+}
+
 /** 受け取ったページの骨組み（タグ・class・短い文字列）。パーサーの設定を決めるための公開情報（会場の公開ページの構造だけ） */
-export async function relayOutline(env: Env, sourceId: string): Promise<{ url: string; status: number; received_at: string; outline: string }[]> {
+export async function relayOutline(env: Env, sourceId: string): Promise<{ url: string; status: number; received_at: string; outline: string; scripts: string[] }[]> {
   const { parse, HTMLElement } = await import("node-html-parser");
   const rows = (await env.DB.prepare("SELECT url, status, body, received_at FROM relay_pages WHERE source_id = ?1 ORDER BY url").bind(sourceId).all<{ url: string; status: number; body: string | null; received_at: string }>()).results;
   return rows
@@ -109,6 +124,6 @@ export async function relayOutline(env: Env, sourceId: string): Promise<{ url: s
       const body = root.querySelector("body");
       if (body) walk(body, 0);
       else for (const c of root.childNodes) if (c instanceof HTMLElement) walk(c, 0);
-      return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n") };
+      return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n"), scripts: scriptRefs(root) };
     });
 }
