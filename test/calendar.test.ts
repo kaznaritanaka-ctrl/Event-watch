@@ -164,3 +164,23 @@ describe("1 日ずつ並ぶ表示をまとめる", () => {
     ]);
   });
 });
+
+describe("インテックス大阪の催事カード", () => {
+  it("年と月日が別の要素に分かれた会期と、号館の一覧を読む", () => {
+    const html = readFileSync(new URL("./fixtures/intex-osaka.html", import.meta.url), "utf8");
+    const ev = extractCalendar(
+      html,
+      { mode: "selectors", itemSelector: ".event-banner-box", nameSelector: ".event-ttl", dateSelector: ".held-period", hallSelector: ".event-place-list", categorySelector: ".event-tag", organizerSelector: ".event-info-name dd", linkSelector: ".detail-set-txt a[href^=http]" },
+      { url: "https://www.intex-osaka.com/jp/event/", refDate: "2026-12-15" },
+    );
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["AI World 2026 冬 大阪", "2026-12-16", "2026-12-18"],
+      ["~ガーデニング愛の祭典~花友フェスタ", "2026-12-19", "2026-12-19"],
+      ["年越し見本市", "2026-12-30", "2027-01-02"],
+    ]);
+    expect(ev[0].hall).toBe("1号館 2号館");
+    expect(ev[0].organizerName).toBe("AI World 実行委員会");
+    expect(ev[0].url).toBe("https://www.bizcrew.jp/expo/ai-osaka");
+    expect(ev[1].hints).toEqual(["イベント・コンサート"]);
+  });
+});
