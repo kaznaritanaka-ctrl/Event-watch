@@ -1,8 +1,9 @@
-https://www.jma.or.jp/schedule/index.html@@FOODEX JAPAN 2027@@5
-https://www.jsap.or.jp/meetings@@炭素材料学会1月セミナー@@6
-https://lp.rxjapan.jp/ja-jp/doc/corporate/exhibitionschedule.html
-render:https://www.rxjapan.jp/schedule@@ネプコン@@6
-https://j-net21.smrj.go.jp/solution/eventcalender/202602.html@@2月@@3
-http://corp.nikkan.co.jp/events/
-https://www.jsme.or.jp/events/category/lecture-meeting/
-https://www.ai-gakkai.or.jp/event/rel-events/@@Dynamics and Design Conference@@4
+render:https://www.rxjapan.jp/schedule@@AUTOMOTIVE@@8
+render:https://www.rxjapan.jp/schedule?location=%E9%96%A2%E8%A5%BF@@開催@@6
+https://j-net21.smrj.go.jp/solution/eventcalender/202602.html@@東京@@6
+https://www.jsme.or.jp/events/category/lecture-meeting/@@ROBOMECH2027@@6
+https://www.jsme.or.jp/event/27-2/@@会場@@3
+https://foodex.jma.or.jp/@@会場@@3
+https://tf.jma.or.jp/@@会場@@3
+https://www.jma.or.jp/hoteres-osaka/@@会場@@3
+https://www.jsap.or.jp/meetings@@2027年@@2
