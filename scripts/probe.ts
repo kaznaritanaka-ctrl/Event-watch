@@ -95,7 +95,7 @@ for (const arg of args) {
       for (const it of data.items ?? []) {
         const o: string = it.outline ?? "";
         const at = needle ? Math.max(0, o.indexOf(needle) - 4000) : 0;
-        console.log(`===== outline ${id} ${it.url} (HTTP ${it.status}, ${it.received_at}, ${o.length} chars)\n${o.slice(at, at + 14000)}`);
+        console.log(`===== outline ${id} ${it.url} (HTTP ${it.status}, ${it.received_at}, ${o.length} chars)\n${(it.scripts ?? []).map((x: string) => `  [script] ${x}`).join("\n")}\n${o.slice(at, at + 14000)}`);
       }
     } catch (e) {
       console.log(`===== outline ${id} 取得失敗: ${(e as Error).message}`);

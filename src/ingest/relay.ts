@@ -87,13 +87,21 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
   return crawlSource(env, { ...source, etag: null, last_modified: null }, { fetchFn, budget: { remaining: 45 }, sleep: async () => {} });
 }
 
+const DATA_URL_RE = /["'`]((?:https?:)?\/?[\w\-./]*(?:\.json|\.xml|\.php|\.ics|\.csv|\/api\/|ajax|feed|calendar|calender|event)[^"'`\s]*)["'`]/gi;
+
+function urlsInScript(text: string, label: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(DATA_URL_RE)) if (m[1].includes("/") || /\.(json|xml|php|ics|csv)/.test(m[1])) out.add(`${label} ${m[1].slice(0, 200)}`);
+  return [...out].slice(0, 60);
+}
+
 /** 一覧を JavaScript で読み込むページのために、読み込むスクリプトとデータの取得先らしい URL を挙げる */
 function scriptRefs(root: { querySelectorAll(sel: string): { getAttribute(n: string): string | undefined; text: string }[] }): string[] {
   const refs = new Set<string>();
   for (const s of root.querySelectorAll("script")) {
     const src = s.getAttribute("src");
     if (src) refs.add(`src ${src.slice(0, 200)}`);
-    else for (const m of s.text.matchAll(/["'`]((?:https?:)?\/[^"'`\s]*(?:\.json|\.xml|\.php|\.ics|\/api\/|ajax|feed|calendar|event)[^"'`\s]*)["'`]/gi)) refs.add(`inline ${m[1].slice(0, 200)}`);
+    else for (const u of urlsInScript(s.text, "inline")) refs.add(u);
   }
   for (const l of root.querySelectorAll("link[rel=alternate]")) {
     const href = l.getAttribute("href");
@@ -124,6 +132,8 @@ export async function relayOutline(env: Env, sourceId: string): Promise<{ url: s
       const body = root.querySelector("body");
       if (body) walk(body, 0);
       else for (const c of root.childNodes) if (c instanceof HTMLElement) walk(c, 0);
+      // スクリプトそのもの（.js）を中継したときは、中のデータの取得先らしい文字列を出す
+      if (/\.js(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: "", scripts: urlsInScript(r.body ?? "", "js") };
       return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n"), scripts: scriptRefs(root) };
     });
 }
