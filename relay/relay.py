@@ -87,7 +87,10 @@ def run_once():
 
 def main():
     if not TOKEN:
-        sys.exit("RELAY_TOKEN が未設定です")
+        # すぐ終了すると Docker が再起動を繰り返すので、理由をログに残して待つ
+        log("RELAY_TOKEN が未設定です。Compose の environment に値を入れてから再起動してください")
+        while True:
+            time.sleep(3600)
     while True:
         try:
             run_once()
