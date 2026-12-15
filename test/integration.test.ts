@@ -187,7 +187,8 @@ describe("REST API", () => {
     expect(embed.status).toBe(200);
     expect(embed.headers.get("Content-Security-Policy")).toContain("frame-ancestors");
     expect(await (await call("/embed/help/")).text()).toContain("貼り付け用のコード");
-    expect(await (await call("/sitemap.xml")).text()).toContain("<urlset");
+    expect(await (await call("/sitemap.xml")).text()).toContain("<sitemapindex");
+    expect(await (await call("/sitemap-events-1.xml")).text()).toContain("<urlset");
   });
 });
 
@@ -360,7 +361,7 @@ describe("ChatGPT・Claude のアプリ一覧への掲載準備", () => {
     }
     const privacy = await (await call("/privacy/")).text();
     for (const w of ["保存期間", "第三者", "会話の内容", "Retention", "Contact"]) expect(privacy).toContain(w);
-    const sitemap = await (await call("/sitemap.xml")).text();
+    const sitemap = await (await call("/sitemap-pages.xml")).text();
     expect(sitemap).toContain("https://expograph.example/terms/");
   });
 
