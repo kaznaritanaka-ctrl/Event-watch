@@ -130,10 +130,12 @@ describe("Doorkeeper の取得", () => {
   it("トークンを Authorization で渡し、空のページまで全国分をたどる", async () => {
     const { crawlSource } = await import("../src/ingest/crawl");
     const dk = { ...(await src("s-doorkeeper-kansai")), status: "active" };
+    expect(JSON.parse(dk.config).officialApi).toBe(true);
     const seen: { url: string; auth: string | null }[] = [];
     const fetchFn = async (input: Request | string, init?: RequestInit) => {
       const req = typeof input === "string" ? new Request(input, init) : input;
-      if (req.url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      // API 用ドメインの robots.txt は全体を拒否している（公式 API なので適用しない）
+      if (req.url.endsWith("/robots.txt")) return new Response("User-Agent: *\nDisallow: /\n", { status: 200 });
       seen.push({ url: req.url, auth: req.headers.get("Authorization") });
       const page = new URL(req.url).searchParams.get("page");
       const body = page === "1" ? [{ event: { id: 9, title: "Kobe.rb #99", starts_at: "2099-02-01T10:00:00.000Z", venue_name: "神戸国際会議場", address: "兵庫県神戸市中央区港島中町6-9-1", public_url: "https://kobe.doorkeeper.jp/events/9", group: { name: "Kobe.rb" } } }] : [];
