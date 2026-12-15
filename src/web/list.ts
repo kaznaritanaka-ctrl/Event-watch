@@ -1,12 +1,14 @@
 // 人向けの一覧ページ。月ごとにまとめ、1 件ごとにイベントのページへつなぐ。
-import type { EventWithVenue, SearchParams } from "../api/search";
+import type { EventWithVenue } from "../api/search";
 import { h, head, siteHeader, siteFooter, shortDateRange, hallLabel, venueLabel, genreNames, eventPath, dataAttrs, PREF_OPTIONS, GENRE_OPTIONS, SITE_NAME, SITE_TAGLINE } from "./common";
 
 export interface ListPageOptions {
   /** 静的プレビュー。絞り込みはブラウザ内で行う */
   staticPreview?: { generatedAt: string };
-  params?: SearchParams;
+  params?: Record<string, string | undefined>;
   message?: string | null;
+  /** サーバーで絞り込み、ページに分けて出すとき（公開サイト）。total: 条件に合う件数、next/first: 次のページ・最初のページの URL */
+  paging?: { total: number | null; next: string | null; first: string | null };
 }
 
 export function monthKey(ymd: string): string {
@@ -49,6 +51,13 @@ export const FILTER_SCRIPT = `
   const qs = new URLSearchParams(location.search);
   const val = (id, key) => { const el = document.getElementById(id); if (el && qs.get(key)) el.value = qs.get(key); return el ? el.value : (qs.get(key) || ""); };
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  // サーバーで絞り込んだページ（data-paged）では、条件を変えたらフォームを送り直す
+  if (document.body.dataset.paged) {
+    for (const id of ["f-pref", "f-genre"]) { const el = document.getElementById(id); if (el) el.addEventListener("change", () => el.form.submit()); }
+    const send = () => { if (parent !== window) parent.postMessage({ expograph: "height", height: document.documentElement.scrollHeight }, "*"); };
+    send(); addEventListener("resize", send);
+    return;
+  }
   const apply = () => {
     const p = val("f-pref", "pref"), g = val("f-genre", "genre"), q = (val("f-q", "q") || "").trim().toLowerCase(), v = qs.get("venue") || "";
     const limit = Number(qs.get("limit") || 0);
@@ -104,6 +113,7 @@ export const LIST_CSS = `
 .card .what a{font-weight:600;text-decoration:none}.card .what a:hover{text-decoration:underline}
 .card .where{font-size:.85rem;color:var(--sub)}
 .card.cancelled .what a{text-decoration:line-through;color:var(--sub)}
+.pager{display:flex;justify-content:space-between;margin:16px 0;font-weight:600}
 .linkbtn{font:inherit;font-size:.85rem;background:none;border:0;color:var(--sub);text-decoration:underline;cursor:pointer;padding:0}
 .pick{flex:0 0 auto;padding-top:3px}.pick input{width:18px;height:18px;cursor:pointer}
 .calbar{position:sticky;bottom:0;margin-top:16px;padding:10px 0;background:linear-gradient(transparent,var(--bg) 30%)}
@@ -128,6 +138,8 @@ export const SAVE_SCRIPT = `
   const u = new URL(location.href);
   if (saved && !keys.some(([, k]) => u.searchParams.get(k))) {
     for (const [, k] of keys) if (saved[k]) u.searchParams.set(k, saved[k]);
+    // サーバーで絞り込むページは、保存した条件で読み直す
+    if (document.body.dataset.paged && keys.some(([, k]) => saved[k])) { location.replace(u); return; }
     history.replaceState(null, "", u);
   }
   const box = document.getElementById("f-save"), del = document.getElementById("f-save-clear");
@@ -168,25 +180,28 @@ export const PICK_SCRIPT = (base: string) => `
 export function renderListPage(items: EventWithVenue[], base: string, opts: ListPageOptions = {}): string {
   const p = opts.params ?? {};
   const st = opts.staticPreview;
+  const pg = opts.paging;
   return `<!doctype html>
 <html lang="ja"><head>
 ${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日自動で集めています。カレンダー登録、埋め込み、AI エージェントからの利用に対応。", url: `${base}/`, image: `${base}/og.png` }, base, LIST_CSS)}
-</head><body>
+</head><body${pg ? ' data-paged="1"' : ""}>
 ${siteHeader(base, st)}
 <main class="wrap">
 <p class="muted">全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日集めています（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしています）。</p>
 <form class="filters" ${st ? 'onsubmit="return false"' : 'method="get" action="/"'}>
-${sel("f-pref", PREF_OPTIONS, p.area?.replace("jp-", "") ?? "")}
+${sel("f-pref", PREF_OPTIONS, p.pref ?? "")}
 ${sel("f-genre", GENRE_OPTIONS, p.genre ?? "")}
 <input type="search" id="f-q" name="q" placeholder="キーワード（例: AI、ロボット、学会）" value="${h(p.q ?? "")}">
-<span id="count" class="muted"></span>
+${p.venue ? `<input type="hidden" name="venue" value="${h(p.venue)}">` : ""}${pg ? '<button type="submit" class="linkbtn">検索</button>' : ""}
+<span id="count" class="muted">${pg && pg.total !== null ? `${pg.total} 件` : ""}</span>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
 <button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>
 </form>
 <p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
 ${groupedList(items, base, "", true)}
-<p id="empty" class="muted" hidden>条件に合う催事はありません。</p>
+<p id="empty" class="muted"${pg && !items.length ? "" : " hidden"}>条件に合う催事はありません。</p>
+${pg && (pg.next || pg.first) ? `<nav class="pager">${pg.first ? `<a href="${h(pg.first)}">← 最初から</a>` : "<span></span>"}${pg.next ? `<a href="${h(pg.next)}">次の ${items.length} 件 →</a>` : ""}</nav>` : ""}
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>
 </main>
 ${siteFooter(base)}

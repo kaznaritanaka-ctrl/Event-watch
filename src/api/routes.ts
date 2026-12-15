@@ -1,6 +1,6 @@
 // 公開 REST API。MCP・iCal・一覧ページはすべてここの関数を通る。
 import type { Env } from "../env";
-import { searchEvents, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
+import { searchEvents, countEvents, eventIds, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
 import { toEventJson, toJsonLd } from "./format";
 import { buildIcal } from "./ical";
 import { GENRES, GENRE_VERSION } from "../ingest/classify";
@@ -15,7 +15,7 @@ import { renderListPage } from "../web/list";
 import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
 import { renderConnectPage } from "../web/connect";
-import { eventPath, venueLabel, hallLabel, genreNames } from "../web/common";
+import { eventPath, venueLabel, hallLabel, genreNames, TECH_GENRES } from "../web/common";
 import { renderPrivacyPage, renderTermsPage, renderSupportPage } from "../web/privacy";
 import { recordUsage, channelOf, placeOf, type UsagePoint } from "../lib/usage";
 
@@ -452,29 +452,51 @@ route("GET", "/robots.txt", async (req, env) => new Response(`User-agent: *\nAll
 const html = (body: string, maxAge = 600, extra: Record<string, string> = {}) =>
   new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": `public, max-age=${maxAge}`, ...extra } });
 
-/** これからの催事をすべて（絞り込みはページ側で行う）。以前は 500 件で打ち切っていたため一覧が頭打ちになっていた */
-export const ALL_UPCOMING_MAX = 10_000;
-export async function allUpcoming(db: D1Database, extra: SearchParams = {}, max = ALL_UPCOMING_MAX): Promise<EventWithVenue[]> {
-  const items: EventWithVenue[] = [];
-  let cursor: string | undefined;
-  do {
-    const r = await searchEvents(db, { ...extra, limit: "500", cursor }, { maxLimit: 500 });
-    items.push(...r.items);
-    cursor = r.next_cursor ?? undefined;
-  } while (cursor && items.length < max);
-  return items;
+/** 一覧・埋め込みの 1 ページの件数。全件を 1 枚に載せると数万件で Workers の CPU・メモリ・D1 の問い合わせ回数を超えるので、ページに分ける */
+export const LIST_PAGE_SIZE = 300;
+export const EMBED_MAX = 500;
+/** サイトマップ 1 枚の URL 数（規格の上限は 5 万。1 回の問い合わせで返せる量に抑える） */
+export const SITEMAP_CHUNK = 10_000;
+
+/** 一覧・埋め込みの URL（?pref=27 / r-kansai, ?genre=tech-focus, ?q=, ?venue=）を検索条件にする */
+export function listSearchParams(url: URL): SearchParams {
+  const p: SearchParams = {};
+  const get = (k: string) => (url.searchParams.get(k) ?? "").trim();
+  const pref = get("pref");
+  if (pref.startsWith("r-")) p.area = `jp-${pref.slice(2)}`;
+  else if (pref) p.pref = pref;
+  if (get("area")) p.area = get("area");
+  const genre = get("genre");
+  if (genre === "tech-focus") p.genre = TECH_GENRES.join(",");
+  else if (genre) p.genre = genre;
+  if (get("q")) p.q = get("q").slice(0, 100);
+  if (get("venue")) p.venue_id = get("venue");
+  if (get("from")) p.from = get("from");
+  return p;
+}
+
+/** 今の URL に cursor を付けた（外した）URL */
+function withCursor(url: URL, cursor: string | null): string {
+  const u = new URL(url.pathname + url.search, "http://x");
+  if (cursor) u.searchParams.set("cursor", cursor);
+  else u.searchParams.delete("cursor");
+  return u.pathname + u.search;
+}
+
+async function listPage(env: Env, url: URL, pageSize: number): Promise<{ items: EventWithVenue[]; total: number | null; next: string | null; first: string | null; message: string | null }> {
+  const p = listSearchParams(url);
+  const cursor = url.searchParams.get("cursor") ?? undefined;
+  try {
+    const [r, total] = await Promise.all([searchEvents(env.DB, { ...p, limit: String(pageSize), cursor }, { maxLimit: pageSize }), countEvents(env.DB, p)]);
+    return { items: r.items, total, next: r.next_cursor ? withCursor(url, r.next_cursor) : null, first: cursor ? withCursor(url, null) : null, message: null };
+  } catch (e) {
+    return { items: [], total: null, next: null, first: null, message: (e as Error).message };
+  }
 }
 
 route("GET", "/", async (req, env, _p, url) => {
-  const p = paramsFrom(url);
-  let items: EventWithVenue[] = [];
-  let message: string | null = null;
-  try {
-    items = await allUpcoming(env.DB, p.from ? { from: p.from } : {});
-  } catch (e) {
-    message = (e as Error).message;
-  }
-  return html(renderListPage(items, baseUrl(env, req), { params: p, message }));
+  const r = await listPage(env, url, LIST_PAGE_SIZE);
+  return html(renderListPage(r.items, baseUrl(env, req), { params: Object.fromEntries(url.searchParams), message: r.message, paging: { total: r.total, next: r.next, first: r.first } }));
 });
 
 const eventPage: Handler = async (req, env, { id }) => {
@@ -487,7 +509,14 @@ const eventPage: Handler = async (req, env, { id }) => {
 route("GET", "/e/{id}/", eventPage);
 route("GET", "/e/{id}", async (req, env, params, url) => Response.redirect(`${url.origin}${eventPath(params.id)}`, 301));
 
-route("GET", "/embed/", async (req, env) => html(renderEmbedPage(await allUpcoming(env.DB), baseUrl(env, req)), 1800, { "Content-Security-Policy": "frame-ancestors *" }));
+route("GET", "/embed/", async (req, env, _p, url) => {
+  const n = Math.min(EMBED_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? "100") || 100));
+  const r = await listPage(env, url, n);
+  // 続きは本体の一覧で見てもらう（埋め込みの中ではページを送らない）
+  const more = new URL(baseUrl(env, req) + "/");
+  for (const k of ["pref", "genre", "q", "venue"]) if (url.searchParams.get(k)) more.searchParams.set(k, url.searchParams.get(k)!);
+  return html(renderEmbedPage(r.items, baseUrl(env, req), { total: r.total, more: r.next ? more.toString() : null }), 1800, { "Content-Security-Policy": "frame-ancestors *" });
+});
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));
 route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(env, req), (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name })))));
 
@@ -514,7 +543,7 @@ route("POST", "/v1/usage", async (req, env) => {
   }
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   const pref = str(b?.pref);
-  const count = Number.isFinite(Number(b?.count)) ? Math.max(0, Math.min(10000, Number(b.count))) : 0;
+  const count = Number.isFinite(Number(b?.count)) ? Math.max(0, Math.min(1_000_000, Number(b.count))) : 0;
   if (b?.kind === "search" && (str(b.q) || str(b.genre) || pref)) {
     recordUsage(env, req, [{ kind: "search", channel: "web", q: str(b.q), genre: str(b.genre), place: pref ? (pref.startsWith("r-") ? `region:${pref.slice(2)}` : `pref:${pref}`) : "", count }]);
   }
@@ -523,11 +552,30 @@ route("POST", "/v1/usage", async (req, env) => {
 
 route("GET", "/connect/", async (req, env) => html(renderConnectPage(baseUrl(env, req))));
 route("GET", "/connect", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/connect/`, 301));
+const xml = (body: string) => new Response(body, { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+const STATIC_PATHS = ["/", "/connect/", "/privacy/", "/terms/", "/support/"];
+/** サイトマップの索引。固定ページ 1 枚＋イベントを SITEMAP_CHUNK 件ずつに分けた枚数 */
 route("GET", "/sitemap.xml", async (req, env) => {
   const base = baseUrl(env, req);
-  return new Response(sitemapXml(base, await allUpcoming(env.DB)), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+  const total = await countEvents(env.DB, {});
+  const parts = [`${base}/sitemap-pages.xml`];
+  for (let i = 1; i <= Math.max(1, Math.ceil(total / SITEMAP_CHUNK)); i++) parts.push(`${base}/sitemap-events-${i}.xml`);
+  return xml(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${parts.map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join("\n")}\n</sitemapindex>\n`);
+});
+route("GET", "/sitemap-pages.xml", async (req, env) => xml(urlset(STATIC_PATHS.map((x) => baseUrl(env, req) + x))));
+route("GET", "/sitemap-events-{n}.xml", async (req, env, { n }) => {
+  const i = Number(n);
+  if (!Number.isInteger(i) || i < 1 || i > 1000) return error(404, "not found");
+  const rows = await eventIds(env.DB, {}, (i - 1) * SITEMAP_CHUNK, SITEMAP_CHUNK);
+  if (!rows.length && i > 1) return error(404, "not found");
+  return xml(urlset(rows.map((r) => baseUrl(env, req) + eventPath(r.id))));
 });
 
+function urlset(urls: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;
+}
+
+/** 静的プレビュー用（件数が少ないので 1 枚にまとめる） */
 export function sitemapXml(base: string, items: EventWithVenue[]): string {
   const urls = [`${base}/`, `${base}/connect/`, `${base}/privacy/`, `${base}/terms/`, `${base}/support/`, ...items.map((e) => base + eventPath(e.id))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${u.replace(/&/g, "&amp;")}</loc></url>`).join("\n")}\n</urlset>\n`;

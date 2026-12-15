@@ -95,6 +95,21 @@ function urlsInScript(text: string, label: string): string[] {
   return [...out].slice(0, 60);
 }
 
+/** スクリプトの中で word が出てくる前後を抜き出す（一覧の読み込みに渡す引数を調べるため）。最大 20 か所・前後 600 文字 */
+export function scriptSnippets(text: string, word: string): string {
+  const out: string[] = [];
+  let from = 0;
+  while (out.length < 20) {
+    const i = text.indexOf(word, from);
+    if (i < 0) break;
+    const start = Math.max(0, i - 600);
+    const end = Math.min(text.length, i + word.length + 600);
+    out.push(`--- @${i}\n${text.slice(start, end)}`);
+    from = end;
+  }
+  return out.join("\n");
+}
+
 /** 一覧を JavaScript で読み込むページのために、読み込むスクリプトとデータの取得先らしい URL を挙げる */
 function scriptRefs(root: { querySelectorAll(sel: string): { getAttribute(n: string): string | undefined; text: string }[] }): string[] {
   const refs = new Set<string>();
@@ -145,7 +160,7 @@ export async function relayOutline(env: Env, sourceId: string, opts: { select?: 
       // スクリプトそのもの（.js）を中継したときは、中のデータの取得先らしい文字列を出す
       // JSON（一覧のデータ）は先頭をそのまま出す
       if (/\.json(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: (r.body ?? "").slice(0, 20000), scripts: [] };
-      if (/\.js(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: "", scripts: urlsInScript(r.body ?? "", "js") };
+      if (/\.js(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: opts.select ? scriptSnippets(r.body ?? "", opts.select) : "", scripts: urlsInScript(r.body ?? "", "js") };
       return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n"), scripts: scriptRefs(root) };
     });
 }

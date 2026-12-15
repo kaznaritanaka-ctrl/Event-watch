@@ -113,6 +113,33 @@ export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_addres
 
 /** opts.maxLimit: 1 回に返す件数の上限（公開 API は 100。サイト内の一覧は多めに取る） */
 export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxLimit?: number } = {}): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
+  const { where, binds, applied, near } = buildWhere(p);
+  const limit = Math.min(opts.maxLimit ?? 100, Math.max(1, Number(p.limit ?? "20") || 20));
+  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${limit + 1}`;
+  let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
+  if (near) {
+    rows = rows.filter((r) => r.v_lat !== null && r.v_lng !== null && haversine(near!.lat, near!.lng, r.v_lat!, r.v_lng!) <= near!.r);
+  }
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1]) : null, applied };
+}
+
+/** 条件に合う件数（cursor は無視する）。near は概算（四角の範囲で数える） */
+export async function countEvents(db: D1Database, p: SearchParams): Promise<number> {
+  const { where, binds } = buildWhere({ ...p, cursor: undefined });
+  const sql = `SELECT COUNT(*) AS n FROM events e LEFT JOIN venues v ON v.id = e.venue_id ${where.length ? "WHERE " + where.join(" AND ") : ""}`;
+  return (await db.prepare(sql).bind(...binds).first<{ n: number }>())?.n ?? 0;
+}
+
+/** 条件に合うイベントの ID と更新日時だけを、順に offset から limit 件（サイトマップ用。1 回の問い合わせで済ませる） */
+export async function eventIds(db: D1Database, p: SearchParams, offset: number, limit: number): Promise<{ id: string; updated_at: string | null }[]> {
+  const { where, binds } = buildWhere({ ...p, cursor: undefined });
+  const sql = `SELECT e.id, e.updated_at FROM events e LEFT JOIN venues v ON v.id = e.venue_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${Math.floor(limit)} OFFSET ${Math.floor(offset)}`;
+  return (await db.prepare(sql).bind(...binds).all<{ id: string; updated_at: string | null }>()).results;
+}
+
+function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; applied: Record<string, unknown>; near: { lat: number; lng: number; r: number } | null } {
   const where: string[] = [];
   const binds: unknown[] = [];
   const bind = (v: unknown) => {
@@ -209,15 +236,7 @@ export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxL
     const c = decodeCursor(p.cursor);
     where.push(`(e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))`);
   }
-  const limit = Math.min(opts.maxLimit ?? 100, Math.max(1, Number(p.limit ?? "20") || 20));
-  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${limit + 1}`;
-  let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
-  if (near) {
-    rows = rows.filter((r) => r.v_lat !== null && r.v_lng !== null && haversine(near!.lat, near!.lng, r.v_lat!, r.v_lng!) <= near!.r);
-  }
-  const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit);
-  return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1]) : null, applied };
+  return { where, binds, applied, near };
 }
 
 export async function getEvent(db: D1Database, id: string): Promise<EventWithVenue | null> {
