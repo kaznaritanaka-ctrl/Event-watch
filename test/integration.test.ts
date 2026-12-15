@@ -427,10 +427,10 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(intex.robots).toEqual(["https://www.intex-osaka.com/robots.txt"]);
     // 構造を調べる段階の学会は、一覧の候補ページも一緒に頼む
     const ipsj = r.items.find((i: any) => i.source_id === "s-ipsj");
-    expect(ipsj.urls).toEqual(["https://www.ipsj.or.jp/event/event.html", "https://www.ipsj.or.jp/"]);
+    expect(ipsj.urls).toEqual(["https://www.ipsj.or.jp/"]);
     expect(r.items.map((i: any) => i.source_id)).toEqual(expect.arrayContaining(["s-ieice"]));
     // 一覧を JavaScript で読み込む日本化学会は、読み込み先を調べるためスクリプトも頼む
-    expect(r.items.find((i: any) => i.source_id === "s-csj").urls).toContain("https://www.chemistry.or.jp/js/kagakukai.js");
+    expect(r.items.find((i: any) => i.source_id === "s-csj").urls).toContain("https://www.chemistry.or.jp/event/calendar/events.json");
   });
 
   it("送られたページを通常の巡回と同じように抽出・保存する", async () => {

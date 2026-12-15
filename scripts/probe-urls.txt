@@ -1,4 +1,2 @@
 #quiet
-src:s-iee
-src:s-jspe
-src:s-jma-schedule
+outline:s-csj@@[

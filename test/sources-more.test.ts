@@ -73,4 +73,19 @@ describe("追加した巡回先", () => {
     expect(sourceCategory(src("s-kyushu-u"))).toBe("institution");
     expect(sourceCategory(src("s-evesul"))).toBe("aggregator");
   });
+
+  it("電子情報通信学会（NAS 経由）: イベント日程一覧の表から期日・名称・開催地・主催を読む", () => {
+    const row = (type: string, date: string, name: string, href: string, venue: string, sponsor: string) =>
+      `<tr><td class="column-type"><div class="event-list-data type09">${type}</div></td><td class="column-date"><div class="event-list-data">${date}<br></div></td><td class="column-name"><div class="event-list-data"><a href="${href}">${name}</a></div></td><td class="column-venue"><div class="event-list-data">${venue}</div></td><td class="column-sponsor"><div class="event-list-data">${sponsor}</div></td></tr>`;
+    const html = `<table class="event-list-table"><thead class="event-list-header"><tr><th class="column-type"><div class="event-list-header-name">種別</div></th><th class="column-date"><div class="event-list-header-name">期日</div></th><th class="column-name"><div class="event-list-header-name">名称</div></th><th class="column-venue"><div class="event-list-header-name">開催地</div></th><th class="column-sponsor"><div class="event-list-header-name">主催</div></th></tr></thead><tbody class="event-list-body">
+      ${row("他学会等イベント", "2026-12-14 ~ 2026-12-15", "The 3rd International Symposium on Photonic Computing【協賛】（※）", "https://www.photoniccomputing.jp/en/activities/2026_12_14_symposium.php", "早稲田大学国際会議場 井深大記念ホール（東京都新宿区西早稲田1-20-14） 現地開催とオンライン聴講", "光コンピューティング研究会")}
+      ${row("他学会等イベント", "2026-12-15", "研究会", "https://example.jp/b", "オンライン開催", "一般社団法人日本機械学会")}
+    </tbody></table>`;
+    const ev = extractCalendar(html, src("s-ieice").config.calendar, { url: src("s-ieice").url, refDate: ref });
+    expect(ev).toHaveLength(2);
+    expect(ev[0]).toMatchObject({ name: "The 3rd International Symposium on Photonic Computing", start: "2026-12-14", end: "2026-12-15", organizerName: "光コンピューティング研究会" });
+    expect(ev[0].venueName).toContain("東京都新宿区");
+    expect(ev[1]).toMatchObject({ start: "2026-12-15", attendanceMode: "online" });
+    expect(sourceCategory(src("s-ieice"))).toBe("aggregator");
+  });
 });
