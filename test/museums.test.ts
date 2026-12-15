@@ -47,3 +47,19 @@ describe("美術館・博物館・科学館", () => {
     for (const s of sources.filter((x) => x.venue_id && x.status === "active")) expect(venues.some((v) => v.id === s.venue_id)).toBe(true);
   });
 });
+
+describe("2026-12-15 追加の会場", () => {
+  it("仙台国際センター: 催しの詳細ページだけを取り、月ごとのページを読む", () => {
+    const s = src("s-sendai-icc");
+    const html = `<div>${block("https://aobayama.jp/event/schedule/2027/01/23-4584/", "第28回日本成人先天性心疾患学会総会・学術集会", "2027年1月22日（金）〜1月23日（土）")}
+      ${block("https://www.aobayama.jp/event/schedule/2027/02/", "次の月", "2027年2月")}</div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([["第28回日本成人先天性心疾患学会総会・学術集会", "2027-01-22", "2027-01-23"]]);
+    expect(s.config.months.template).toContain("{yyyy}/{mm}");
+  });
+
+  it("UMIN のカレンダーは商用利用を断っているので巡回しない", () => {
+    expect(src("s-umin-calendar").status).toBe("paused");
+    expect(src("s-umin-calendar").tos_status).toBe("ng");
+  });
+});
