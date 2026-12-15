@@ -1,47 +1,37 @@
-# 利用者からの要望（D1 の feedback 表）を毎日 Claude が処理し、変更があれば PR にする。
-# この PR は自動マージしない。持ち主が内容を確かめてマージする。
-#
-# 必要なもの:
-#   Secrets: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID（デプロイと同じもの）、CLAUDE_CODE_OAUTH_TOKEN（手元で `claude setup-token` を実行して得る）
-#   設定: Settings → Actions → General → 「Allow GitHub Actions to create and approve pull requests」をオン
-name: Feedback to PR
+# 利用者からの要望（D1 の feedback 表）を GitHub の Issue（ラベル feedback）に転記する。
+# Issue の対応は、作業のときに人（と Claude）が手で行う。自動で PR にはしない。
+# 使うのはデプロイと同じ Secrets（CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID）と、Actions 標準の GITHUB_TOKEN だけ。
+name: Feedback to Issues
 
 on:
   schedule:
-    - cron: "0 21 * * *" # 日本時間 6 時
+    - cron: "17 */3 * * *" # 3 時間ごと
   workflow_dispatch:
-    inputs:
-      limit:
-        description: 一度に処理する要望の件数（最大 20）
-        default: "10"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  issues: write
 
 concurrency:
   group: feedback
   cancel-in-progress: false
 
 jobs:
-  process:
+  sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - id: check
-        env:
-          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          if [ -z "$CF" ] || [ -z "$CLAUDE" ]; then
-            echo "::notice::CLOUDFLARE_API_TOKEN か CLAUDE_CODE_OAUTH_TOKEN が未設定のため、要望の処理を飛ばします"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID が未設定のため、転記を飛ばします"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.check.outputs.skip != 'true'
         uses: actions/checkout@v4
-        with:
-          # Claude が動く間、リポジトリへの書き込み権限を作業ツリーに残さない
-          persist-credentials: false
       - if: steps.check.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
@@ -50,82 +40,9 @@ jobs:
       - if: steps.check.outputs.skip != 'true'
         run: npm ci
       - if: steps.check.outputs.skip != 'true'
-        id: fetch
-        name: 未処理の要望を読む
+        name: 要望を Issue に転記する
         env:
-          LIMIT: ${{ github.event.inputs.limit || '10' }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          # 読み取り用に一時的な設定へ実際の database_id を入れる（コミットはしない）
           node scripts/ensure-d1.mjs expograph
-          node scripts/feedback/fetch.mjs "$LIMIT"
-          git checkout -- wrangler.jsonc
-      - if: steps.check.outputs.skip != 'true' && steps.fetch.outputs.count != '0'
-        name: Claude が要望を処理する
-        # このステップには Claude のトークンだけを渡す（Cloudflare や GitHub のトークンは渡さない）。
-        # 要望の本文は外部の誰でも書けるので、Claude にはコマンドを実行させない（テストは次のステップで行う）
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: |
-          npx -y @anthropic-ai/claude-code@2 -p "$(cat .github/feedback-prompt.md)" \
-            --permission-mode acceptEdits \
-            --allowedTools "Read" "Glob" "Grep" "Edit" "Write" "WebFetch" \
-            --disallowedTools "Bash" "WebSearch" "Task" "NotebookEdit" \
-            --output-format text | tee .feedback/claude.log
-      - if: steps.check.outputs.skip != 'true' && steps.fetch.outputs.count != '0'
-        id: guard
-        name: 変更してよい場所だけが変わったか確かめる
-        run: |
-          git add -A -- . ':!.feedback'
-          changed=$(git diff --cached --name-only)
-          echo "$changed"
-          bad=$(echo "$changed" | grep -Ev '^(data|seed|src|test|docs)/|^README\.md$' || true)
-          if [ -n "$bad" ]; then
-            echo "::warning::変更してはいけないファイルが変わったので、その変更を取り消します: $bad"
-            for f in $bad; do
-              git reset -q -- "$f"
-              git checkout -q HEAD -- "$f" 2>/dev/null || rm -f -- "$f"
-            done
-          fi
-          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.guard.outputs.changed == 'true'
-        id: test
-        name: テスト
-        run: |
-          if npm run typecheck && npm test; then echo "result=ok" >> "$GITHUB_OUTPUT"; else echo "result=fail" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.guard.outputs.changed == 'true'
-        id: pr
-        name: PR を作る
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TESTS: ${{ steps.test.outputs.result }}
-        run: |
-          branch="feedback/$(date -u +%Y%m%d)-${{ github.run_id }}"
-          msg=$(node -e 'try{const r=require("./.feedback/result.json");process.stdout.write(String(r.commit_message||"").split("\n")[0].slice(0,100))}catch{}')
-          [ -n "$msg" ] || msg="利用者の要望に対応"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git commit -q -m "要望: $msg"
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$branch"
-          node scripts/feedback/apply.mjs "(この PR)" "$TESTS" >/dev/null
-          draft=false; [ "$TESTS" = "ok" ] || draft=true
-          url=$(gh api "repos/$REPO/pulls" -f title="要望: $msg" -f head="$branch" -f base=main -F draft=$draft -F body=@.feedback/pr-body.md --jq .html_url)
-          num=${url##*/}
-          gh api "repos/$REPO/issues/$num/labels" -f "labels[]=feedback" >/dev/null || true
-          gh api "repos/$REPO/issues/$num/assignees" -f "assignees[]=${{ github.repository_owner }}" >/dev/null || true
-          gh api "repos/$REPO/pulls/$num/requested_reviewers" -f "reviewers[]=${{ github.repository_owner }}" >/dev/null || true
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "PR: $url" >> "$GITHUB_STEP_SUMMARY"
-      - if: steps.check.outputs.skip != 'true' && steps.fetch.outputs.count != '0'
-        name: 処理結果を D1 に記録する
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          node scripts/feedback/apply.mjs "${{ steps.pr.outputs.url }}" "${{ steps.test.outputs.result || 'none' }}"
-          cat .feedback/pr-body.md >> "$GITHUB_STEP_SUMMARY"
-          node scripts/ensure-d1.mjs expograph
-          npx wrangler d1 execute expograph --remote --file .feedback/update.sql
+          node scripts/feedback/to-issues.mjs 20

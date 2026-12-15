@@ -36,7 +36,7 @@ export function renderPrivacyPage(base: string): string {
 <p>集計した統計（例: よく検索されたキーワードや、関心を集めたイベントの順位）は、個人や個々の利用者が分からない形に限り、公開したり第三者に提供したりすることがあります。</p>
 
 <h2>要望の送信</h2>
-<p>AI エージェントや API から送られた要望（掲載の追加・訂正など）は、内容・送信経路・User-Agent の先頭 120 文字を保存します。連投を防ぐため、送信元は日ごとに変わる値から作ったハッシュでだけ扱い、IP アドレスそのものは保存しません。要望の文面に個人情報を書かないでください。</p>
+<p>AI エージェントや API から送られた要望（掲載の追加・訂正など）は、内容・送信経路・User-Agent の先頭 120 文字を保存します。連投を防ぐため、送信元は日ごとに変わる値から作ったハッシュでだけ扱い、IP アドレスそのものは保存しません。要望の文面（メールアドレスや電話番号らしき部分は伏せたもの）は、対応のために本サービスの GitHub リポジトリで公開の Issue として掲載します。要望の文面に個人情報を書かないでください。</p>
 
 <h2>ウォッチ（保存した検索条件）</h2>
 <p>ウォッチを作ると、検索条件・表示名と、購読 URL に使う秘密の値（トークン）をサーバーに保存します。トークンを知っている人だけがその購読カレンダーを読めます。</p>
@@ -67,7 +67,7 @@ export function renderPrivacyPage(base: string): string {
 <ul>
 <li><b>AI assistants:</b> when ChatGPT, Claude or another assistant calls our tools, we receive only the tool arguments (search filters, event IDs, feedback text). We do not receive or request conversation content, account data, memory or files.</li>
 <li><b>Usage statistics:</b> we record anonymous usage (search filters and keywords, events retrieved or added to calendars, channel such as web/API/MCP/iCal, and a coarse client type such as "browser" or "AI agent"). We do not record IP addresses, raw User-Agent strings, cookies or device identifiers. Emails, URLs and long digit sequences in keywords are masked. Aggregated statistics that cannot identify any person or user may be published or shared.</li>
-<li><b>Feedback:</b> stored with its channel and the first 120 characters of the User-Agent. Senders are handled only through a daily-rotating salted hash for rate limiting; IP addresses are not stored.</li>
+<li><b>Feedback:</b> stored with its channel and the first 120 characters of the User-Agent. Senders are handled only through a daily-rotating salted hash for rate limiting; IP addresses are not stored. The feedback text (with anything that looks like an email address or phone number masked) is posted as a public issue in our GitHub repository so it can be handled; do not include personal data.</li>
 <li><b>Watches (saved searches):</b> we store the filters, the display name and a secret token used in the subscription URL.</li>
 <li><b>Browser storage:</b> saved list filters stay in your browser's localStorage and are never sent to us. No cookies are used.</li>
 <li><b>Third parties:</b> hosting, database and analytics run on Cloudflare, which processes network data such as IP addresses and keeps operational logs for a few days (up to about 7 days). We do not sell or share personal data with other third parties, except where required by law.</li>

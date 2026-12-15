@@ -196,7 +196,7 @@ const TOOLS: Tool[] = [
     name: "send_feedback",
     title: "ExpoGraph に要望・訂正を送る",
     description:
-      "ExpoGraph の運営者に要望や訂正依頼を送る。載っていない会場・情報源の追加（add_venue / add_source）、イベントの日付や場所の誤り（fix_event）、掲載の停止（remove_event）、機能の要望（feature）、不具合（bug）など。利用者が頼んだときだけ使い、送る前に内容を利用者に見せて確認する。氏名・メールアドレス・電話番号など個人を特定できる情報は書かない。個別の返信はない。",
+      "ExpoGraph の運営者に要望や訂正依頼を送る。載っていない会場・情報源の追加（add_venue / add_source）、イベントの日付や場所の誤り（fix_event）、掲載の停止（remove_event）、機能の要望（feature）、不具合（bug）など。利用者が頼んだときだけ使い、送る前に内容を利用者に見せて確認する。氏名・メールアドレス・電話番号など個人を特定できる情報は書かない。文面は GitHub の公開 Issue として掲載される。個別の返信はない。",
     inputSchema: {
       type: "object",
       properties: {
