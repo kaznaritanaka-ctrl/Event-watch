@@ -18,7 +18,11 @@ const lines: string[] = ["-- 自動生成: scripts/gen-seed.ts（data/*.json を
 function upsert(table: string, cols: string[], values: unknown[]): string {
   let sets = cols.filter((c) => c !== "id" && c !== "created_at").map((c) => `${c} = excluded.${c}`).join(", ");
   // 巡回先の URL や読み取り設定を変えたら、次の巡回（中継取得を含む）を待たずにすぐ読み直す
-  if (table === "sources") sets = `next_fetch_at = CASE WHEN sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config THEN NULL ELSE sources.next_fetch_at END, ${sets}`;
+  // ページが前回と同じでも新しい設定で読み直すよう、内容のハッシュと ETag も空にする
+  if (table === "sources") {
+    const changed = "sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config";
+    sets = `next_fetch_at = CASE WHEN ${changed} THEN NULL ELSE sources.next_fetch_at END, content_hash = CASE WHEN ${changed} THEN NULL ELSE sources.content_hash END, etag = CASE WHEN ${changed} THEN NULL ELSE sources.etag END, last_modified = CASE WHEN ${changed} THEN NULL ELSE sources.last_modified END, ${sets}`;
+  }
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }
 

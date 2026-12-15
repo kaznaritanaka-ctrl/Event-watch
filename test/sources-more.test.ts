@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { extractCalendar } from "../src/ingest/extract/calendar";
+import { extractJsonList } from "../src/ingest/extract/jsonlist";
 import { sourceCategory } from "../src/api/routes";
 
 const sources = JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[];
@@ -87,5 +88,19 @@ describe("追加した巡回先", () => {
     expect(ev[0].venueName).toContain("東京都新宿区");
     expect(ev[1]).toMatchObject({ start: "2026-12-15", attendanceMode: "online" });
     expect(sourceCategory(src("s-ieice"))).toBe("aggregator");
+  });
+
+  it("日本化学会（NAS 経由）: カレンダーの events.json から題名・会期・会場・URL を読む", () => {
+    const body = JSON.stringify({ status: 1, lastmodified: "2026-12-14T08:37:45+09:00", data: [
+      { id: "45881", title: "第38回高分子ゲル研究討論会", url: "/event/calendar/2026/11/post2701-09.html", duration_str: "2027年01月18日(月)", genres: ["102", "0"], open: "2027-01-18T00:00:01+09:00", close: "2027-01-18T23:59:59+09:00", place: "東京大学武田ホール", dates: "1月18日(月)", eof: "1" },
+      { id: "45884", title: "2026年度「膜学実験法　―人工膜編」講習会", url: "/event/calendar/2026/11/post2701-12.html", duration_str: "2027年01月27日(水)", open: "2027-01-27T00:00:01+09:00", close: "2027-01-28T23:59:59+09:00", place: "神戸大学瀧川記念学術交流会館2階大会議室〔アクセス〕https://www.kobe-u.ac.jp/guid/access/rokko/rokkodai-dai2.html" },
+      { id: "1", title: "", open: "2027-02-01T00:00:01+09:00" },
+    ] });
+    const cfg = src("s-csj").config;
+    const ev = extractJsonList(body, cfg.jsonList, { url: src("s-csj").url, refDate: ref });
+    expect(ev).toHaveLength(2);
+    expect(ev[0]).toMatchObject({ name: "第38回高分子ゲル研究討論会", start: "2027-01-18", end: "2027-01-18", venueName: "東京大学武田ホール", url: "https://www.chemistry.or.jp/event/calendar/2026/11/post2701-09.html", externalId: "45881", extractor: "json:list" });
+    expect(ev[1]).toMatchObject({ start: "2027-01-27", end: "2027-01-28", venueName: "神戸大学瀧川記念学術交流会館2階大会議室" });
+    expect(extractJsonList("<html></html>", cfg.jsonList, { url: src("s-csj").url, refDate: ref })).toEqual([]);
   });
 });

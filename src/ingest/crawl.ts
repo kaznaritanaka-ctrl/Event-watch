@@ -7,6 +7,7 @@ import { browserRenderer, type Renderer } from "./render";
 import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
+import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass } from "./extract/apis";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
@@ -14,6 +15,8 @@ import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
 
 export interface SourceConfig {
+  /** 一覧を JSON で配るサイト: 項目の場所とキー（extract/jsonlist.ts） */
+  jsonList?: JsonListConfig;
   calendar?: CalendarConfig;
   /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
@@ -123,6 +126,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       const ctx = { url, refDate };
       if (source.kind === "ics") events.push(...extractIcs(r.body, ctx));
       else if (source.kind === "rss") events.push(...extractRss(r.body, ctx));
+      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) events.push(...extractJsonList(r.body, cfg.jsonList, ctx));
       else {
         // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
         const ld = extractJsonLd(r.body, ctx);
