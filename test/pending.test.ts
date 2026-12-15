@@ -87,3 +87,41 @@ describe("申込プラットフォーム", () => {
     expect(isIndependent(iee, kobe)).toBe(true);
   });
 });
+
+describe("日付が項目の外にある一覧（dateScope）", () => {
+  it("dt の会期を、同じ dl の dd それぞれに付け、年は月の見出しから読む", async () => {
+    const { extractCalendar } = await import("../src/ingest/extract/calendar");
+    const html = `<main>
+      <div class="panel"><h2>2027年6月スケジュール</h2><li><em>展示会</em><dl><dt>6月23日（水）・24日（木）</dt>
+        <dd><a href="https://a.example/khs/">九州ホーム & ビルディングショー 2027</a></dd>
+        <dd><a href="https://a.example/mente/">九州 建設開発総合展 2027</a></dd></dl></li></div>
+      <div class="panel"><h2>2027年9月スケジュール</h2><ul><li><dl><dt>9月15日（水）〜17日（金）</dt>
+        <dd><a href="https://inchem.example/">INCHEM TOKYO 2027</a></dd></dl></li></ul></div></main>`;
+    const cfg = { mode: "selectors" as const, itemSelector: "div.panel dl dd", nameSelector: "a", linkSelector: "a", dateSelector: "dt", dateScope: "dl", yearSelector: "h2" };
+    const ev = extractCalendar(html, cfg, { url: "https://www.jma.or.jp/schedule/", refDate: "2026-12-15" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["九州ホーム & ビルディングショー 2027", "2027-06-23", "2027-06-24"],
+      ["九州 建設開発総合展 2027", "2027-06-23", "2027-06-24"],
+      ["INCHEM TOKYO 2027", "2027-09-15", "2027-09-17"],
+    ]);
+  });
+});
+
+describe("URL を共有する同時開催の展示会", () => {
+  it("一覧の中で同じ URL が付いた別々の展示会を 1 つにまとめない", async () => {
+    const jma = await src("s-jma-schedule");
+    const lookup = await loadLookup(env.DB);
+    const url = "https://toshiken.example/hkd/index.php";
+    const r = await storeEvents(
+      env.DB,
+      jma,
+      [
+        { name: "第8回 北海道 建設開発総合展", start: "2099-10-06", end: "2099-10-07", url, extractor: "html:selectors" },
+        { name: "第1回 クマ・害獣リスク対策展", start: "2099-10-06", end: "2099-10-07", url, extractor: "html:selectors" },
+      ],
+      jma.url,
+      lookup,
+    );
+    expect(r.created).toBe(2);
+  });
+});

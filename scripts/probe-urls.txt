@@ -1,2 +1,4 @@
 #quiet
-outline:s-csj@@kgkk-calendar
+src:s-iee
+src:s-jspe
+src:s-jma-schedule

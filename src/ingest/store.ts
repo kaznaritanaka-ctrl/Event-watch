@@ -218,10 +218,10 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
 }
 
 /** 重複判定。誤統合（別の展示会が消える）は誤分割より害が大きいので、閾値は高めにする */
-export function isSameEvent(a: Pick<EventRow, "url" | "venue_id" | "venue_name" | "organizer_id" | "normalized_name" | "start_date" | "end_date" | "start_time">, b: NormalizedEvent): boolean {
+export function isSameEvent(a: Pick<EventRow, "url" | "venue_id" | "venue_name" | "organizer_id" | "normalized_name" | "start_date" | "end_date" | "start_time">, b: NormalizedEvent, opts: { urlDecides?: boolean } = {}): boolean {
   const overlap = a.start_date <= b.end_date && b.start_date <= a.end_date;
   if (!overlap) return false;
-  if (a.url && b.url && stripUrl(a.url) === stripUrl(b.url)) return true;
+  if ((opts.urlDecides ?? true) && a.url && b.url && stripUrl(a.url) === stripUrl(b.url)) return true;
   const sim = nameSimilarity(a.normalized_name, b.normalized_name);
   const contains = containsName(a.normalized_name, b.normalized_name);
   if (a.venue_id && b.venue_id) {
@@ -236,7 +236,7 @@ function stripUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[?#].*$/, "").toLowerCase();
 }
 
-async function findDuplicate(db: D1Database, ev: NormalizedEvent): Promise<EventRow | null> {
+async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<EventRow | null> {
   const candidates = (
     await db
       .prepare(
@@ -248,7 +248,7 @@ async function findDuplicate(db: D1Database, ev: NormalizedEvent): Promise<Event
       .bind(ev.end_date, ev.start_date, ev.venue_id, ev.url, ev.organizer_id)
       .all<EventRow>()
   ).results;
-  const hit = candidates.find((c) => isSameEvent(c, ev)) ?? null;
+  const hit = candidates.find((c) => isSameEvent(c, ev, { urlDecides })) ?? null;
   if (!hit) {
     // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
     // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
@@ -272,6 +272,9 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   const refDate = jstDate();
   const res: StoreResult = { created: 0, updated: 0, unchanged: 0, skipped: 0 };
   const seenInBatch = new Set<string>();
+  // 同時開催の展示会が 1 つの公式サイトを共有するなど、一覧の中で同じ URL が複数の催しに付いているときは、URL の一致だけで同じ催しとはみなさない
+  const urlCount = new Map<string, number>();
+  for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
   for (const raw of raws) {
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
@@ -285,7 +288,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
     }
     seenInBatch.add(batchKey);
 
-    const dup = await findDuplicate(db, ev);
+    const dup = await findDuplicate(db, ev, !ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
     let eventId: string;
     if (!dup) {
       // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
