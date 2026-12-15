@@ -63,3 +63,12 @@ jobs:
           RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
         run: |
           if [ -n "$RELAY_TOKEN" ]; then printf '%s' "$RELAY_TOKEN" | npx wrangler secret put RELAY_TOKEN; else echo "RELAY_TOKEN は未設定"; fi
+      # 申込プラットフォームの API キー。リポジトリの Secrets に入れたときだけ Worker に設定する
+      - if: steps.check.outputs.skip != 'true'
+        name: プラットフォーム API のキーを設定
+        env:
+          DOORKEEPER_TOKEN: ${{ secrets.DOORKEEPER_TOKEN }}
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+        run: |
+          if [ -n "$DOORKEEPER_TOKEN" ]; then printf '%s' "$DOORKEEPER_TOKEN" | npx wrangler secret put DOORKEEPER_TOKEN; else echo "DOORKEEPER_TOKEN は未設定"; fi
+          if [ -n "$CONNPASS_API_KEY" ]; then printf '%s' "$CONNPASS_API_KEY" | npx wrangler secret put CONNPASS_API_KEY; else echo "CONNPASS_API_KEY は未設定"; fi

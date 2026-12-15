@@ -125,3 +125,25 @@ describe("URL を共有する同時開催の展示会", () => {
     expect(r.created).toBe(2);
   });
 });
+
+describe("Doorkeeper の取得", () => {
+  it("トークンを Authorization で渡し、空のページまで全国分をたどる", async () => {
+    const { crawlSource } = await import("../src/ingest/crawl");
+    const dk = { ...(await src("s-doorkeeper-kansai")), status: "active" };
+    const seen: { url: string; auth: string | null }[] = [];
+    const fetchFn = async (input: Request | string, init?: RequestInit) => {
+      const req = typeof input === "string" ? new Request(input, init) : input;
+      if (req.url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      seen.push({ url: req.url, auth: req.headers.get("Authorization") });
+      const page = new URL(req.url).searchParams.get("page");
+      const body = page === "1" ? [{ event: { id: 9, title: "Kobe.rb #99", starts_at: "2099-02-01T10:00:00.000Z", venue_name: "神戸国際会議場", address: "兵庫県神戸市中央区港島中町6-9-1", public_url: "https://kobe.doorkeeper.jp/events/9", group: { name: "Kobe.rb" } } }] : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const r = await crawlSource({ ...env, DOORKEEPER_TOKEN: "t0ken" }, dk as SourceRow, { fetchFn: fetchFn as any, budget: { remaining: 20 }, sleep: async () => {} });
+    expect(r.outcome).toBe("ok");
+    expect(seen.map((s) => new URL(s.url).searchParams.get("page"))).toEqual(["1", "2"]);
+    expect(seen.every((s) => s.auth === "Bearer t0ken" && !new URL(s.url).searchParams.has("prefecture"))).toBe(true);
+    const ev = await call("/v1/events?q=Kobe.rb&from=2099-01-01");
+    expect(ev.items[0].confidence).toBeLessThanOrEqual(0.6);
+  });
+});
