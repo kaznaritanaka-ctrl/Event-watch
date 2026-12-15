@@ -21,6 +21,8 @@ export interface CalendarConfig {
   stripFromName?: string;
   /** 催事ページの URL がこの正規表現に合うものだけを残す（トップページのお知らせを除くなど） */
   linkPattern?: string;
+  /** 催事ページの URL がこの正規表現に合うものを除く（同じ一覧に並ぶお知らせの記事など） */
+  excludeLinkPattern?: string;
   /** 会場内の場所（hall）がこの正規表現に合うものだけを残す（複合施設の一覧から会議場の分だけを取るなど） */
   hallPattern?: string;
   /** 分類の表示（「イベント」「お知らせ」など）がこの正規表現に合うものだけを残す */
@@ -33,6 +35,8 @@ export interface CalendarConfig {
   venueSelector?: string;
   /** venueSelector の文字列から会場名を取り出す正規表現（1 番目のかっこ）。「2027/05/12 - 14 大阪 (インテックス大阪)」など */
   venuePattern?: string;
+  /** selectors モード: 年の見出し（「2027年」の h2 など）。項目を含む最も近い祖先の中でこのセレクタに合う要素から年を読み、月日だけの日付に使う */
+  yearSelector?: string;
   /** 催事ページのリンクが「/track-link?url=…」のような中継 URL なら、その問い合わせ引数の名前 */
   urlParam?: string;
 }
@@ -343,11 +347,24 @@ function dateTextFromAll(item: HTMLElement, selector: string, dctx: DateContext)
   return { el: els[0] ?? null, text: dateTextOf(els[0], dctx) };
 }
 
+/** 項目の祖先をたどり、年の見出しを含む最初の祖先から年を読む */
+function yearFromHeading(item: HTMLElement, selector: string): number | undefined {
+  for (let a = item.parentNode as HTMLElement | null; a && a instanceof HTMLElement; a = a.parentNode as HTMLElement | null) {
+    const h = a.querySelector(selector);
+    if (!h) continue;
+    const m = txt(h).match(/((?:19|20)\d{2})\s*年?/);
+    return m ? Number(m[1]) : undefined;
+  }
+  return undefined;
+}
+
 export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
   if (!cfg.itemSelector || !cfg.nameSelector) return [];
-  const dctx = dateCtx(ctx);
+  const baseCtx = dateCtx(ctx);
   const out: RawEvent[] = [];
   for (const item of root.querySelectorAll(cfg.itemSelector)) {
+    const year = cfg.yearSelector ? yearFromHeading(item, cfg.yearSelector) : undefined;
+    const dctx: DateContext = year ? { ...baseCtx, defaultYear: year } : baseCtx;
     const fields = labeledFields(item);
     const field = (re: RegExp) => fields.find((f) => f.label.length <= 20 && re.test(f.label))?.el ?? null;
     const dateFromAll = cfg.dateSelector ? dateTextFromAll(item, cfg.dateSelector, dctx) : null;
@@ -402,6 +419,10 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   if (cfg.linkPattern) {
     const re = new RegExp(cfg.linkPattern);
     events = events.filter((e) => e.url && re.test(e.url));
+  }
+  if (cfg.excludeLinkPattern) {
+    const re = new RegExp(cfg.excludeLinkPattern);
+    events = events.filter((e) => !(e.url && re.test(e.url)));
   }
   if (cfg.hallPattern) {
     const re = new RegExp(cfg.hallPattern);

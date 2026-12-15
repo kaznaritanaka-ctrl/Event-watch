@@ -1,17 +1,6 @@
 #quiet
-src:s-tokyo-dome
-src:s-yokohama-arena
-src:s-granship
-src:s-convex-okayama
-src:s-sapporo-cc
-src:s-toyama-icc
+src:s-osaka-mice
 src:s-sapporo-dome
-src:s-waseda
+src:s-sapporo-cc
 src:s-kyushu-u
-src:s-ceramic
-https://mice.osaka-info.jp/businesses/calendar/_partial/ja/index.html@@第60回日本臨床腎移植学会@@7
-https://mice.osaka-info.jp/businesses/calendar/_partial/ja/index.html@@華いちごジュエリーフェスティバル2022@@7
-https://www.yokohama-arena.co.jp/event/@@刀剣乱舞@@6
-outline:s-ipsj
-outline:s-ieice
-outline:s-csj
+outline:s-ipsj@@sectHdg "イベント"

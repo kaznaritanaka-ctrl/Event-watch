@@ -44,7 +44,7 @@ Cloudflare Workers の 1 つの Worker と D1 だけで動きます。
 | `GET /v1/taxonomy/areas`、`/v1/taxonomy/genres` | 分類体系（バージョン付き） |
 | `POST /v1/watches` | 保存検索。iCal 購読 URL（`/w/{token}.ics`）と差分取得用のトークンを返す |
 | `GET /v1/watches/{id}/changes` | 新着・変更・中止（`Authorization: Bearer <token>`） |
-| `GET /v1/sources` | 巡回中のソースと未対応のソース（網羅率の確認用。見逃しを隠さない） |
+| `GET /v1/sources`（`/v1/sources.json` も同じ） | 巡回中のソースと未対応・停止中のソース（網羅率の確認用。見逃しを隠さない）。種類別（会場・主催者・大学など・まとめ）と地方別の集計、会場マスタのうち巡回中の会場の数も返す |
 | `GET /openapi.json`、`GET /llms.txt` | 機械向けの案内 |
 
 ## MCP
@@ -132,12 +132,13 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 | 巡回中（近畿の外） | 東京ビッグサイト（`blocks`、4 ページまで）、幕張メッセ（`selectors`）、東京国際フォーラム（`blocks`）、夢メッセみやぎ（`blocks`）、Aichi Sky Expo（`blocks`、月別 6 か月）、ポートメッセなごや（`blocks`）、朱鷺メッセ（`blocks`、月別 4 か月） |
 | 巡回中（関東・中部の追加分） | さいたまスーパーアリーナ（`blocks`）、東京都立産業貿易センター 浜松町館・台東館（`blocks`、月別 4 か月）、長良川国際会議場（`blocks`）、吹上ホール（`selectors`、月別 4 か月）、名古屋工業大学（`selectors`、入試・授業日程を除く）、慶應義塾大学（`selectors`、入試・説明会を除く）、なごのキャンパス（名古屋のスタートアップ拠点） |
 | 巡回中（描画して読む） | `config.render: true` のソースは、一覧を JavaScript で描くため Cloudflare Browser Rendering で描画してから読む。無料枠（1 日 10 分）に収めるため、1 回の Cron で描画するのは 1 ソースまで、巡回は 1 日 1 回。対象: みやこめっせ（`renderWaitFor` で一覧の要素が出るまで待つ）、QUINTBRIDGE、日本科学未来館、名古屋大学、東京大学 |
+| 巡回中（2026-12-15 の追加分） | 東京ドーム、横浜アリーナ、グランシップ、コンベックス岡山、札幌コンベンションセンター、富山国際会議場、札幌ドーム（`excludeLinkPattern` でお知らせ記事を除く）、早稲田大学、九州大学（`selectors`）、日本セラミックス協会（バナーの「会期・会場」を `venuePattern` で読む）、大阪観光局 MICE カレンダー（`yearSelector` で見出しの年を使う。会場は書かれていないため大阪府として扱う） |
 | 中継取得（国内の NAS から） | インテックス大阪（海外からの接続に応答しないため、利用者の NAS が取得して `/relay/ingest` に送る。`relay/` 参照） |
 | 巡回中（会場を持たない機関） | 大阪イノベーションハブ、MOBIO、神戸医療産業都市推進機構、神戸大学、京都大学（`selectors`、キャンパス開催のみ）、NAIST（式典などを除く）。題名に「〇〇県」や「日本橋」「幕張」などの地名があればその府県、無ければ `config.defaultPref` の府県で開くものとみなす。`config.organizer` を主催者として補う |
 | 未対応（理由は `GET /v1/sources` の notes） | 和歌山ビッグホエール（公式サイト未確認）、ピアザ淡海（催事一覧が見つからない）、ASTEM と近畿経済産業局（一覧の日付が掲載日）、大阪産業創造館とジェトロ J-messe（HTTP 403）、びわ湖ホール・同志社大学・立命館大学（一覧から日付つきの催事を読めない）、沖縄コンベンションセンター（描画しても月別の一覧を読めない）、大阪商工会議所（経営系と技術系を分けられない）、パシフィコ横浜（描画しても催事一覧が見つからない）・STATION Ai（描画後も題名が取れない）、名古屋国際会議場（一覧の日付が掲載日） |
 | 利用条件の確認待ち（停止中） | Doorkeeper API、connpass API v2（API キーが必要） |
 
-未対応のソースは `GET /v1/sources` にも載せ、網羅率の分母に含めます。会場を追加するときは、カレンダーのページを開いて `table` か `blocks` で読めるかを確かめ、`data/sources.json` の `status` を `active` にします。読めない場合は `config.calendar` に `mode: "selectors"` とセレクタを書きます（`dateSelector` を省くと「開催日」などの項目名つきの表・定義リストから読みます）。トップページなど催事以外も並ぶページは `linkPattern`・`hallPattern`・`categoryPattern` で絞り、`excludePattern` で題名の合うもの（貸切など）を除きます。
+未対応のソースは `GET /v1/sources` にも載せ、網羅率の分母に含めます。会場を追加するときは、カレンダーのページを開いて `table` か `blocks` で読めるかを確かめ、`data/sources.json` の `status` を `active` にします。読めない場合は `config.calendar` に `mode: "selectors"` とセレクタを書きます（`dateSelector` を省くと「開催日」などの項目名つきの表・定義リストから読みます）。トップページなど催事以外も並ぶページは `linkPattern`・`hallPattern`・`categoryPattern` で絞り（`excludeLinkPattern` で URL の合うものを除く）、`excludePattern` で題名の合うもの（貸切など）を除きます。
 
 コンテナや手元から会場サイトに届かないときは、`scripts/probe-urls.txt` を書き換えて `claude/` で始まるブランチに push すると、GitHub Actions の「Probe venue pages」がページの骨組み・催事らしいリンク・robots.txt・抽出結果をログに出します（`src:<ソースID>` と書くと、そのソースの設定で読んだ結果を出します。行頭に `render:` を付けると、ヘッドレス Chrome で描画してから調べます）。
 

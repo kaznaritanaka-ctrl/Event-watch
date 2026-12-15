@@ -344,13 +344,16 @@ route("GET", "/w/{token}.ics", async (req, env, p) => {
 // ---------- 収集の状況（網羅率の確認用） ----------
 
 /** 収集元の種類: 会場の催事一覧 / 主催者・学会の一覧 / 大学・支援機関 / 複数の主催者の催しを集めた一覧 */
-export function sourceCategory(s: Pick<SourceRow, "venue_id" | "organizer_id" | "config" | "kind">): "venue" | "organizer" | "institution" | "aggregator" {
+export function sourceCategory(s: { venue_id?: string | null; organizer_id?: string | null; config?: string | Record<string, unknown> | null }): "venue" | "organizer" | "institution" | "aggregator" {
   if (s.venue_id) return "venue";
   let cfg: any = {};
-  try {
-    cfg = JSON.parse(s.config || "{}");
-  } catch {
-    /* 無視 */
+  if (s.config && typeof s.config === "object") cfg = s.config;
+  else {
+    try {
+      cfg = JSON.parse((s.config as string) || "{}");
+    } catch {
+      /* 無視 */
+    }
   }
   if (typeof cfg.category === "string") return cfg.category;
   if (typeof cfg.defaultPref === "string") return "institution";
