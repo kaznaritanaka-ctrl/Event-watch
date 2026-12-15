@@ -1,2 +1,7 @@
 #quiet
-src:s-ostec
+src:s-nakka-art
+src:s-tobikan
+src:s-ncsm
+raw:https://bijutsutecho.com/terms@@禁止
+raw:https://bijutsutecho.com/terms@@自動
+raw:https://www.museum.or.jp/@@規約
