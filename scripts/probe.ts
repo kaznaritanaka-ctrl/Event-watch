@@ -89,8 +89,12 @@ for (const arg of args) {
   // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
   if (arg.startsWith("raw:")) {
     try {
-      const { status, html, type } = await getHtml(arg.slice(4));
-      console.log(`===== raw ${arg.slice(4)} (HTTP ${status}, ${type})\n${html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "").slice(0, 6000)}`);
+      // 「raw:URL@@文字列」なら、その文字列の前後だけを出す
+      const [u, needle] = arg.slice(4).split("@@");
+      const { status, html, type } = await getHtml(u);
+      const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
+      const at = needle ? Math.max(0, body.indexOf(needle) - 1500) : 0;
+      console.log(`===== raw ${u} (HTTP ${status}, ${type})\n${body.slice(at, at + 6000)}`);
     } catch (e) {
       console.log(`===== raw ${arg.slice(4)} 取得失敗: ${(e as Error).message}`);
     }
