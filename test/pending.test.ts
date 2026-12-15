@@ -106,3 +106,22 @@ describe("日付が項目の外にある一覧（dateScope）", () => {
     ]);
   });
 });
+
+describe("URL を共有する同時開催の展示会", () => {
+  it("一覧の中で同じ URL が付いた別々の展示会を 1 つにまとめない", async () => {
+    const jma = await src("s-jma-schedule");
+    const lookup = await loadLookup(env.DB);
+    const url = "https://toshiken.example/hkd/index.php";
+    const r = await storeEvents(
+      env.DB,
+      jma,
+      [
+        { name: "第8回 北海道 建設開発総合展", start: "2099-10-06", end: "2099-10-07", url, extractor: "html:selectors" },
+        { name: "第1回 クマ・害獣リスク対策展", start: "2099-10-06", end: "2099-10-07", url, extractor: "html:selectors" },
+      ],
+      jma.url,
+      lookup,
+    );
+    expect(r.created).toBe(2);
+  });
+});
