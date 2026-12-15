@@ -1,2 +1,3 @@
-#quiet
-outline:s-csj@@kgkk-calendar
+https://www.iee.jp/event/list/
+https://www.jspe.or.jp/
+https://www.jma.or.jp/schedule/
