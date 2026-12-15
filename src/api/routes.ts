@@ -14,7 +14,7 @@ import { renderListPage } from "../web/list";
 import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
 import { renderConnectPage } from "../web/connect";
-import { eventPath } from "../web/common";
+import { eventPath, venueLabel, hallLabel, genreNames } from "../web/common";
 import { renderPrivacyPage, renderTermsPage, renderSupportPage } from "../web/privacy";
 import { recordUsage, channelOf, placeOf, type UsagePoint } from "../lib/usage";
 
@@ -68,6 +68,51 @@ function route(method: string, path: string, handler: Handler) {
 }
 
 // ---------- イベント ----------
+
+// 月別一覧は MCP や API クライアントを使えない閲覧環境にも公開する。
+function csvCell(value: string): string {
+  const safe = /^\s*[=+@\-＝＋＠－]/u.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
+
+route("GET", "/events/{region}/{file}", async (req, env, p) => {
+  const region = AREAS.find(a => a.level === "region" && a.id === "jp-" + p.region);
+  const match = /^(20\d{2})-(0[1-9]|1[0-2])\.(txt|csv)$/.exec(p.file);
+  if (!region || !match) return error(404, "地域または年月が不正です");
+  const [, year, month, format] = match;
+  const from = year + "-" + month + "-01";
+  const to = new Date(Date.UTC(Number(year), Number(month), 0)).toISOString().slice(0, 10);
+  const base = baseUrl(env, req);
+  const csv = format === "csv";
+  const lines = [csv
+    ? "name,start_date,end_date,start_time_jst,end_time_jst,venue,mode,genres,status,detail_url,official_url,source_url,fetched_at,confidence"
+    : `# ExpoGraph ${region.name} ${year}年${month}月（日本時間・オンライン含む）\n参加前に公式情報をご確認ください。`];
+  let cursor: string | undefined;
+  let count = 0;
+  do {
+    const page = await searchEvents(env.DB, { area: region.id, from, to, limit: "100", cursor });
+    for (const e of page.items) {
+      const venue = [venueLabel(e), hallLabel(e)].filter(Boolean).join(" ");
+      const fields = [e.name, e.start_date, e.end_date, e.start_time, e.end_time, venue,
+        e.attendance_mode, genreNames(e, 10).join("・"), e.status, base + eventPath(e.id),
+        e.url, e.source_url, e.fetched_at, e.confidence].map(v => String(v ?? "").replace(/[\r\n\t]+/g, " "));
+      const labels = ["名称", "開始日", "終了日", "開始時刻", "終了時刻", "会場", "形式", "ジャンル", "状態", "詳細", "公式", "出典", "取得日時", "照合度"];
+      lines.push(csv ? fields.map(csvCell).join(",")
+        : "\n" + fields.map((v, i) => v && labels[i] + ": " + v).filter(Boolean).join("\n"));
+      count++;
+    }
+    cursor = page.next_cursor ?? undefined;
+    if (cursor && count >= 2000) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
+  } while (cursor);
+  if (!csv) lines[0] += "\n掲載件数: " + count;
+  const newline = csv ? "\r\n" : "\n";
+  return new Response(lines.join(newline) + newline, { headers: {
+    ...CORS_HEADERS,
+    "Content-Type": (csv ? "text/csv" : "text/plain") + "; charset=utf-8",
+    "Cache-Control": "public, max-age=900",
+    "X-Content-Type-Options": "nosniff",
+  } });
+});
 
 route("GET", "/v1/events", async (req, env, _p, url) => {
   const base = baseUrl(env, req);
