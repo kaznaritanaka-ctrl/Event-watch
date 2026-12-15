@@ -1,15 +1,8 @@
-#quiet
-raw:https://www.jsme.or.jp/wp-json/tribe/events/v1/events?per_page=3
-raw:https://www.jsme.or.jp/events/?ical=1
-https://www.rxjapan.jp/schedule
-https://www.jma.or.jp/schedule/index.html
-https://biz.nikkan.co.jp/eve/eve.html
-https://events.nikkeibp.co.jp/calendar/?Date=202702
-raw:https://events.nikkeibp.co.jp/robots.txt
-raw:https://messe.nikkei.co.jp/robots.txt
-https://s.evesul.jp/tradeshow_schedule
-https://j-net21.smrj.go.jp/solution/eventcalender/202602.html@@東京ビッグサイト@@5
-https://www.jsap.or.jp/meetings
-https://www.ai-gakkai.or.jp/event/rel-events/
-https://www.iee.jp/event/list/
-raw:https://www.ipsj.or.jp/robots.txt
+https://www.jma.or.jp/schedule/index.html@@FOODEX JAPAN 2027@@5
+https://www.jsap.or.jp/meetings@@炭素材料学会1月セミナー@@6
+https://lp.rxjapan.jp/ja-jp/doc/corporate/exhibitionschedule.html
+render:https://www.rxjapan.jp/schedule@@ネプコン@@6
+https://j-net21.smrj.go.jp/solution/eventcalender/202602.html@@2月@@3
+http://corp.nikkan.co.jp/events/
+https://www.jsme.or.jp/events/category/lecture-meeting/
+https://www.ai-gakkai.or.jp/event/rel-events/@@Dynamics and Design Conference@@4
