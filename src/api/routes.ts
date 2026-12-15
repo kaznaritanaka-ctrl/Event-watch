@@ -452,12 +452,13 @@ route("GET", "/robots.txt", async (req, env) => new Response(`User-agent: *\nAll
 const html = (body: string, maxAge = 600, extra: Record<string, string> = {}) =>
   new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": `public, max-age=${maxAge}`, ...extra } });
 
-/** これからの催事をすべて（絞り込みはページ側で行う） */
-export async function allUpcoming(db: D1Database, extra: SearchParams = {}, max = 500): Promise<EventWithVenue[]> {
+/** これからの催事をすべて（絞り込みはページ側で行う）。以前は 500 件で打ち切っていたため一覧が頭打ちになっていた */
+export const ALL_UPCOMING_MAX = 10_000;
+export async function allUpcoming(db: D1Database, extra: SearchParams = {}, max = ALL_UPCOMING_MAX): Promise<EventWithVenue[]> {
   const items: EventWithVenue[] = [];
   let cursor: string | undefined;
   do {
-    const r = await searchEvents(db, { ...extra, limit: "100", cursor });
+    const r = await searchEvents(db, { ...extra, limit: "500", cursor }, { maxLimit: 500 });
     items.push(...r.items);
     cursor = r.next_cursor ?? undefined;
   } while (cursor && items.length < max);

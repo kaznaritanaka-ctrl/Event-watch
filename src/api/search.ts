@@ -111,7 +111,8 @@ export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_addres
   (SELECT COUNT(DISTINCT source_id) FROM observations ob WHERE ob.event_id = e.id) AS source_count
   FROM events e LEFT JOIN venues v ON v.id = e.venue_id LEFT JOIN organizers o ON o.id = e.organizer_id`;
 
-export async function searchEvents(db: D1Database, p: SearchParams): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
+/** opts.maxLimit: 1 回に返す件数の上限（公開 API は 100。サイト内の一覧は多めに取る） */
+export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxLimit?: number } = {}): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
   const where: string[] = [];
   const binds: unknown[] = [];
   const bind = (v: unknown) => {
@@ -208,7 +209,7 @@ export async function searchEvents(db: D1Database, p: SearchParams): Promise<{ i
     const c = decodeCursor(p.cursor);
     where.push(`(e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))`);
   }
-  const limit = Math.min(100, Math.max(1, Number(p.limit ?? "20") || 20));
+  const limit = Math.min(opts.maxLimit ?? 100, Math.max(1, Number(p.limit ?? "20") || 20));
   const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${limit + 1}`;
   let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
   if (near) {
