@@ -153,6 +153,14 @@ describe("REST API", () => {
     expect(spec.paths["/v1/events"].get.operationId).toBe("searchEvents");
     const src: any = await (await call("/v1/sources")).json();
     expect(src.summary.unsupported).toBeGreaterThan(0);
+    const srcJson: any = await (await call("/v1/sources.json")).json();
+    expect(srcJson.summary.total).toBe(src.summary.total);
+    expect(srcJson.by_category.venue.total).toBeGreaterThan(0);
+    expect(srcJson.by_category.organizer.total).toBeGreaterThan(0);
+    expect(srcJson.venues.total).toBeGreaterThanOrEqual(srcJson.venues.crawled);
+    expect(srcJson.venues_by_region.kansai.active).toBeGreaterThan(0);
+    expect(srcJson.items.find((i: any) => i.id === "s-jsme").category).toBe("organizer");
+    expect(srcJson.items.find((i: any) => i.id === "s-kobe-u").category).toBe("institution");
     const html = await (await call("/?from=2026-12-01")).text();
     expect(html).toContain("第67回日本肺癌学会学術集会");
   });

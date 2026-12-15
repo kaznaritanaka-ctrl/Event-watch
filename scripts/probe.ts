@@ -86,6 +86,22 @@ for (const arg of args) {
     await probeSource(arg.slice(4));
     continue;
   }
+  // 「outline:<ソースID>[@@文字列]」は、NAS が中継したページの骨組み（本番の relay-outline）を出す
+  if (arg.startsWith("outline:")) {
+    const [id, needle] = arg.slice(8).split("@@");
+    try {
+      const res = await fetch(`https://event.ai-investment-research.net/v1/sources/${id}/relay-outline`);
+      const data: any = await res.json();
+      for (const it of data.items ?? []) {
+        const o: string = it.outline ?? "";
+        const at = needle ? Math.max(0, o.indexOf(needle) - 4000) : 0;
+        console.log(`===== outline ${id} ${it.url} (HTTP ${it.status}, ${it.received_at}, ${o.length} chars)\n${o.slice(at, at + 14000)}`);
+      }
+    } catch (e) {
+      console.log(`===== outline ${id} 取得失敗: ${(e as Error).message}`);
+    }
+    continue;
+  }
   // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
   if (arg.startsWith("raw:")) {
     try {
