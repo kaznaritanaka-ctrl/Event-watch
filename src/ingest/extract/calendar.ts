@@ -62,9 +62,11 @@ function dateCtx(ctx: ExtractContext): DateContext {
 /** 開始日と終了日が別々の要素に入っているときは「開始〜終了」にまとめる */
 function dateTextOf(cell: HTMLElement | undefined, dctx: DateContext): string {
   if (!cell) return "";
-  const kids = cell.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && parseDateRange(txt(c), dctx) !== null);
-  if (kids.length >= 2) return `${txt(kids[0])}〜${txt(kids[kids.length - 1])}`;
-  return txt(cell);
+  // 年と月日を別の <p> に分けた書き方（「<p>2026</p><p>12/16</p>」）もあるので、ブロック要素の境目に空白を入れて読む
+  const btxt = (el: HTMLElement) => cleanText(el.structuredText);
+  const kids = cell.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && parseDateRange(btxt(c), dctx) !== null);
+  if (kids.length >= 2) return `${btxt(kids[0])}〜${btxt(kids[kids.length - 1])}`;
+  return btxt(cell);
 }
 
 /** 月の切り替えボタンや日付だけの文字列、URL そのものは題名にしない */
@@ -331,7 +333,7 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
       endTime: range.endTime,
       url: absUrl(link?.getAttribute("href"), ctx.url),
       organizerName: txt(orgEl) || undefined,
-      hall: txt(hallEl) || undefined,
+      hall: (hallEl ? cleanText(hallEl.structuredText) : "") || undefined,
       hints: catEl ? [txt(catEl)].filter(Boolean) : undefined,
       extractor: "html:selectors",
     });

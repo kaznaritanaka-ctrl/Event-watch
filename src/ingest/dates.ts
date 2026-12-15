@@ -46,6 +46,10 @@ export function normalizeDateText(input: string): string {
   s = s.replace(/(\d{4})\.(\d{1,2})\.(\d{2})[0-6](?!\d)/g, "$1.$2.$3");
   // 括弧なしの英語曜日（12/01 TUE）
   s = s.replace(/\b(?:MON|TUE|WED|THU|FRI|SAT|SUN)(?:DAY)?\b\.?/gi, " ");
+  // 数字に続けて書いた英語曜日（インテックス大阪の「12/16WED.」）
+  s = s.replace(/(\d)(?:MON|TUE|WED|THU|FRI|SAT|SUN)(?:DAY)?\b\.?/gi, "$1 ");
+  // 年と月日を空白で分けた書き方（インテックス大阪の「2026 12/16」）→ 2026/12/16
+  s = s.replace(/(?<!\d)(\d{4})\s+(\d{1,2})\/(\d{1,2})(?![\d/])/g, "$1/$2/$3");
   // ISO 形式の日付 2027-01-15 → 2027/01/15（範囲のハイフンと区別するため）
   s = s.replace(/(\d{4})-(\d{1,2})-(\d{1,2})/g, "$1/$2/$3");
   // 範囲の記号をそろえる
