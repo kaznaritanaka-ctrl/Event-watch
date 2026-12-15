@@ -446,6 +446,9 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(body.items[0].venue.id).toBe("v-intex-osaka");
     const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline")).json();
     expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
+    const sel: any = await (await call("/v1/sources/s-intex-osaka/relay-outline?select=.event-ttl&url=" + encodeURIComponent("https://www.intex-osaka.com/"))).json();
+    expect(sel.items).toHaveLength(1);
+    expect(sel.items[0].outline).toBe('h3.event-ttl "関西ものづくりワールド2027"');
     // 一覧を JavaScript で読み込むページのため、スクリプトとデータの取得先らしい URL も出す
     expect(outline.items[0].scripts).toEqual(["src /js/calendar.js", "inline /api/events.json?m=12"]);
     // スクリプトそのものを中継したときは、中の URL らしい文字列を出す
