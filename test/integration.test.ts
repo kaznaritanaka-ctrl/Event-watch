@@ -429,8 +429,8 @@ describe("中継取得（NAS など国内の端末から）", () => {
     const ipsj = r.items.find((i: any) => i.source_id === "s-ipsj");
     expect(ipsj.urls).toEqual(["https://www.ipsj.or.jp/event/event.html", "https://www.ipsj.or.jp/"]);
     expect(r.items.map((i: any) => i.source_id)).toEqual(expect.arrayContaining(["s-ieice"]));
-    // 読めないと分かったもの（unsupported）は NAS に頼まない
-    expect(r.items.map((i: any) => i.source_id)).not.toContain("s-csj");
+    // 一覧を JavaScript で読み込む日本化学会は、読み込み先を調べるためスクリプトも頼む
+    expect(r.items.find((i: any) => i.source_id === "s-csj").urls).toContain("https://www.chemistry.or.jp/js/kagakukai.js");
   });
 
   it("送られたページを通常の巡回と同じように抽出・保存する", async () => {
@@ -448,6 +448,14 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
     // 一覧を JavaScript で読み込むページのため、スクリプトとデータの取得先らしい URL も出す
     expect(outline.items[0].scripts).toEqual(["src /js/calendar.js", "inline /api/events.json?m=12"]);
+    // スクリプトそのものを中継したときは、中の URL らしい文字列を出す
+    await call("/relay/ingest", {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ source_id: "s-csj", pages: [{ url: "https://www.chemistry.or.jp/js/kagakukai.js", status: 200, body: 'var u = "/event/calendar/data/" + ym + ".json"; $.get("/cgi-bin/calendar.php?y=" + y);' }] }),
+    });
+    const js: any = await (await call("/v1/sources/s-csj/relay-outline")).json();
+    expect(js.items.find((i: any) => i.url.endsWith("kagakukai.js")).scripts).toEqual(["js /event/calendar/data/", "js .json", "js /cgi-bin/calendar.php?y="]);
     // 取り込んだソースは次の時期まで plan に出ない（all=1 なら出る）
     const plan: any = await (await call("/relay/plan", { headers: auth })).json();
     expect(plan.items.map((i: any) => i.source_id)).not.toContain("s-intex-osaka");
