@@ -1,2 +1,2 @@
 #quiet
-outline:s-ieice@@2026-12-16
+outline:s-csj
