@@ -1,6 +1,8 @@
 #quiet
-https://center9.umin.ac.jp/newlink/google_calendar/
-raw:https://center9.umin.ac.jp/newlink/google_calendar/@@calendar
-https://www.tokyo-dome.co.jp/prism/event
-https://osanbashi.jp/xo_event
-https://kumamoto-jo-hall.jp/event/index.html
+src:s-omm
+src:s-sendai-icc
+src:s-prism-hall
+src:s-osanbashi
+src:s-kumamoto-jo-hall
+raw:https://center9.umin.ac.jp/newlink/google_calendar/@@events
+raw:https://center9.umin.ac.jp/newlink/google_calendar/@@<script
