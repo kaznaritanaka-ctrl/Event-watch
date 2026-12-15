@@ -244,7 +244,14 @@ async function findDuplicate(db: D1Database, ev: NormalizedEvent): Promise<Event
       .bind(ev.end_date, ev.start_date, ev.venue_id, ev.url, ev.organizer_id)
       .all<EventRow>()
   ).results;
-  return candidates.find((c) => isSameEvent(c, ev)) ?? null;
+  const hit = candidates.find((c) => isSameEvent(c, ev)) ?? null;
+  if (!hit) {
+    // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
+    // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
+    const near = candidates.find((c) => (!c.venue_id || !ev.venue_id || c.venue_id === ev.venue_id) && nameSimilarity(c.normalized_name, ev.normalized_name) >= 0.4);
+    if (near) console.log(JSON.stringify({ dedup_uncertain: { existing: near.id, existing_name: near.name, new_name: ev.name, start: ev.start_date, venue: ev.venue_id } }));
+  }
+  return hit;
 }
 
 export interface StoreResult {
