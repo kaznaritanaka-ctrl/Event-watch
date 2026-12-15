@@ -10,6 +10,6 @@ services:
     environment:
       RELAY_TOKEN: ${RELAY_TOKEN}
       EXPOGRAPH_URL: https://event.ai-investment-research.net
-      INTERVAL_HOURS: "24"
+      INTERVAL_HOURS: "1"
       TZ: Asia/Tokyo
     command: ["python", "-u", "/app/relay.py"]

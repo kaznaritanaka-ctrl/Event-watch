@@ -15,8 +15,14 @@ export interface RelayPlanItem {
   robots: string[];
 }
 
-export async function relayPlan(env: Env): Promise<RelayPlanItem[]> {
-  const rows = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'active'").all<SourceRow>()).results.filter(isRelaySource);
+/** 取得の時期が来たソース（next_fetch_at が空か過去）だけを返す。all なら全部。
+ *  NAS は 1 時間ごとに聞きに来るので、設定を変えて next_fetch_at が空になれば次の 1 時間以内に読み直される */
+export async function relayPlan(env: Env, opts: { all?: boolean } = {}): Promise<RelayPlanItem[]> {
+  const sql = opts.all
+    ? "SELECT * FROM sources WHERE status = 'active'"
+    : "SELECT * FROM sources WHERE status = 'active' AND (next_fetch_at IS NULL OR next_fetch_at <= ?1)";
+  const stmt = env.DB.prepare(sql);
+  const rows = (await (opts.all ? stmt : stmt.bind(nowIso())).all<SourceRow>()).results.filter(isRelaySource);
   const today = jstDate();
   return rows.map((s) => {
     const cfg: SourceConfig = JSON.parse(s.config || "{}");
