@@ -10,7 +10,7 @@ import { nowIso, jstDate } from "../lib/time";
 import { allVenues, allOrganizers, parseJsonArray, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
 
 
-/** 抽出器ごとの基本の信頼度 */
+/** 抽出器ごとの基本の照合度 */
 const BASE_CONFIDENCE: Record<string, number> = {
   jsonld: 0.85,
   ics: 0.8,
@@ -244,7 +244,14 @@ async function findDuplicate(db: D1Database, ev: NormalizedEvent): Promise<Event
       .bind(ev.end_date, ev.start_date, ev.venue_id, ev.url, ev.organizer_id)
       .all<EventRow>()
   ).results;
-  return candidates.find((c) => isSameEvent(c, ev)) ?? null;
+  const hit = candidates.find((c) => isSameEvent(c, ev)) ?? null;
+  if (!hit) {
+    // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
+    // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
+    const near = candidates.find((c) => (!c.venue_id || !ev.venue_id || c.venue_id === ev.venue_id) && nameSimilarity(c.normalized_name, ev.normalized_name) >= 0.4);
+    if (near) console.log(JSON.stringify({ dedup_uncertain: { existing: near.id, existing_name: near.name, new_name: ev.name, start: ev.start_date, venue: ev.venue_id } }));
+  }
+  return hit;
 }
 
 export interface StoreResult {
@@ -320,12 +327,35 @@ async function recordChange(db: D1Database, eventId: string, type: string, field
     .run();
 }
 
+/** サイトの単位（www. を除いたホスト名）。同じ主催者の地域別の一覧などは独立した確認とみなさない */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * 照合度（confidence）。日時と会場を正しく読み取れている確からしさの目安で、内容の真偽や催しの質ではない。
+ * 1 つのサイトだけなら読み取り方で 0.5〜0.95。会場と主催者のように別々のサイトで同じ日程が確認できたら 0.9 以上にする。
+ */
+export function mergedConfidence(cur: number, next: number, corroborated: boolean): number {
+  const base = Math.max(cur, next);
+  if (!corroborated) return Math.min(0.97, base);
+  return Math.min(0.97, Math.max(0.9, base + 0.05));
+}
+
 /** 既存イベントに新しい観測を統合する。戻り値は変更があったか */
 async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, source: SourceRow, sourceUrl: string, now: string): Promise<boolean> {
-  // 同じソースからの再観測なら新しい値で上書きし、別ソースなら信頼度が高い方を採る
+  // 同じソースからの再観測なら新しい値で上書きし、別ソースなら照合度が高い方を採る
   const sameSource = (await db.prepare("SELECT 1 AS x FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(source.id, cur.id).first()) !== null;
   const preferNew = sameSource || ev.confidence > cur.confidence;
-  const otherSources = (await db.prepare("SELECT COUNT(DISTINCT source_id) AS n FROM observations WHERE event_id = ?1 AND source_id != ?2").bind(cur.id, source.id).first<number>("n")) ?? 0;
+  // 別のサイト（会場と主催者など、互いに独立した情報源）でも同じイベントを確認できたか
+  const otherHosts = (
+    await db.prepare("SELECT DISTINCT s.url FROM observations o JOIN sources s ON s.id = o.source_id WHERE o.event_id = ?1 AND o.source_id != ?2").bind(cur.id, source.id).all<{ url: string }>()
+  ).results.map((r) => siteOf(r.url));
+  const corroborated = otherHosts.some((h) => h !== siteOf(source.url));
 
   const next: Record<string, unknown> = {};
   const changed: string[] = [];
@@ -340,7 +370,7 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
       }
     }
   }
-  // 中止・延期は信頼度にかかわらず反映する
+  // 中止・延期は照合度にかかわらず反映する
   if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {
     next.status = ev.status;
     changed.push("status");
@@ -354,8 +384,7 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     organizer_name: cur.organizer_name ?? ev.organizer_name,
     pref_code: cur.pref_code ?? ev.pref_code,
     city_code: cur.city_code ?? ev.city_code,
-    // 複数のソースで確認できたら信頼度を上げる
-    confidence: Math.min(0.97, Math.max(cur.confidence, ev.confidence) + (otherSources > 0 && !sameSource ? 0.05 : 0)),
+    confidence: mergedConfidence(cur.confidence, ev.confidence, corroborated),
   };
   if (changed.length > 0) {
     next.normalized_name = ev.normalized_name;

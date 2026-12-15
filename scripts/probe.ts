@@ -57,7 +57,7 @@ async function probeSource(id: string) {
       const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
       const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
@@ -84,6 +84,20 @@ const args = process.argv.slice(2).flatMap((a) =>
 for (const arg of args) {
   if (arg.startsWith("src:")) {
     await probeSource(arg.slice(4));
+    continue;
+  }
+  // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
+  if (arg.startsWith("raw:")) {
+    try {
+      // 「raw:URL@@文字列」なら、その文字列の前後だけを出す
+      const [u, needle] = arg.slice(4).split("@@");
+      const { status, html, type } = await getHtml(u);
+      const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
+      const at = needle ? Math.max(0, body.indexOf(needle) - 1500) : 0;
+      console.log(`===== raw ${u} (HTTP ${status}, ${type})\n${body.slice(at, at + 6000)}`);
+    } catch (e) {
+      console.log(`===== raw ${arg.slice(4)} 取得失敗: ${(e as Error).message}`);
+    }
     continue;
   }
   const render = arg.startsWith("render:");
