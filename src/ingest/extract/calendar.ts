@@ -37,6 +37,8 @@ export interface CalendarConfig {
   venuePattern?: string;
   /** selectors モード: 年の見出し（「2027年」の h2 など）。項目を含む最も近い祖先の中でこのセレクタに合う要素から年を読み、月日だけの日付に使う */
   yearSelector?: string;
+  /** 日付が項目の外（項目を囲む祖先）にあるとき、その祖先のセレクタ。dl の中で 1 つの dt（会期）に複数の dd（催し）が並ぶ一覧など */
+  dateScope?: string;
   /** 催事ページのリンクが「/track-link?url=…」のような中継 URL なら、その問い合わせ引数の名前 */
   urlParam?: string;
 }
@@ -367,7 +369,8 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const dctx: DateContext = year ? { ...baseCtx, defaultYear: year } : baseCtx;
     const fields = labeledFields(item);
     const field = (re: RegExp) => fields.find((f) => f.label.length <= 20 && re.test(f.label))?.el ?? null;
-    const dateFromAll = cfg.dateSelector ? dateTextFromAll(item, cfg.dateSelector, dctx) : null;
+    const dateRoot = cfg.dateScope ? ((item.closest(cfg.dateScope) as HTMLElement | null) ?? item) : item;
+    const dateFromAll = cfg.dateSelector ? dateTextFromAll(dateRoot, cfg.dateSelector, dctx) : null;
     const dateEl = dateFromAll ? dateFromAll.el : field(HEADER_PATTERNS.date);
     const catEl = cfg.categorySelector ? item.querySelector(cfg.categorySelector) : field(HEADER_PATTERNS.category);
     const orgEl = cfg.organizerSelector ? item.querySelector(cfg.organizerSelector) : field(/^主催/);

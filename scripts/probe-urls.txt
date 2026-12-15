@@ -1,3 +1,4 @@
-https://www.iee.jp/event/list/
-https://www.jspe.or.jp/
-https://www.jma.or.jp/schedule/
+#quiet
+src:s-iee
+src:s-jspe
+src:s-jma-schedule
