@@ -434,7 +434,7 @@ describe("中継取得（NAS など国内の端末から）", () => {
   });
 
   it("送られたページを通常の巡回と同じように抽出・保存する", async () => {
-    const html = `<div class="event-banner-box"><div class="held-period"><div class="start-date"><p>2027</p><p>2/4<span>THU.</span></p></div><div class="last-date"><p>2027</p><p>2/6<span>SAT.</span></p></div></div><h3 class="event-ttl">関西ものづくりワールド2027</h3><div class="detail-set-txt"><a href="https://www.intex-osaka.com/event/1">詳細</a></div></div>`;
+    const html = `<div class="event-banner-box"><div class="held-period"><div class="start-date"><p>2027</p><p>2/4<span>THU.</span></p></div><div class="last-date"><p>2027</p><p>2/6<span>SAT.</span></p></div></div><h3 class="event-ttl">関西ものづくりワールド2027</h3><div class="detail-set-txt"><a href="https://www.intex-osaka.com/event/1">詳細</a></div></div><script src="/js/calendar.js"></script><script>fetch("/api/events.json?m=12")</script>`;
     const res = await call("/relay/ingest", {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
@@ -446,6 +446,8 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(body.items[0].venue.id).toBe("v-intex-osaka");
     const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline")).json();
     expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
+    // 一覧を JavaScript で読み込むページのため、スクリプトとデータの取得先らしい URL も出す
+    expect(outline.items[0].scripts).toEqual(["src /js/calendar.js", "inline /api/events.json?m=12"]);
     // 取り込んだソースは次の時期まで plan に出ない（all=1 なら出る）
     const plan: any = await (await call("/relay/plan", { headers: auth })).json();
     expect(plan.items.map((i: any) => i.source_id)).not.toContain("s-intex-osaka");
