@@ -1,7 +1,8 @@
 #quiet
-src:s-nakka-art
-src:s-tobikan
-src:s-ncsm
-raw:https://bijutsutecho.com/terms@@禁止
-raw:https://bijutsutecho.com/terms@@自動
-raw:https://www.museum.or.jp/@@規約
+src:s-omm
+src:s-sendai-icc
+src:s-prism-hall
+src:s-osanbashi
+src:s-kumamoto-jo-hall
+raw:https://center9.umin.ac.jp/newlink/google_calendar/@@events
+raw:https://center9.umin.ac.jp/newlink/google_calendar/@@<script
