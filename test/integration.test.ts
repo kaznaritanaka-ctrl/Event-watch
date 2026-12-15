@@ -424,7 +424,7 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect((await call("/relay/plan")).status).toBe(401);
     const r: any = await (await call("/relay/plan", { headers: auth })).json();
     const intex = r.items.find((i: any) => i.source_id === "s-intex-osaka");
-    expect(intex.urls).toEqual(["https://www.intex-osaka.com/", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&page=2", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&p=2", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&offset=10", "https://www.intex-osaka.com/jp/event/ajax_search/?event_date=20270301", "https://www.intex-osaka.com/jp/event/ajax_search/?event_date=20270415"]);
+    expect(intex.urls).toEqual(["https://www.intex-osaka.com/", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&page=2", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&page=3", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&page=4", "https://www.intex-osaka.com/jp/event/ajax_search/?is_holding=1&page=5"]);
     expect(intex.robots).toEqual(["https://www.intex-osaka.com/robots.txt"]);
     // 構造を調べる段階の学会は、一覧の候補ページも一緒に頼む
     const ipsj = r.items.find((i: any) => i.source_id === "s-ipsj");
