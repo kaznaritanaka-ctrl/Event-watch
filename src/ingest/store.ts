@@ -7,10 +7,13 @@ import { classify } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
 import { stableEventId, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
-import { allVenues, allOrganizers, parseJsonArray, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
+import { allVenues, allOrganizers, parseJsonArray, sourceCategory, type EventRow, type OrganizerRow, type SourceRow, type VenueRow } from "../db";
 
 
 /** 抽出器ごとの基本の照合度 */
+/** 申込プラットフォームだけで見つかったイベントの照合度の上限（会場・主催者側で裏が取れたら上がる） */
+export const PLATFORM_ONLY_CONFIDENCE_CAP = 0.6;
+
 const BASE_CONFIDENCE: Record<string, number> = {
   jsonld: 0.85,
   ics: 0.8,
@@ -138,7 +141,7 @@ export interface NormalizedEvent {
   confidence: number;
 }
 
-export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config">, lookup: Lookup, refDate: string): NormalizedEvent | null {
+export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
   let start = raw.start;
@@ -160,8 +163,8 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   let pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName) ?? prefFromText(raw.hall);
   // 大学や支援機関など会場を持たない情報源: 題名や場所に地名があればその府県、無ければ機関の府県で開くものとみなす
   if (!pref && typeof cfg.defaultPref === "string") pref = prefFromText(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`) ?? cfg.defaultPref;
-  // 府県が分からないものは取り込まない（オンライン開催は除く）
-  if (!pref && raw.attendanceMode !== "online") return null;
+  // 府県が分からないもの（会期は決まったが会場が未定・一覧に会場が無い）は捨てずに「会場未定」として保留する。
+  // 公開の検索には出さず、会場側・主催者側で会場が分かって統合されたときに府県が入り、公開される
 
   let status = raw.status ?? "scheduled";
   if (/【?(開催)?中止】?|開催中止|中止となりました/.test(name)) status = "cancelled";
@@ -186,6 +189,7 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   if (raw.url) confidence += 0.03;
   if (!raw.start && raw.dateText && !/\d{4}/.test(raw.dateText)) confidence -= 0.05; // 年を補った
   confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
+  if (sourceCategory(source) === "platform") confidence = Math.min(confidence, PLATFORM_ONLY_CONFIDENCE_CAP);
 
   return {
     name,
@@ -336,6 +340,21 @@ export function siteOf(url: string): string {
   }
 }
 
+type SourceLike = Pick<SourceRow, "url" | "kind" | "venue_id" | "organizer_id" | "config">;
+
+/**
+ * 2 つの情報源が独立した確認になるか。別のサイトであることが条件。
+ * ただし申込プラットフォーム（connpass など）は主催者自身が入力したものなので、主催者側の一覧とは独立と数えない
+ */
+export function isIndependent(a: SourceLike, b: SourceLike): boolean {
+  if (siteOf(a.url) === siteOf(b.url)) return false;
+  const ca = sourceCategory(a);
+  const cb = sourceCategory(b);
+  const organizerSide = (c: string) => c === "platform" || c === "organizer";
+  if (organizerSide(ca) && organizerSide(cb) && (ca === "platform" || cb === "platform")) return false;
+  return true;
+}
+
 /**
  * 照合度（confidence）。日時と会場を正しく読み取れている確からしさの目安で、内容の真偽や催しの質ではない。
  * 1 つのサイトだけなら読み取り方で 0.5〜0.95。会場と主催者のように別々のサイトで同じ日程が確認できたら 0.9 以上にする。
@@ -352,10 +371,13 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
   const sameSource = (await db.prepare("SELECT 1 AS x FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(source.id, cur.id).first()) !== null;
   const preferNew = sameSource || ev.confidence > cur.confidence;
   // 別のサイト（会場と主催者など、互いに独立した情報源）でも同じイベントを確認できたか
-  const otherHosts = (
-    await db.prepare("SELECT DISTINCT s.url FROM observations o JOIN sources s ON s.id = o.source_id WHERE o.event_id = ?1 AND o.source_id != ?2").bind(cur.id, source.id).all<{ url: string }>()
-  ).results.map((r) => siteOf(r.url));
-  const corroborated = otherHosts.some((h) => h !== siteOf(source.url));
+  const others = (
+    await db
+      .prepare("SELECT DISTINCT s.url, s.kind, s.venue_id, s.organizer_id, s.config FROM observations o JOIN sources s ON s.id = o.source_id WHERE o.event_id = ?1 AND o.source_id != ?2")
+      .bind(cur.id, source.id)
+      .all<Pick<SourceRow, "url" | "kind" | "venue_id" | "organizer_id" | "config">>()
+  ).results;
+  const corroborated = others.some((o) => isIndependent(o, source));
 
   const next: Record<string, unknown> = {};
   const changed: string[] = [];
@@ -370,6 +392,8 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
       }
     }
   }
+  // 会場未定で保留していたものに府県が分かったら公開に回る。差分の取得（updated_since）で拾えるよう変更として扱う
+  if (!cur.pref_code && ev.pref_code) changed.push("pref_code");
   // 中止・延期は照合度にかかわらず反映する
   if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {
     next.status = ev.status;

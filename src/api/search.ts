@@ -21,13 +21,15 @@ export interface SearchParams {
   include_cancelled?: string;
   venue_id?: string;
   organizer_id?: string;
+  /** 会場未定（府県が分からない）で保留中のイベント: exclude（既定）/ include / only */
+  pending?: string;
   limit?: string;
   cursor?: string;
 }
 
 export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
   "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "q", "min_confidence",
-  "updated_since", "include_cancelled", "venue_id", "organizer_id", "limit", "cursor",
+  "updated_since", "include_cancelled", "venue_id", "organizer_id", "pending", "limit", "cursor",
 ];
 
 export class BadRequest extends Error {}
@@ -176,6 +178,13 @@ export async function searchEvents(db: D1Database, p: SearchParams): Promise<{ i
   }
   const includeCancelled = p.include_cancelled === "true" || p.include_cancelled === "1" || !!p.updated_since;
   if (!includeCancelled) where.push(`e.status != 'cancelled'`);
+  // 会場未定で保留中のもの（府県が無く、オンライン開催でもない）は、求められたときだけ出す
+  const PENDING = `(e.pref_code IS NULL AND e.attendance_mode != 'online')`;
+  const pending = p.pending ?? "exclude";
+  if (pending === "exclude") where.push(`NOT ${PENDING}`);
+  else if (pending === "only") where.push(PENDING);
+  else if (pending !== "include") throw new BadRequest("pending は exclude / include / only");
+  if (pending !== "exclude") applied.pending = pending;
   if (p.venue_id) {
     where.push(`e.venue_id = ${bind(p.venue_id)}`);
     applied.venue_id = p.venue_id;
