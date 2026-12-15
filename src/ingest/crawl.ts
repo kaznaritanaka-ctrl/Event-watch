@@ -23,6 +23,8 @@ export interface SourceConfig {
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
   prefectures?: string[];
+  /** API の最大ページ数（Doorkeeper。既定 10） */
+  maxPages?: number;
   /** 一覧を JavaScript で描くページ。Browser Rendering で描画してから読む */
   render?: boolean;
   /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
@@ -69,17 +71,27 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   let hashInput = "";
 
   if (source.kind === "doorkeeper") {
-    for (const pref of cfg.prefectures ?? []) {
-      const u = new URL(source.url);
-      u.searchParams.set("prefecture", pref);
-      u.searchParams.set("since", new Date().toISOString());
-      u.searchParams.set("sort", "starts_at");
-      u.searchParams.set("locale", "ja");
-      const r = await fetcher.get(u.toString(), undefined, "application/json");
-      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
-      if (!r.body) continue;
-      hashInput += r.body;
-      events.push(...mapDoorkeeper(JSON.parse(r.body)));
+    // Doorkeeper API は公開イベントの取得にもアクセストークン（Authorization: Bearer）が要る。
+    // 利用条件: イベントを表示するときは Doorkeeper のイベントページへ nofollow なしでリンクする（固定ページの「公式ページ」リンクで満たす）
+    if (!env.DOORKEEPER_TOKEN) throw new Error("DOORKEEPER_TOKEN が未設定");
+    const prefs = cfg.prefectures && cfg.prefectures.length ? cfg.prefectures : [null];
+    const maxPages = cfg.maxPages ?? 10;
+    for (const pref of prefs) {
+      for (let page = 1; page <= maxPages; page++) {
+        const u = new URL(source.url);
+        if (pref) u.searchParams.set("prefecture", pref);
+        u.searchParams.set("since", new Date().toISOString());
+        u.searchParams.set("sort", "starts_at");
+        u.searchParams.set("locale", "ja");
+        u.searchParams.set("page", String(page));
+        const r = await fetcher.get(u.toString(), undefined, "application/json", { Authorization: `Bearer ${env.DOORKEEPER_TOKEN}` });
+        if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+        if (!r.body) break;
+        const rows = JSON.parse(r.body);
+        if (!Array.isArray(rows) || rows.length === 0) break;
+        hashInput += r.body;
+        events.push(...mapDoorkeeper(rows));
+      }
     }
     return { events, hashInput, pageUrl: source.url };
   }

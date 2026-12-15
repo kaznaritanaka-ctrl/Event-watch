@@ -8,6 +8,8 @@ export interface Env {
   SOURCES_PER_RUN?: string;
   /** connpass API v2 のキー（任意） */
   CONNPASS_API_KEY?: string;
+  /** Doorkeeper API の Public API Access トークン（任意。未設定なら Doorkeeper のソースは取得しない） */
+  DOORKEEPER_TOKEN?: string;
   /** 管理用エンドポイント（手動巡回）のトークン（任意。未設定なら管理用エンドポイントは無効） */
   ADMIN_TOKEN?: string;
   /** 中継取得（/relay/plan・/relay/ingest）のトークン。未設定なら中継の受け口は無効 */
