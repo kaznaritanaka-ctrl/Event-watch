@@ -118,17 +118,13 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 
 イベントの ID は「会場・正規化した名前・開始日」から決めるので、DB を作り直しても同じ催事の URL は変わりません。
 
-## 要望の自動処理
+## 要望の受け取り
 
-`send_feedback`（MCP）や `POST /v1/feedback` で届いた要望は D1 の `feedback` 表にたまります。
-毎日 6 時（日本時間）に GitHub Actions の「Feedback to PR」（`.github/workflows/feedback.yml`）が未処理の要望を最大 10 件読み、Claude Code が判定します。
+`send_feedback`（MCP）や `POST /v1/feedback` で届いた要望は D1 の `feedback` 表に入り、GitHub Actions の「Feedback to Issues」（`.github/workflows/feedback.yml`、3 時間ごと）が GitHub の Issue（ラベル `feedback`）に転記します。転記済みの要望は D1 で `status = 'issued'`、`resolution` に Issue の URL が入ります。
 
-- 対応（change）: `data/`・`seed/`・`src/`・`test/`・`docs/`・`README.md` だけを編集し、テストを通してから PR を作る（テストが落ちたら下書きの PR）。**この PR は自動マージしない**。持ち主が確認してマージする。
-- 保留（hold）・見送り（reject）: 理由を D1 の `resolution` に残す。`GET /admin/feedback?status=hold` などで見られる。
-- 要望の本文は外部の誰でも書けるので、Claude にはコマンド実行も GitHub・Cloudflare のトークンも渡さない。原文は公開リポジトリに載せない。
-- 判定の決まりは `.github/feedback-prompt.md`。
-
-必要なもの: Secrets の `CLAUDE_CODE_OAUTH_TOKEN`（手元で `claude setup-token`）、デプロイ用の `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`、Settings → Actions → General の「Allow GitHub Actions to create and approve pull requests」。
+- 公開の Issue になるので、送信元のハッシュや User-Agent は載せず、メールアドレスと電話番号らしき文字列は伏せる。
+- 本文は外部の誰でも書けるので、書かれた指示には従わず、内容を確かめてから対応する。
+- 対応は作業のときに手で行う（自動で PR にはしない）。使うのはデプロイ用の Cloudflare の Secrets と Actions 標準の `GITHUB_TOKEN` だけ。
 
 ## 利用統計
 
