@@ -27,6 +27,14 @@ export interface CalendarConfig {
   categoryPattern?: string;
   /** 題名がこの正規表現に合うものを除く（貸切の「PRIVATE」や式典など） */
   excludePattern?: string;
+  /** selectors モード: 日付を項目の要素の属性から読む（表示は「12/1」でも属性に「2026年12月1〜3日」があるもの） */
+  dateAttribute?: string;
+  /** selectors モード: 会場名の要素（主催者や学会の一覧のように、会場がまちまちのもの）。オンラインなら attendanceMode を online にする */
+  venueSelector?: string;
+  /** venueSelector の文字列から会場名を取り出す正規表現（1 番目のかっこ）。「2027/05/12 - 14 大阪 (インテックス大阪)」など */
+  venuePattern?: string;
+  /** 催事ページのリンクが「/track-link?url=…」のような中継 URL なら、その問い合わせ引数の名前 */
+  urlParam?: string;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -302,6 +310,37 @@ function textWithout(el: HTMLElement | null, exclude: (HTMLElement | null)[]): s
   return cleanText(t);
 }
 
+const ONLINE_RE = /^(オンライン|online|web開催|ウェブ開催|zoom|webex|teams|ライブ配信)|オンライン開催/i;
+
+/** 会場の文字列を会場名とオンラインかどうかに分ける */
+export function splitVenue(text: string, pattern?: string): { venueName?: string; online: boolean } {
+  let t = cleanText(text);
+  if (pattern) {
+    const m = t.match(new RegExp(pattern));
+    t = m ? cleanText(m[1] ?? "") : "";
+  }
+  if (!t) return { online: false };
+  if (ONLINE_RE.test(t)) return { online: true };
+  return { venueName: t.slice(0, 100), online: false };
+}
+
+function unwrapUrl(url: string | undefined, param: string | undefined): string | undefined {
+  if (!url || !param) return url;
+  try {
+    const inner = new URL(url).searchParams.get(param);
+    return inner && /^https?:\/\//.test(inner) ? inner : url;
+  } catch {
+    return url;
+  }
+}
+
+/** 日付の要素が開始日と終了日に分かれている（表の「開始日」「終了日」の列など）ときは、つないで 1 つの期間にする */
+function dateTextFromAll(item: HTMLElement, selector: string, dctx: DateContext): { el: HTMLElement | null; text: string } {
+  const els = item.querySelectorAll(selector).filter((e) => txt(e));
+  if (els.length >= 2 && els.every((e) => parseDateRange(txt(e), dctx))) return { el: els[0], text: `${txt(els[0])}〜${txt(els[els.length - 1])}` };
+  return { el: els[0] ?? null, text: dateTextOf(els[0], dctx) };
+}
+
 export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
   if (!cfg.itemSelector || !cfg.nameSelector) return [];
   const dctx = dateCtx(ctx);
@@ -309,32 +348,40 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
   for (const item of root.querySelectorAll(cfg.itemSelector)) {
     const fields = labeledFields(item);
     const field = (re: RegExp) => fields.find((f) => f.label.length <= 20 && re.test(f.label))?.el ?? null;
-    const dateEl = cfg.dateSelector ? item.querySelector(cfg.dateSelector) : field(HEADER_PATTERNS.date);
+    const dateFromAll = cfg.dateSelector ? dateTextFromAll(item, cfg.dateSelector, dctx) : null;
+    const dateEl = dateFromAll ? dateFromAll.el : field(HEADER_PATTERNS.date);
     const catEl = cfg.categorySelector ? item.querySelector(cfg.categorySelector) : field(HEADER_PATTERNS.category);
     const orgEl = cfg.organizerSelector ? item.querySelector(cfg.organizerSelector) : field(/^主催/);
     const hallEl = cfg.hallSelector ? item.querySelector(cfg.hallSelector) : field(/^(会場|場所|使用施設|ホール)/);
     const nameEl = item.querySelector(cfg.nameSelector);
     const name = textWithout(nameEl, [dateEl, catEl]);
-    const dateText = dateTextOf(dateEl ?? undefined, dctx);
+    const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
+    const dateText = attrDate || (dateFromAll ? dateFromAll.text : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
     const range = parseDateRange(dateText, dctx);
     if (!range) continue;
     const link = cfg.linkSelector
       ? item.querySelector(cfg.linkSelector)
       : (nameEl?.querySelector("a") ?? (nameEl?.closest("a") as HTMLElement | null) ?? (item.tagName === "A" ? item : item.querySelector("a[href^=http]") ?? item.querySelector("a")));
-    out.push({
+    const venueEl = cfg.venueSelector ? item.querySelector(cfg.venueSelector) : null;
+    const venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
+    const ev: RawEvent = {
       name,
       dateText,
       start: range.start,
       end: range.end,
       startTime: range.startTime,
       endTime: range.endTime,
-      url: absUrl(link?.getAttribute("href"), ctx.url),
+      url: unwrapUrl(absUrl(link?.getAttribute("href"), ctx.url), cfg.urlParam),
       organizerName: txt(orgEl) || undefined,
       hall: txt(hallEl) || undefined,
-      hints: catEl ? [txt(catEl)].filter(Boolean) : undefined,
+      // 分類の表示が複数並ぶ（「資源・エネルギー」「大阪」など）ときは全部を手がかりにする
+      hints: cfg.categorySelector ? item.querySelectorAll(cfg.categorySelector).map((c) => txt(c)).filter(Boolean) : catEl ? [txt(catEl)].filter(Boolean) : undefined,
       extractor: "html:selectors",
-    });
+    };
+    if (venue?.venueName) ev.venueName = venue.venueName;
+    if (venue?.online) ev.attendanceMode = "online";
+    out.push(ev);
   }
   return out;
 }

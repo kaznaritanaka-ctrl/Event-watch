@@ -57,7 +57,7 @@ async function probeSource(id: string) {
       const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
       const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 40)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
