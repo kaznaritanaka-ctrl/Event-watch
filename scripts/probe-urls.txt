@@ -1,11 +1,2 @@
 #quiet
-src:s-nagoya-congress
-src:s-rohm-theatre-kyoto
-src:s-tsukuba-icc
-src:s-senri-lc
-src:s-nedo-events
-src:s-riken-events
 src:s-ostec
-src:s-ssocj
-src:s-electrochem
-src:s-mbsj
