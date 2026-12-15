@@ -6,6 +6,14 @@ export function llmsTxt(base: string): string {
 
 ExpoGraph は利用者のカレンダーには書き込まない。イベントを探して渡すところまでを担い、登録は利用者のエージェントが行う（iCal の購読 URL も発行できる）。情報の正確性は保証しないので、参加前に source_url / url の公式ページで確認すること。
 
+## Web 閲覧だけで探す場合
+
+MCP や REST API を使えなければ、地域・月別の TXT を直接開く。例は関西の2027年1月。
+- [関西の月別一覧（TXT）](${base}/events/kansai/2027-01.txt)
+- [同じ一覧（CSV）](${base}/events/kansai/2027-01.csv)
+
+URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkaido, tohoku, kanto, chubu, kansai, chugoku, shikoku, kyushu。対象月に会期が重なる催事とオンライン開催を含み、中止は除く。現地参加なら開催形式と会場を確認する。
+
 ## 使い方の要点
 
 - まず分類体系で、利用者の言葉を ID にする: エリアは「関西」「大阪」などの名称でも受け付ける。
