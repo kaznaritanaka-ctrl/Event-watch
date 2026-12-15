@@ -1,4 +1,2 @@
 #quiet
-outline:s-ipsj
-outline:s-ieice
-outline:s-csj
+outline:s-csj@@[

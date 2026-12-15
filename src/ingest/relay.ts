@@ -143,6 +143,8 @@ export async function relayOutline(env: Env, sourceId: string, opts: { select?: 
       else if (body) walk(body, 0);
       else for (const c of root.childNodes) if (c instanceof HTMLElement) walk(c, 0);
       // スクリプトそのもの（.js）を中継したときは、中のデータの取得先らしい文字列を出す
+      // JSON（一覧のデータ）は先頭をそのまま出す
+      if (/\.json(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: (r.body ?? "").slice(0, 20000), scripts: [] };
       if (/\.js(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: "", scripts: urlsInScript(r.body ?? "", "js") };
       return { url: r.url, status: r.status, received_at: r.received_at, outline: out.join("\n"), scripts: scriptRefs(root) };
     });
