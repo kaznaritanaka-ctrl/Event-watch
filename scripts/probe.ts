@@ -86,6 +86,16 @@ for (const arg of args) {
     await probeSource(arg.slice(4));
     continue;
   }
+  // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
+  if (arg.startsWith("raw:")) {
+    try {
+      const { status, html, type } = await getHtml(arg.slice(4));
+      console.log(`===== raw ${arg.slice(4)} (HTTP ${status}, ${type})\n${html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "").slice(0, 6000)}`);
+    } catch (e) {
+      console.log(`===== raw ${arg.slice(4)} 取得失敗: ${(e as Error).message}`);
+    }
+    continue;
+  }
   const render = arg.startsWith("render:");
   const [url, find, up] = (render ? arg.slice(7) : arg).split("@@");
   try {
