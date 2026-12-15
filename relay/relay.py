@@ -7,7 +7,7 @@
 環境変数
   RELAY_TOKEN     … ExpoGraph の中継トークン（GitHub の Secrets に入れたものと同じ値）。必須
   EXPOGRAPH_URL   … 既定 https://event.ai-investment-research.net
-  INTERVAL_HOURS  … 実行の間隔（時間）。既定 24。0 なら 1 回だけ実行して終わる
+  INTERVAL_HOURS  … ExpoGraph に聞きに行く間隔（時間）。既定 1。取得するのは時期が来たソース（通常 1 日 1 回）と、設定を変えたソースだけ。0 なら 1 回だけ実行して終わる
 標準ライブラリだけで動く（Python 3.8 以上）。
 """
 import json
@@ -20,7 +20,7 @@ import urllib.request
 
 BASE = os.environ.get("EXPOGRAPH_URL", "https://event.ai-investment-research.net").rstrip("/")
 TOKEN = os.environ.get("RELAY_TOKEN", "")
-INTERVAL_HOURS = float(os.environ.get("INTERVAL_HOURS", "24"))
+INTERVAL_HOURS = float(os.environ.get("INTERVAL_HOURS", "1"))
 UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)"
 # 同じサイトへの間隔（秒）
 WAIT = 3

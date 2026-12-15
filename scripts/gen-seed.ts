@@ -16,7 +16,9 @@ const lines: string[] = ["-- 自動生成: scripts/gen-seed.ts（data/*.json を
 
 /** INSERT ... ON CONFLICT(id) DO UPDATE。created_at は最初の値を残す */
 function upsert(table: string, cols: string[], values: unknown[]): string {
-  const sets = cols.filter((c) => c !== "id" && c !== "created_at").map((c) => `${c} = excluded.${c}`).join(", ");
+  let sets = cols.filter((c) => c !== "id" && c !== "created_at").map((c) => `${c} = excluded.${c}`).join(", ");
+  // 巡回先の URL や読み取り設定を変えたら、次の巡回（中継取得を含む）を待たずにすぐ読み直す
+  if (table === "sources") sets = `next_fetch_at = CASE WHEN sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config THEN NULL ELSE sources.next_fetch_at END, ${sets}`;
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }
 

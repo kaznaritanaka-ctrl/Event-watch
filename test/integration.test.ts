@@ -436,6 +436,11 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(body.items[0].venue.id).toBe("v-intex-osaka");
     const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline")).json();
     expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
+    // 取り込んだソースは次の時期まで plan に出ない（all=1 なら出る）
+    const plan: any = await (await call("/relay/plan", { headers: auth })).json();
+    expect(plan.items.map((i: any) => i.source_id)).not.toContain("s-intex-osaka");
+    const all: any = await (await call("/relay/plan?all=1", { headers: auth })).json();
+    expect(all.items.map((i: any) => i.source_id)).toContain("s-intex-osaka");
   });
 
   it("ソースのサイト以外のページや、中継でないソースは受け取らない", async () => {

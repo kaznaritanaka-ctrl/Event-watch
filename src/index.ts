@@ -63,7 +63,7 @@ async function handleRelay(req: Request, env: Env, url: URL): Promise<Response> 
   if (!env.RELAY_TOKEN) return json({ error: { status: 404, message: "not found" } }, 404);
   if (req.headers.get("Authorization") !== `Bearer ${env.RELAY_TOKEN}`) return json({ error: { status: 401, message: "unauthorized" } }, 401);
   try {
-    if (req.method === "GET" && url.pathname === "/relay/plan") return json({ items: await relayPlan(env) });
+    if (req.method === "GET" && url.pathname === "/relay/plan") return json({ items: await relayPlan(env, { all: url.searchParams.get("all") === "1" }) });
     if (req.method === "POST" && url.pathname === "/relay/ingest") {
       const len = Number(req.headers.get("Content-Length") ?? "0");
       if (len > 30_000_000) return json({ error: { status: 413, message: "too large" } }, 413);
