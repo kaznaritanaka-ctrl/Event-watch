@@ -69,6 +69,34 @@ const PLACE_HINTS: [RegExp, string][] = [
   [/那覇/, "47"],
 ];
 
+/**
+ * 会場名・住所だけで使う手がかり（loose=true のとき）。学会の一覧は会場を大学名や英語で書くことが多い。
+ * 題名には使わない（「東北大学 東京フォーラム」のように開催地と違う地名が入るため）
+ */
+const VENUE_HINTS: [RegExp, string][] = [
+  [/\bSapporo\b|\bHokkaido\b/i, "01"],
+  [/東北大学|\bSendai\b|\bTohoku Univ/i, "04"],
+  [/\bKoriyama\b|\bFukushima\b/i, "07"],
+  [/筑波大学|\bTsukuba\b/i, "08"],
+  [/\bSaitama\b|\bOmiya\b/i, "11"],
+  [/\bChiba\b|\bMakuhari\b/i, "12"],
+  [/早稲田|慶應義塾大学\s*三田|東京科学大学|東工大|大岡山|本郷キャンパス|駒場|KFC Hall|両国|\bTokyo\b/i, "13"],
+  [/\bYokohama\b|\bKawasaki\b|\bPacifico\b/i, "14"],
+  [/\bNiigata\b/i, "15"],
+  [/\bToyama\b/i, "16"],
+  [/\bKanazawa\b/i, "17"],
+  [/\bHamamatsu\b|\bShizuoka\b|ACT CITY/i, "22"],
+  [/名城大学|中部大学|\bNagoya\b|\bAichi\b/i, "23"],
+  [/関西大学|千里山|中百舌鳥|\bOsaka\b|\bSakai\b/i, "27"],
+  [/同志社|\bKyoto\b/i, "26"],
+  [/\bKobe\b|\bHimeji\b|\bHyogo\b/i, "28"],
+  [/\bNara\b/i, "29"],
+  [/\bHiroshima\b/i, "34"],
+  [/九州大学|伊都キャンパス|\bFukuoka\b|\bKitakyushu\b|\bKyushu Univ/i, "40"],
+  [/\bKumamoto\b/i, "43"],
+  [/\bOkinawa\b|\bNaha\b/i, "47"],
+];
+
 function findFirst(t: string, cands: [string, string][]): string | null {
   let best: { i: number; code: string } | null = null;
   for (const [name, code] of cands) {
@@ -102,5 +130,7 @@ export function prefFromText(text: string | null | undefined, loose = false): st
     if (short) return short;
   }
   for (const [re, code] of PLACE_HINTS) if (re.test(t)) return code;
+  if (loose) for (const [re, code] of VENUE_HINTS) if (re.test(t)) return code;
   return null;
 }
+

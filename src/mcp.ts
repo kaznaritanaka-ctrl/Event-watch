@@ -11,7 +11,7 @@ const SERVER_INFO = { name: "expograph", title: "ExpoGraph – Events in Japan",
 const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会・テックイベントを返します（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしている）。
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
 載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
-日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）と confidence を利用者に示してください。`;
+日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）を利用者に示してください。照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。`;
 
 interface Tool {
   name: string;
@@ -38,7 +38,7 @@ const searchProps = {
   q: { type: "string", description: "名称・会場・主催者のキーワード" },
   audience: { type: "string", enum: ["general", "business", "academic"] },
   free: { type: "boolean", description: "無料のものだけ" },
-  min_confidence: { type: "number", description: "信頼度の下限（0〜1）" },
+  min_confidence: { type: "number", description: "照合度の下限（0〜1）。日時・会場の読み取りの確からしさで、内容の真偽ではない。0.9 以上は複数のサイトで確認済み" },
   updated_since: { type: "string", description: "この日時より後に追加・変更されたものだけ（ISO 8601）" },
 };
 
@@ -61,7 +61,7 @@ const TOOLS: Tool[] = [
     name: "search_events",
     title: "イベントを検索",
     description:
-      "全国の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 信頼度 | URL）を返す。詳細は get_event で取る。",
+      "全国の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 照合度 | URL）を返す。照合度は日時・会場の読み取りの確からしさで、0.9 以上は複数のサイトで確認済み。詳細は get_event で取る。",
     inputSchema: { type: "object", properties: { ...searchProps, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, cursor: { type: "string", description: "前回の next_cursor" } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     call: async (args, ctx) => {
@@ -234,7 +234,7 @@ function promptText(preferences: string): string {
 1. list_areas で地域をエリア ID にする（「関西」は jp-kansai）。
 2. list_genres で分野をジャンル ID にする（複数可。展示会の業界は business.*、学会は academic.*、勉強会やカンファレンスは tech.*）。
 3. 「来月」などの時期は、今日の日付（Asia/Tokyo）から from / to（YYYY-MM-DD）にする。
-4. search_events を呼び、名称と日程から利用者に合いそうなものを選ぶ。confidence が低いもの（0.6 未満）は source_url で確かめるよう伝える。
+4. search_events を呼び、名称と日程から利用者に合いそうなものを選ぶ。照合度（confidence）が低いもの（0.6 未満）は日時・会場の読み取りに自信がないので、source_url で確かめるよう伝える。
 5. 利用者がカレンダーへの登録を望んだら get_ics で iCal を作るか、継続して受け取りたい場合は create_watch で購読 URL を作る。`;
 }
 

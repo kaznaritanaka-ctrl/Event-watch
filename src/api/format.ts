@@ -64,7 +64,7 @@ export function toSummaryLine(e: EventWithVenue): string {
   const venue = e.v_name ?? e.venue_name ?? (e.attendance_mode === "online" ? "オンライン" : "会場不明");
   const genres = parseJsonArray(e.genres).slice(0, 3).join(",");
   const status = e.status !== "scheduled" ? ` [${e.status}]` : "";
-  return `${e.id} | ${dateLabel(e)} | ${e.name}${status} | ${venue}${e.hall && !venue.includes(e.hall) ? `（${e.hall}）` : ""} | ${genres || "-"} | 信頼度${e.confidence} | ${e.url ?? e.source_url}`;
+  return `${e.id} | ${dateLabel(e)} | ${e.name}${status} | ${venue}${e.hall && !venue.includes(e.hall) ? `（${e.hall}）` : ""} | ${genres || "-"} | 照合度${e.confidence}${e.source_count && e.source_count > 1 ? `(${e.source_count}ソース)` : ""} | ${e.url ?? e.source_url}`;
 }
 
 export function toSummaryJson(e: EventWithVenue) {

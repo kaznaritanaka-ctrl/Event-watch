@@ -1,7 +1,2 @@
 #quiet
-src:s-rx-japan-kansai
-src:s-rx-japan-kanto
-src:s-jsme
-src:s-jsap-calendar
-raw:https://legal.rxglobal.com/en-gb/website-terms-conditions.html@@may not
-raw:https://legal.rxglobal.com/en-gb/website-terms-conditions.html@@ntellectual
+src:s-jsme-intl

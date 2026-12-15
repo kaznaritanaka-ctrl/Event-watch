@@ -11,7 +11,7 @@ export function openApiSpec(base: string) {
     { name: "from", in: "query", description: "この日以降に終わるもの（YYYY-MM-DD、既定は今日）", schema: { type: "string", format: "date" } },
     { name: "to", in: "query", description: "この日までに始まるもの（YYYY-MM-DD）", schema: { type: "string", format: "date" } },
     { name: "q", in: "query", description: "名称・会場・主催者のキーワード（空白区切りで AND）", schema: { type: "string" } },
-    { name: "min_confidence", in: "query", description: "信頼度の下限（0〜1）", schema: { type: "number" } },
+    { name: "min_confidence", in: "query", description: "照合度（confidence）の下限（0〜1）。0.9 以上は会場と主催者など複数のサイトで確認できたもの", schema: { type: "number" } },
     { name: "updated_since", in: "query", description: "この日時より後に追加・変更されたもの（ISO 8601）。差分同期用。中止も含む", schema: { type: "string", format: "date-time" } },
     { name: "include_cancelled", in: "query", schema: { type: "boolean" } },
     { name: "limit", in: "query", description: "件数（1〜100、既定 20）", schema: { type: "integer" } },
@@ -43,7 +43,7 @@ export function openApiSpec(base: string) {
       url: { type: ["string", "null"], description: "公式ページ" },
       source_url: { type: "string", description: "取得元のページ（一次情報）" },
       fetched_at: { type: "string", format: "date-time" },
-      confidence: { type: "number", minimum: 0, maximum: 1 },
+      confidence: { type: "number", minimum: 0, maximum: 1, description: "照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。" },
       source_count: { type: "integer" },
       updated_at: { type: "string", format: "date-time" },
       links: { type: "object" },
@@ -55,7 +55,7 @@ export function openApiSpec(base: string) {
       title: "ExpoGraph API",
       version: "0.1.0",
       description:
-        "日本全国の技術系の展示会・学会・テックイベントを、エージェントが扱いやすい形で返す公開 API。すべての応答に出典 URL（source_url）・取得日時（fetched_at）・信頼度（confidence）を含む。情報の正確性は保証しないため、参加前に公式ページで確認すること。",
+        "日本全国の技術系の展示会・学会・テックイベントを、エージェントが扱いやすい形で返す公開 API。すべての応答に出典 URL（source_url）・取得日時（fetched_at）・照合度（confidence）を含む。情報の正確性は保証しないため、参加前に公式ページで確認すること。",
     },
     servers: [{ url: base }],
     paths: {
