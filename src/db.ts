@@ -116,3 +116,28 @@ export async function allOrganizers(db: D1Database): Promise<OrganizerRow[]> {
 export async function allAreas(db: D1Database): Promise<AreaRow[]> {
   return (await db.prepare("SELECT * FROM areas ORDER BY id").all<AreaRow>()).results;
 }
+
+/** 収集元の種類: 会場の催事一覧 / 主催者・学会の一覧 / 大学・支援機関 / 複数の主催者の催しを集めた一覧 / 申込プラットフォーム */
+export const SOURCE_CATEGORIES = ["venue", "organizer", "institution", "aggregator", "platform"] as const;
+export type SourceCategory = (typeof SOURCE_CATEGORIES)[number];
+
+/** 申込・チケットのプラットフォーム（主催者が自分で載せる場所。一次情報ではなく発見と照合に使う） */
+export const PLATFORM_KINDS = new Set(["doorkeeper", "connpass"]);
+
+export function sourceCategory(s: { kind?: string | null; venue_id?: string | null; organizer_id?: string | null; config?: string | Record<string, unknown> | null }): SourceCategory {
+  if (s.venue_id) return "venue";
+  if (s.kind && PLATFORM_KINDS.has(s.kind)) return "platform";
+  let cfg: any = {};
+  if (s.config && typeof s.config === "object") cfg = s.config;
+  else {
+    try {
+      cfg = JSON.parse((s.config as string) || "{}");
+    } catch {
+      /* 無視 */
+    }
+  }
+  if (typeof cfg.category === "string" && (SOURCE_CATEGORIES as readonly string[]).includes(cfg.category)) return cfg.category as SourceCategory;
+  if (typeof cfg.defaultPref === "string") return "institution";
+  if (s.organizer_id || typeof cfg.organizer === "string") return "organizer";
+  return "aggregator";
+}
