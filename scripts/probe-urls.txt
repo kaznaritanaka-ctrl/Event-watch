@@ -1,3 +1,2 @@
 #quiet
-outline:s-csj
-raw:https://event.ai-investment-research.net/v1/sources.json@@s-ieice
+outline:s-ieice@@2026-12-16
