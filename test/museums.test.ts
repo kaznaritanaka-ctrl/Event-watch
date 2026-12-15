@@ -1,0 +1,49 @@
+// Issue 47 Phase 1: 美術館・博物館・科学館の特別展・企画展（常設・コレクション展は除く）
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { extractCalendar } from "../src/ingest/extract/calendar";
+
+const sources = JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[];
+const venues = JSON.parse(readFileSync(new URL("../data/venues.json", import.meta.url), "utf8")).venues as any[];
+const src = (id: string) => sources.find((s) => s.id === id);
+const ref = "2026-12-15";
+const block = (href: string, name: string, date: string) => `<div class="item"><a href="${href}"><h3>${name}</h3><p>${date}</p></a></div>`;
+
+describe("美術館・博物館・科学館", () => {
+  it("京都国立博物館: 特別展・特集展示だけを取り、名品ギャラリー（平常展示）は除く", () => {
+    const html = `<div>${block("/jp/exhibitions/special/2027_kano/", "特別展 大狩野派", "2027年4月20日（火）～5月30日（日）")}
+      ${block("/jp/exhibitions/feature/b/2026_tea/", "特集展示 茶の湯の道具と次第", "2026年12月22日（火）～2027年3月22日（月）")}
+      ${block("/jp/exhibitions/collection/2026/12/?date=22#Theme6587-22", "茶の湯釜", "2026年12月22日（火）～2027年2月7日（日）")}</div>`;
+    const s = src("s-kyohaku");
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["特別展 大狩野派", "2027-04-20", "2027-05-30"],
+      ["特集展示 茶の湯の道具と次第", "2026-12-22", "2027-03-22"],
+    ]);
+  });
+
+  it("京都市京セラ美術館: コレクションルームは除く", () => {
+    const html = `<div>${block("https://kyotocity-kyocera.museum/exhibition/20270526-20270829", "ギルバート&ジョージ展", "2027.5.26 - 2027.8.29")}
+      ${block("https://kyotocity-kyocera.museum/exhibition/20270115-20270314", "[2026冬期]コレクションルーム 特集「時を塗る」", "2027.1.15 - 2027.3.14")}</div>`;
+    const s = src("s-kyocera-museum");
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => e.name)).toEqual(["ギルバート&ジョージ展"]);
+  });
+
+  it("東京都写真美術館: 展示室と会期の後ろ書きを題名から外し、映画上映は除く", () => {
+    const html = `<div>${block("https://topmuseum.jp/exhibition/5421/", "デュエット――アジアン・コンテンポラリー 2F 展示室 2026.9.30(水)~ 2027.1.17(日)", "2026.9.30(水)~ 2027.1.17(日)")}
+      ${block("https://topmuseum.jp/movie/13329/", "ヴィック・ムニーズ / ごみアートの奇跡 1F ホール", "12月15日(火)~12月27日(日)")}</div>`;
+    const s = src("s-topmuseum");
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([["デュエット――アジアン・コンテンポラリー", "2026-09-30", "2027-01-17"]]);
+  });
+
+  it("会場の種別で美術館・博物館・科学館を区別できる", () => {
+    const type = (id: string) => venues.find((v) => v.id === id)?.venue_type;
+    expect(type("v-tobikan")).toBe("art_museum");
+    expect(type("v-kyohaku")).toBe("museum");
+    expect(type("v-ncsm")).toBe("science_museum");
+    expect(type("v-miraikan")).toBe("science_museum");
+    for (const s of sources.filter((x) => x.venue_id && x.status === "active")) expect(venues.some((v) => v.id === s.venue_id)).toBe(true);
+  });
+});
