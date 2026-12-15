@@ -24,6 +24,8 @@ export interface SourceConfig {
   render?: boolean;
   /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
   renderWaitFor?: string;
+  /** 1 ページ目のほかに読むページ（同じサイトの一覧の続きや、構造を調べるための候補ページ） */
+  extraPages?: string[];
   /** "relay": 海外から読めないサイト。利用者の NAS など国内の端末が取得して /relay/ingest に送る（Cron では取りに行かない） */
   fetchVia?: "relay";
 }
@@ -43,7 +45,7 @@ export function dropLongPast(events: RawEvent[], refDate: string, days = 60): Ra
 }
 
 export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
-  const urls = [baseUrl];
+  const urls = [baseUrl, ...(cfg.extraPages ?? [])];
   if (!cfg.months) return urls;
   let y = Number(today.slice(0, 4));
   let m = Number(today.slice(5, 7));
