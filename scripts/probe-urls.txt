@@ -1,2 +1,6 @@
 #quiet
-src:s-jsme-intl
+src:s-osaka-mice
+src:s-sapporo-dome
+src:s-sapporo-cc
+src:s-kyushu-u
+outline:s-ipsj@@sectHdg "イベント"

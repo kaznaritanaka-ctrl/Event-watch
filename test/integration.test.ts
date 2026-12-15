@@ -153,6 +153,14 @@ describe("REST API", () => {
     expect(spec.paths["/v1/events"].get.operationId).toBe("searchEvents");
     const src: any = await (await call("/v1/sources")).json();
     expect(src.summary.unsupported).toBeGreaterThan(0);
+    const srcJson: any = await (await call("/v1/sources.json")).json();
+    expect(srcJson.summary.total).toBe(src.summary.total);
+    expect(srcJson.by_category.venue.total).toBeGreaterThan(0);
+    expect(srcJson.by_category.organizer.total).toBeGreaterThan(0);
+    expect(srcJson.venues.total).toBeGreaterThanOrEqual(srcJson.venues.crawled);
+    expect(srcJson.venues_by_region.kansai.active).toBeGreaterThan(0);
+    expect(srcJson.items.find((i: any) => i.id === "s-jsme").category).toBe("organizer");
+    expect(srcJson.items.find((i: any) => i.id === "s-kobe-u").category).toBe("institution");
     const html = await (await call("/?from=2026-12-01")).text();
     expect(html).toContain("第67回日本肺癌学会学術集会");
   });
@@ -419,8 +427,10 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(intex.robots).toEqual(["https://www.intex-osaka.com/robots.txt"]);
     // 構造を調べる段階の学会は、一覧の候補ページも一緒に頼む
     const ipsj = r.items.find((i: any) => i.source_id === "s-ipsj");
-    expect(ipsj.urls).toEqual(["https://www.ipsj.or.jp/event/", "https://www.ipsj.or.jp/", "https://www.ipsj.or.jp/event/index.html"]);
-    expect(r.items.map((i: any) => i.source_id)).toEqual(expect.arrayContaining(["s-ieice", "s-csj"]));
+    expect(ipsj.urls).toEqual(["https://www.ipsj.or.jp/event/event.html", "https://www.ipsj.or.jp/"]);
+    expect(r.items.map((i: any) => i.source_id)).toEqual(expect.arrayContaining(["s-ieice"]));
+    // 読めないと分かったもの（unsupported）は NAS に頼まない
+    expect(r.items.map((i: any) => i.source_id)).not.toContain("s-csj");
   });
 
   it("送られたページを通常の巡回と同じように抽出・保存する", async () => {

@@ -6,7 +6,8 @@ import { buildIcal } from "./ical";
 import { GENRES, GENRE_VERSION } from "../ingest/classify";
 import { allVenues, allOrganizers, parseJsonArray, type SourceRow } from "../db";
 import { randomToken, ulid } from "../lib/ids";
-import { nowIso } from "../lib/time";
+import { nowIso, jstDate } from "../lib/time";
+import { PREFS } from "../lib/prefs";
 import { openApiSpec } from "./openapi";
 import { llmsTxt } from "./llms";
 import { renderListPage } from "../web/list";
@@ -342,16 +343,56 @@ route("GET", "/w/{token}.ics", async (req, env, p) => {
 
 // ---------- 収集の状況（網羅率の確認用） ----------
 
-route("GET", "/v1/sources", async (_req, env) => {
+/** 収集元の種類: 会場の催事一覧 / 主催者・学会の一覧 / 大学・支援機関 / 複数の主催者の催しを集めた一覧 */
+export function sourceCategory(s: { venue_id?: string | null; organizer_id?: string | null; config?: string | Record<string, unknown> | null }): "venue" | "organizer" | "institution" | "aggregator" {
+  if (s.venue_id) return "venue";
+  let cfg: any = {};
+  if (s.config && typeof s.config === "object") cfg = s.config;
+  else {
+    try {
+      cfg = JSON.parse((s.config as string) || "{}");
+    } catch {
+      /* 無視 */
+    }
+  }
+  if (typeof cfg.category === "string") return cfg.category;
+  if (typeof cfg.defaultPref === "string") return "institution";
+  if (s.organizer_id || typeof cfg.organizer === "string") return "organizer";
+  return "aggregator";
+}
+
+async function sourcesReport(env: Env) {
   const rows = (await env.DB.prepare("SELECT * FROM sources ORDER BY priority, id").all<SourceRow>()).results;
   const counts = (await env.DB.prepare("SELECT source_id, COUNT(*) AS n FROM observations GROUP BY source_id").all<{ source_id: string; n: number }>()).results;
   const byId = new Map(counts.map((c) => [c.source_id, c.n]));
-  const summary = { total: rows.length, active: rows.filter((r) => r.status === "active").length, unsupported: rows.filter((r) => r.status === "unsupported").length, paused: rows.filter((r) => r.status === "paused").length };
-  return json({
-    summary,
+  const prefOfVenue = new Map((await env.DB.prepare("SELECT id, pref_code FROM venues").all<{ id: string; pref_code: string | null }>()).results.map((v) => [v.id, v.pref_code]));
+  const count = (xs: SourceRow[]) => ({ total: xs.length, active: xs.filter((r) => r.status === "active").length, unsupported: xs.filter((r) => r.status === "unsupported").length, paused: xs.filter((r) => r.status === "paused").length });
+  const summary = count(rows);
+  const categories = ["venue", "organizer", "institution", "aggregator"] as const;
+  const by_category = Object.fromEntries(categories.map((c) => [c, count(rows.filter((r) => sourceCategory(r) === c))]));
+  // 会場の網羅状況を地方別に（会場の府県から）
+  const regionOf = (pref: string | null | undefined) => (pref ? PREFS.find((p) => p.code === pref)?.region ?? "unknown" : "unknown");
+  const venueRows = rows.filter((r) => r.venue_id);
+  const by_region: Record<string, ReturnType<typeof count>> = {};
+  for (const r of venueRows) {
+    const reg = regionOf(prefOfVenue.get(r.venue_id!));
+    by_region[reg] ??= count([]);
+  }
+  for (const reg of Object.keys(by_region)) by_region[reg] = count(venueRows.filter((r) => regionOf(prefOfVenue.get(r.venue_id!)) === reg));
+  const events = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE end_date >= ?1").bind(jstDate()).first<number>("n");
+  // 会場マスタのうち、巡回中の一覧がある会場の数
+  const activeVenueIds = new Set(rows.filter((r) => r.venue_id && r.status === "active").map((r) => r.venue_id));
+  const venues = { total: prefOfVenue.size, crawled: [...prefOfVenue.keys()].filter((id) => activeVenueIds.has(id)).length };
+  return {
+    summary: { ...summary, upcoming_events: events ?? 0 },
+    venues,
+    by_category,
+    venues_by_region: by_region,
+    notes: "status: active=巡回中 / unsupported=読み取り未対応（網羅の分母に含める）/ paused=利用規約などで巡回しない、または確認待ち。category: venue=会場 / organizer=主催者・学会 / institution=大学・支援機関 / aggregator=複数の主催者の催しを集めた一覧",
     items: rows.map((s) => ({
       id: s.id,
       name: s.name,
+      category: sourceCategory(s),
       kind: s.kind,
       url: s.url,
       venue_id: s.venue_id,
@@ -364,8 +405,12 @@ route("GET", "/v1/sources", async (_req, env) => {
       events_observed: byId.get(s.id) ?? 0,
       notes: s.notes,
     })),
-  });
-});
+  };
+}
+
+route("GET", "/v1/sources", async (_req, env) => json(await sourcesReport(env)));
+// 一覧ページのフッターと静的プレビューは .json 付きの URL を使う
+route("GET", "/v1/sources.json", async (_req, env) => json(await sourcesReport(env)));
 
 // ---------- 文書 ----------
 
