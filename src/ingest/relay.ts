@@ -111,11 +111,12 @@ function scriptRefs(root: { querySelectorAll(sel: string): { getAttribute(n: str
 }
 
 /** 受け取ったページの骨組み（タグ・class・短い文字列）。パーサーの設定を決めるための公開情報（会場の公開ページの構造だけ） */
-export async function relayOutline(env: Env, sourceId: string): Promise<{ url: string; status: number; received_at: string; outline: string; scripts: string[] }[]> {
+/** opts.select: その CSS セレクタに合う要素だけを骨組みにする（大きなページで一覧の部分だけを見る）。opts.url: その URL のページだけ */
+export async function relayOutline(env: Env, sourceId: string, opts: { select?: string; url?: string } = {}): Promise<{ url: string; status: number; received_at: string; outline: string; scripts: string[] }[]> {
   const { parse, HTMLElement } = await import("node-html-parser");
   const rows = (await env.DB.prepare("SELECT url, status, body, received_at FROM relay_pages WHERE source_id = ?1 ORDER BY url").bind(sourceId).all<{ url: string; status: number; body: string | null; received_at: string }>()).results;
   return rows
-    .filter((r) => !r.url.endsWith("/robots.txt"))
+    .filter((r) => !r.url.endsWith("/robots.txt") && (!opts.url || r.url === opts.url))
     .map((r) => {
       const out: string[] = [];
       const walk = (el: InstanceType<typeof HTMLElement>, depth: number) => {
@@ -130,7 +131,16 @@ export async function relayOutline(env: Env, sourceId: string): Promise<{ url: s
       };
       const root = parse(r.body ?? "");
       const body = root.querySelector("body");
-      if (body) walk(body, 0);
+      let picked: InstanceType<typeof HTMLElement>[] = [];
+      if (opts.select) {
+        try {
+          picked = root.querySelectorAll(opts.select);
+        } catch {
+          picked = [];
+        }
+      }
+      if (opts.select) for (const el of picked) walk(el, 0);
+      else if (body) walk(body, 0);
       else for (const c of root.childNodes) if (c instanceof HTMLElement) walk(c, 0);
       // スクリプトそのもの（.js）を中継したときは、中のデータの取得先らしい文字列を出す
       if (/\.js(\?|$)/.test(r.url)) return { url: r.url, status: r.status, received_at: r.received_at, outline: "", scripts: urlsInScript(r.body ?? "", "js") };

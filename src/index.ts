@@ -83,7 +83,7 @@ export default {
     if (url.pathname.startsWith("/relay/")) return handleRelay(req, env, url);
     // 中継で受け取ったページの骨組み（会場の公開ページの構造だけ。パーサーの設定を決めるため）
     const m = url.pathname.match(/^\/v1\/sources\/([\w-]+)\/relay-outline$/);
-    if (m && req.method === "GET") return json({ items: await relayOutline(env, m[1]) });
+    if (m && req.method === "GET") return json({ items: await relayOutline(env, m[1], { select: url.searchParams.get("select") ?? undefined, url: url.searchParams.get("url") ?? undefined }) });
     if (url.pathname === "/mcp") return handleMcp(req, env);
     if (url.pathname.startsWith("/admin/")) return handleAdmin(req, env, url);
     const res = await handleApi(req, env);
