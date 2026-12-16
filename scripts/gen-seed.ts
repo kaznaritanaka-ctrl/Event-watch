@@ -21,7 +21,7 @@ function upsert(table: string, cols: string[], values: unknown[]): string {
   // ページが前回と同じでも新しい設定で読み直すよう、内容のハッシュと ETag も空にする
   if (table === "sources") {
     const changed = "sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config";
-    sets = `next_fetch_at = CASE WHEN ${changed} THEN NULL ELSE sources.next_fetch_at END, content_hash = CASE WHEN ${changed} THEN NULL ELSE sources.content_hash END, etag = CASE WHEN ${changed} THEN NULL ELSE sources.etag END, last_modified = CASE WHEN ${changed} THEN NULL ELSE sources.last_modified END, ${sets}`;
+    sets = `next_fetch_at = CASE WHEN ${changed} THEN NULL ELSE sources.next_fetch_at END, content_hash = CASE WHEN ${changed} THEN NULL ELSE sources.content_hash END, etag = CASE WHEN ${changed} THEN NULL ELSE sources.etag END, last_modified = CASE WHEN ${changed} THEN NULL ELSE sources.last_modified END, moved_to = CASE WHEN ${changed} THEN NULL ELSE sources.moved_to END, unchanged_streak = CASE WHEN ${changed} THEN 0 ELSE sources.unchanged_streak END, ${sets}`;
   }
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }

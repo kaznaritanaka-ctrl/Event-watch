@@ -26,6 +26,31 @@ export interface FetchResult {
   notModified: boolean;
   disallowed: boolean;
   url: string;
+  /** 転送をたどった後の URL（転送が無ければ url と同じ） */
+  finalUrl: string;
+  /** 301/308（恒久的な転送）を通った */
+  permanentRedirect: boolean;
+  /** 429/503 の Retry-After（秒） */
+  retryAfterSec?: number;
+}
+
+/** 転送をたどる上限 */
+const MAX_REDIRECTS = 3;
+
+/** Last-Modified が応答時刻とほぼ同じなら、変更日時ではなく生成時刻なので使わない（条件付き取得が効かず、毎回取り直すだけになる） */
+export function trustedLastModified(lastModified: string | null, date: string | null, now = Date.now()): string | null {
+  if (!lastModified) return null;
+  const lm = Date.parse(lastModified);
+  if (Number.isNaN(lm)) return null;
+  const ref = date && !Number.isNaN(Date.parse(date)) ? Date.parse(date) : now;
+  return Math.abs(ref - lm) <= 5000 ? null : lastModified;
+}
+
+export function parseRetryAfter(v: string | null, now = Date.now()): number | undefined {
+  if (!v) return undefined;
+  if (/^\d+$/.test(v.trim())) return Number(v.trim());
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? undefined : Math.max(0, Math.round((t - now) / 1000));
 }
 
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -97,30 +122,51 @@ export class Fetcher {
   }
 
   async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean } = {}): Promise<FetchResult> {
-    const u = new URL(url);
-    // officialApi: 利用規約でプログラムからの利用が認められた公式 API（トークン付き）。API 用ドメインの robots.txt は
-    // 検索エンジン向けに全体を拒否していることがあるので適用しない（2026-12-15 利用者の判断。会場・主催者のページには使わない）
-    const rules = opts.officialApi ? null : await this.robotsFor(u.origin);
-    const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url };
-    if (rules && !isAllowed(rules, u.pathname + u.search)) return { ...base, disallowed: true };
-    if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
-    this.opts.budget.remaining--;
-    await this.politeWait(u.host, rules?.crawlDelay);
-    if (opts.render) {
-      if (!this.opts.renderer) throw new Error("描画が必要なソースだが Browser Rendering が使えない（BROWSER バインディング未設定）");
-      const r = await this.opts.renderer.render(url, this.userAgent, opts.waitFor);
-      return { ...base, status: r.status, body: r.status >= 400 ? null : r.html };
+    const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url, finalUrl: url, permanentRedirect: false };
+    let current = url;
+    let permanent = false;
+    // 転送は自分でたどる: 転送先の robots.txt も守り、301/308 を記録して人が URL を直せるようにする
+    for (let hop = 0; ; hop++) {
+      const u = new URL(current);
+      // officialApi: 利用規約でプログラムからの利用が認められた公式 API（トークン付き）。API 用ドメインの robots.txt は
+      // 検索エンジン向けに全体を拒否していることがあるので適用しない（2026-12-15 利用者の判断。会場・主催者のページには使わない）
+      const rules = opts.officialApi ? null : await this.robotsFor(u.origin);
+      if (rules && !isAllowed(rules, u.pathname + u.search)) return { ...base, finalUrl: current, permanentRedirect: permanent, disallowed: true };
+      if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
+      this.opts.budget.remaining--;
+      await this.politeWait(u.host, rules?.crawlDelay);
+      if (opts.render) {
+        if (!this.opts.renderer) throw new Error("描画が必要なソースだが Browser Rendering が使えない（BROWSER バインディング未設定）");
+        const r = await this.opts.renderer.render(current, this.userAgent, opts.waitFor);
+        return { ...base, status: r.status, body: r.status >= 400 ? null : r.html };
+      }
+      const headers: Record<string, string> = { ...extraHeaders, "User-Agent": this.userAgent, Accept: accept, "Accept-Language": "ja,en;q=0.5" };
+      // 条件付き取得は元の URL に対してだけ（転送先では前回の値が意味を持たない）
+      if (hop === 0 && cond?.etag) headers["If-None-Match"] = cond.etag;
+      if (hop === 0 && cond?.lastModified) headers["If-Modified-Since"] = cond.lastModified;
+      const res = await this.fetchFn(current, { headers, redirect: "manual" });
+      const loc = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && res.status !== 304 && loc) {
+        if (hop >= MAX_REDIRECTS) throw new Error(`転送が多すぎる: ${url}`);
+        if (res.status === 301 || res.status === 308) permanent = true;
+        current = new URL(loc, current).toString();
+        continue;
+      }
+      const out: FetchResult = {
+        ...base,
+        finalUrl: current,
+        permanentRedirect: permanent,
+        status: res.status,
+        etag: res.headers.get("etag"),
+        lastModified: trustedLastModified(res.headers.get("last-modified"), res.headers.get("date")),
+        retryAfterSec: res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after")) : undefined,
+      };
+      if (res.status === 304) return { ...out, notModified: true };
+      if (!res.ok) return out;
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > MAX_BYTES) throw new Error(`response too large: ${buf.byteLength} bytes`);
+      return { ...out, body: decodeBody(new Uint8Array(buf), res.headers.get("content-type")) };
     }
-    const headers: Record<string, string> = { ...extraHeaders, "User-Agent": this.userAgent, Accept: accept, "Accept-Language": "ja,en;q=0.5" };
-    if (cond?.etag) headers["If-None-Match"] = cond.etag;
-    if (cond?.lastModified) headers["If-Modified-Since"] = cond.lastModified;
-    const res = await this.fetchFn(url, { headers, redirect: "follow" });
-    const out: FetchResult = { ...base, status: res.status, etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };
-    if (res.status === 304) return { ...out, notModified: true };
-    if (!res.ok) return out;
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > MAX_BYTES) throw new Error(`response too large: ${buf.byteLength} bytes`);
-    return { ...out, body: decodeBody(new Uint8Array(buf), res.headers.get("content-type")) };
   }
 }
 

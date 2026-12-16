@@ -453,6 +453,7 @@ async function sourcesReport(env: Env) {
       last_fetched_at: s.last_fetched_at,
       last_count: s.last_count,
       last_error: s.last_error,
+      moved_to: s.moved_to ?? null,
       events_observed: byId.get(s.id) ?? 0,
       notes: s.notes,
     })),

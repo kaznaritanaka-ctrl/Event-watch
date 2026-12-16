@@ -16,8 +16,8 @@ async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> 
     if (id) {
       const s = await env.DB.prepare("SELECT * FROM sources WHERE id = ?1").bind(id).first<SourceRow>();
       if (!s) return json({ error: { status: 404, message: "source not found" } }, 404);
-      // 手動実行では内容ハッシュの一致による省略をしない
-      return json(await crawlSource(env, { ...s, content_hash: null, etag: null, last_modified: null }, { budget: { remaining: 45 } }));
+      // 手動実行では内容ハッシュの一致による省略も、ページごとの条件付き取得もしない
+      return json(await crawlSource(env, { ...s, content_hash: null, etag: null, last_modified: null }, { budget: { remaining: 45 }, force: true }));
     }
     return json(await runScheduledCrawl(env));
   }

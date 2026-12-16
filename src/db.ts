@@ -50,6 +50,8 @@ export interface SourceRow {
   prev_count: number | null;
   last_error: string | null;
   consecutive_failures: number;
+  unchanged_streak?: number;
+  moved_to?: string | null;
   notes: string | null;
 }
 

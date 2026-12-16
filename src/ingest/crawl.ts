@@ -67,7 +67,40 @@ export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): s
   return urls;
 }
 
-async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env): Promise<{ events: RawEvent[]; hashInput: string; httpStatus?: number; disallowed?: boolean; etag?: string | null; lastModified?: string | null; notModified?: boolean; pageUrl: string }> {
+/** 取得の結果、相手のサーバーが返した状態（間隔の決め方を変える） */
+export class HttpStatusError extends Error {
+  constructor(readonly status: number, readonly retryAfterSec?: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+interface PageCacheRow {
+  url: string;
+  etag: string | null;
+  last_modified: string | null;
+  body_hash: string;
+  events: string;
+  next_url: string | null;
+  parse_key: string;
+}
+
+/** page_cache に入れる抽出結果の上限（D1 の 1 行の上限より十分小さく） */
+const PAGE_CACHE_MAX_CHARS = 500_000;
+
+interface ExtractResult {
+  events: RawEvent[];
+  hashInput: string;
+  httpStatus?: number;
+  disallowed?: boolean;
+  etag?: string | null;
+  lastModified?: string | null;
+  notModified?: boolean;
+  /** 1 ページ目が 301/308 で移った先 */
+  movedTo?: string;
+  pageUrl: string;
+}
+
+async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
   const refDate = jstDate();
   const events: RawEvent[] = [];
   let hashInput = "";
@@ -115,40 +148,72 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   }
 
   // html / ics / rss
-  const pages = source.kind === "html" ? monthPages(cfg, source.url, refDate) : [source.url];
+  // ページごとに ETag / Last-Modified と抽出結果を page_cache に残し、次回は条件付きで取る。
+  // 304 のページは前回の抽出結果をそのまま使う（月別ページなど複数ページのソースも、変わったページだけ読む）
+  const pages = [...new Set(source.kind === "html" ? monthPages(cfg, source.url, refDate) : [source.url])];
+  const parseKey = await sha256Hex(`${PARSE_VERSION}\n${source.config || ""}`);
   let first = true;
-  let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean } = {};
+  let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean; movedTo?: string } = {};
+  let allNotModified = true;
   for (const startUrl of pages) {
     let url: string | undefined = startUrl;
     const seen = new Set<string>();
     for (let p = 0; url && p < (cfg.maxPagesPerMonth ?? 1) && !seen.has(url); p++) {
       seen.add(url);
       if (fetcher.budget.remaining <= 1) break;
-      const single = pages.length === 1 && (cfg.maxPagesPerMonth ?? 1) === 1;
+      const cached: PageCacheRow | null =
+        !cfg.render && !force
+          ? await env.DB.prepare("SELECT url, etag, last_modified, body_hash, events, next_url, parse_key FROM page_cache WHERE url = ?1 AND source_id = ?2").bind(url, source.id).first<PageCacheRow>()
+          : null;
+      const valid: PageCacheRow | null = cached && cached.parse_key === parseKey ? cached : null;
       const r: FetchResult = cfg.render
         ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
-        : await fetcher.get(url, single ? { etag: source.etag, lastModified: source.last_modified } : undefined);
+        : await fetcher.get(url, valid ? { etag: valid.etag, lastModified: valid.last_modified } : undefined);
       if (first) {
-        meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, notModified: r.notModified };
+        // 304 でもソース全体が変わっていないとは限らない（他のページが変わり得る）。変化の有無は内容ハッシュで決める
+        meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, movedTo: r.permanentRedirect && r.finalUrl !== url ? r.finalUrl : undefined };
         first = false;
         if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
-        if (r.notModified) return { events, hashInput, ...meta, pageUrl: source.url };
-        if (!r.body) throw new Error(`HTTP ${r.status}`);
+        if (!r.notModified && !r.body) throw new HttpStatusError(r.status, r.retryAfterSec);
       }
+      if (r.notModified && valid) {
+        events.push(...(JSON.parse(valid.events) as RawEvent[]));
+        hashInput += valid.body_hash;
+        url = (cfg.maxPagesPerMonth ?? 1) > 1 ? (valid.next_url ?? undefined) : undefined;
+        continue;
+      }
+      allNotModified = false;
       if (!r.body) break;
-      hashInput += r.body.replace(/\s+/g, " ");
+      const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
+      hashInput += bodyHash;
       const ctx = { url, refDate };
-      if (source.kind === "ics") events.push(...extractIcs(r.body, ctx));
-      else if (source.kind === "rss") events.push(...extractRss(r.body, ctx));
-      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) events.push(...extractJsonList(r.body, cfg.jsonList, ctx));
+      const pageEvents: RawEvent[] = [];
+      if (source.kind === "ics") pageEvents.push(...extractIcs(r.body, ctx));
+      else if (source.kind === "rss") pageEvents.push(...extractRss(r.body, ctx));
+      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
       else {
         // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
         const ld = extractJsonLd(r.body, ctx);
-        events.push(...(ld.length ? ld : extractCalendar(r.body, cfg.calendar ?? {}, ctx)));
+        pageEvents.push(...(ld.length ? ld : extractCalendar(r.body, cfg.calendar ?? {}, ctx)));
       }
-      url = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
+      events.push(...pageEvents);
+      const nextUrl = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
+      // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
+      const eventsJson = JSON.stringify(pageEvents);
+      if (!cfg.render && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
+        await env.DB.prepare(
+          `INSERT INTO page_cache (url, source_id, etag, last_modified, body_hash, events, next_url, parse_key, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           ON CONFLICT(url) DO UPDATE SET source_id = excluded.source_id, etag = excluded.etag, last_modified = excluded.last_modified, body_hash = excluded.body_hash, events = excluded.events, next_url = excluded.next_url, parse_key = excluded.parse_key, fetched_at = excluded.fetched_at`,
+        )
+          .bind(url, source.id, r.etag, r.lastModified, bodyHash, eventsJson, nextUrl ?? null, parseKey, nowIso())
+          .run();
+      } else if (cached) {
+        await env.DB.prepare("DELETE FROM page_cache WHERE url = ?1").bind(url).run();
+      }
+      url = nextUrl;
     }
   }
+  if (allNotModified && !first) meta = { ...meta, httpStatus: 304 };
   // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
   // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
   if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url };
@@ -160,15 +225,18 @@ async function fetcherGetWithHeader(fetcher: Fetcher, url: string, headers: Reco
   return r.body;
 }
 
-export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void>; renderer?: Renderer }): Promise<CrawlOutcome> {
+export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; force?: boolean }): Promise<CrawlOutcome> {
   const started = nowIso();
   const cfg: SourceConfig = JSON.parse(source.config || "{}");
   // 描画は config.render のソースだけ。テストでは opts.renderer を差し込む
   const renderer: Renderer | undefined = cfg.render ? (opts.renderer ?? (env.BROWSER ? browserRenderer(env.BROWSER) : undefined)) : undefined;
   const fetcher = new Fetcher({ db: env.DB, contactUrl: env.CONTACT_URL, fetchFn: opts.fetchFn, budget: opts.budget, sleep: opts.sleep, renderer });
   let outcome: CrawlOutcome;
+  let movedTo: string | null = null;
+  let httpError: HttpStatusError | null = null;
   try {
-    const r = await extractSource(source, cfg, fetcher, env);
+    const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
+    movedTo = r.movedTo ?? null;
     if (r.disallowed) {
       outcome = { sourceId: source.id, outcome: "robots_disallowed", extracted: 0, message: "robots.txt で禁止" };
       await env.DB.prepare("UPDATE sources SET robots_status = 'disallowed' WHERE id = ?1").bind(source.id).run();
@@ -194,24 +262,66 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
       await env.DB.prepare("UPDATE sources SET etag = ?2, last_modified = ?3 WHERE id = ?1").bind(source.id, r.etag ?? null, r.lastModified ?? null).run();
     }
   } catch (e) {
-    outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: String((e as Error)?.message ?? e).slice(0, 500) };
+    if (e instanceof HttpStatusError) httpError = e;
+    outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: describeError(e), httpStatus: httpError?.status };
   } finally {
     if (renderer && !opts.renderer) await renderer.close();
   }
 
   const failed = outcome.outcome === "error";
   const failures = failed ? source.consecutive_failures + 1 : 0;
-  // 失敗が続くソースは間隔を広げる（最大 7 日）
-  const hours = failed ? Math.min(168, source.frequency_hours * 2 ** Math.min(failures - 1, 3)) : source.frequency_hours;
+  // 続けて変化の無かった回数。保存して何も変わらなかった回も「変化なし」と数える（本文の飾りだけが変わるページのため）
+  const changed = outcome.outcome === "ok" && (outcome.store ? outcome.store.created + outcome.store.updated > 0 : true);
+  const streak = failed ? source.unchanged_streak ?? 0 : changed ? 0 : (source.unchanged_streak ?? 0) + 1;
+  const hours = nextIntervalHours(source, { failed, failures, streak, httpStatus: httpError?.status, retryAfterSec: httpError?.retryAfterSec });
   const next = new Date(Date.now() + hours * 3600 * 1000).toISOString();
-  await env.DB.prepare("UPDATE sources SET last_fetched_at = ?2, next_fetch_at = ?3, last_error = ?4, consecutive_failures = ?5 WHERE id = ?1")
-    .bind(source.id, started, next, failed ? outcome.message ?? null : null, failures)
+  if (httpError && BLOCKED_STATUSES.has(httpError.status)) console.warn(JSON.stringify({ alert: "http_blocked", source: source.id, status: httpError.status }));
+  if (movedTo && movedTo !== source.moved_to) console.warn(JSON.stringify({ alert: "moved_permanently", source: source.id, from: source.url, to: movedTo }));
+  await env.DB.prepare("UPDATE sources SET last_fetched_at = ?2, next_fetch_at = ?3, last_error = ?4, consecutive_failures = ?5, unchanged_streak = ?6, moved_to = ?7 WHERE id = ?1")
+    .bind(source.id, started, next, failed ? outcome.message ?? null : null, failures, streak, failed ? source.moved_to ?? null : movedTo)
     .run();
   await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
     .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null)
     .run();
   console.log(JSON.stringify({ crawl: outcome }));
   return outcome;
+}
+
+/** サイトに拒否された（401/403/451）。回避はせず、間を長く空けて確認し直す */
+const BLOCKED_STATUSES = new Set([401, 403, 451]);
+/** 無くなった（404/410）。記事の調べでは 1 週間以内に戻るのは 1% 程度 */
+const GONE_STATUSES = new Set([404, 410]);
+
+function describeError(e: unknown): string {
+  if (e instanceof HttpStatusError) {
+    if (BLOCKED_STATUSES.has(e.status)) return `HTTP ${e.status}（サイトに拒否された。回避せず 30 日後に確認し直す）`;
+    if (GONE_STATUSES.has(e.status)) return `HTTP ${e.status}（ページが無い。URL の確認が要る）`;
+  }
+  return String((e as Error)?.message ?? e).slice(0, 500);
+}
+
+/**
+ * 次の巡回までの時間。
+ * - 成功: 続けて変化が無ければ間隔を広げる（3 回で 2 倍、6 回で 3 倍。重点ソース priority 1 は 2 倍まで）
+ * - 拒否（401/403/451）: 30 日。404/410: 7 日以上
+ * - 429/503: Retry-After があればそれ以上空ける
+ * - その他の失敗: 失敗が続くほど広げる（最大 7 日）
+ */
+export function nextIntervalHours(
+  source: Pick<SourceRow, "frequency_hours" | "priority">,
+  r: { failed: boolean; failures: number; streak: number; httpStatus?: number; retryAfterSec?: number },
+): number {
+  const base = source.frequency_hours;
+  if (!r.failed) {
+    const maxMult = source.priority <= 1 ? 2 : 3;
+    const mult = Math.min(maxMult, r.streak >= 6 ? 3 : r.streak >= 3 ? 2 : 1);
+    return Math.min(base * mult, Math.max(base, 168));
+  }
+  if (r.httpStatus !== undefined && BLOCKED_STATUSES.has(r.httpStatus)) return 720;
+  const backoff = Math.min(168, base * 2 ** Math.min(r.failures - 1, 3));
+  if (r.httpStatus !== undefined && GONE_STATUSES.has(r.httpStatus)) return Math.max(168, backoff);
+  if (r.retryAfterSec !== undefined) return Math.min(168, Math.max(backoff, Math.ceil(r.retryAfterSec / 3600)));
+  return backoff;
 }
 
 /** Cron から呼ぶ。期限の来た active なソースを優先度順に処理する */
@@ -247,6 +357,8 @@ export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sle
       .bind(nowIso(), limit)
       .all<SourceRow>()
   ).results;
+  // 30 日使われなかったページの記録（過ぎた月のページなど）を消す
+  await env.DB.prepare("DELETE FROM page_cache WHERE fetched_at < ?1").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run();
   // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
   const budget = { remaining: 45 };
   const out: CrawlOutcome[] = [];
