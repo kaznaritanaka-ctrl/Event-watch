@@ -104,3 +104,11 @@ describe("追加した巡回先", () => {
     expect(extractJsonList("<html></html>", cfg.jsonList, { url: src("s-csj").url, refDate: ref })).toEqual([]);
   });
 });
+
+describe("種データ（seed/seed.sql）", () => {
+  it("data/sources.json のソースがすべて seed.sql に入っている（npm run seed:gen のし忘れを防ぐ）", () => {
+    const seed = readFileSync(new URL("../seed/seed.sql", import.meta.url), "utf8");
+    const missing = sources.filter((s) => !seed.includes(`'${s.id}'`)).map((s) => s.id);
+    expect(missing).toEqual([]);
+  });
+});
