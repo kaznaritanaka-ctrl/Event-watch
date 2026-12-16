@@ -148,12 +148,16 @@ describe("2026-12-16 NAS 中継とセレクタ", () => {
   });
 
   it("海外から読めない会場は NAS 経由（fetchVia: relay）で巡回する", () => {
-    for (const id of ["s-suntory-hall", "s-suntory-museum", "s-umegei", "s-aichi-arts-center", "s-narahaku", "s-momat", "s-mot", "s-artm-hyogo", "s-hyogo-rekihaku"]) {
+    for (const id of ["s-aichi-arts-center", "s-momat", "s-mot", "s-artm-hyogo", "s-hyogo-rekihaku"]) {
       const s = src(id);
       expect(s.status).toBe("active");
       expect(s.config.fetchVia).toBe("relay");
       expect(venues.some((v) => v.id === s.venue_id)).toBe(true);
     }
+  });
+
+  it("NAS（国内）からも 403 だった会場は、回避せず unsupported にする", () => {
+    for (const id of ["s-suntory-hall", "s-suntory-museum", "s-umegei", "s-narahaku"]) expect(src(id).status).toBe("unsupported");
   });
 });
 
