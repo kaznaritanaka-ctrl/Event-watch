@@ -38,6 +38,8 @@ export function toEventJson(e: EventWithVenue, base: string) {
         : null,
     hall: e.hall,
     pref_code: e.pref_code,
+    // 保留の理由（?pending=include / only のときだけ現れる。long_period: 会期が 1 年を超え、別のサイトで未確認）
+    ...(e.hold_reason ? { hold_reason: e.hold_reason } : {}),
     organizer: e.organizer_id ? { id: e.organizer_id, name: e.o_name, url: e.o_url } : e.organizer_name ? { id: null, name: e.organizer_name } : null,
     genres: genres.map((g) => ({ id: g, name: genreById(g)?.name ?? g })),
     primary_genre: e.primary_genre,
