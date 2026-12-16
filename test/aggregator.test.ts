@@ -160,3 +160,14 @@ describe("kind sitemap の巡回", () => {
     expect(only.every((o) => o.sourceId.startsWith("s-infomotion-"))).toBe(true);
   });
 });
+
+describe("府県の観光協会の一覧（pinPref）", () => {
+  it("題名の地名（天神・小倉）で府県を変えない", async () => {
+    const html = `<div class="articleLayout__articles"><article class="spotArticle"><a class="spotArticle__link" href="/event/1437"><span class="spotArticle__eventDate">${day(30).slice(5, 7)}. ${day(30).slice(8, 10)}（月）</span><h1 class="spotArticle__title">北野天満宮 初天神</h1><span class="u-articleTag u-articleTag--area">京都市</span></a></article></div>`;
+    const s = (await env.DB.prepare("SELECT * FROM sources WHERE id = 's-kyoto-kankou'").first<SourceRow>())!;
+    const r = await crawlSource(env, s, { fetchFn: fakeFetch({ "https://www.kyoto-kankou.or.jp/event": html }), budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.store?.created).toBe(1);
+    const row: any = await env.DB.prepare("SELECT pref_code FROM events WHERE name = '北野天満宮 初天神'").first();
+    expect(row.pref_code).toBe("26");
+  });
+});

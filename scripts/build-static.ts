@@ -53,7 +53,8 @@ async function main() {
     const sources = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'active' AND tos_status != 'ng' ORDER BY priority, id").all<SourceRow>()).results;
     for (const s of sources) {
       // Actions の中では Workers のサブリクエスト上限が無いので、ソースごとに予算を持たせる
-      const r = await crawlSource(env, s, { budget: { remaining: 40 } });
+      // 集約サイト（sitemap）は 1 ページずつ 3 秒空けて読むので、ここでは少しずつにする（20 分の時間切れを避ける。DB は実行をまたいで残る）
+      const r = await crawlSource(env, s, { budget: { remaining: s.kind === "sitemap" ? 8 : 40 } });
       console.log(`${s.id}: ${r.outcome} extracted=${r.extracted} created=${r.store?.created ?? 0} updated=${r.store?.updated ?? 0}${r.message ? ` (${r.message})` : ""}`);
     }
   }

@@ -180,7 +180,8 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   const organizer = resolveOrganizer(organizerName, lookup);
   let pref = venue?.pref_code ?? prefFromAddress(raw.address) ?? prefFromAddress(raw.venueName) ?? prefFromText(raw.hall);
   // 大学や支援機関など会場を持たない情報源: 題名や場所に地名があればその府県、無ければ機関の府県で開くものとみなす
-  if (!pref && typeof cfg.defaultPref === "string") pref = prefFromText(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`) ?? cfg.defaultPref;
+  // 府県の観光協会の一覧（pinPref）は県内の催しだけを載せるので、題名の地名（「北野天満宮 初天神」の天神など）で府県を変えない
+  if (!pref && typeof cfg.defaultPref === "string") pref = cfg.pinPref === true ? cfg.defaultPref : prefFromText(`${name} ${raw.hall ?? ""} ${raw.venueName ?? ""}`) ?? cfg.defaultPref;
   // 府県が分からないもの（会期は決まったが会場が未定・一覧に会場が無い）は捨てずに「会場未定」として保留する。
   // 公開の検索には出さず、会場側・主催者側で会場が分かって統合されたときに府県が入り、公開される
 

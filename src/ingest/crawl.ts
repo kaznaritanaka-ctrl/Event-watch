@@ -24,6 +24,8 @@ export interface SourceConfig {
   maxPagesPerMonth?: number;
   venueFromHall?: boolean;
   prefectures?: string[];
+  /** defaultPref の府県の催しだけを載せる一覧（府県の観光協会など）。題名の地名で府県を変えない */
+  pinPref?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
   /** API の最大ページ数（Doorkeeper。既定 10） */
