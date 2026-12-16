@@ -41,6 +41,8 @@ export interface CalendarConfig {
   dateScope?: string;
   /** 催事ページのリンクが「/track-link?url=…」のような中継 URL なら、その問い合わせ引数の名前 */
   urlParam?: string;
+  /** selectors モード: 日付が項目そのものの地の文にある（「<li>2027-06-14：<a>名前</a></li>」など）。題名の要素を除いた項目の文字列から会期を読む */
+  dateInItem?: boolean;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -378,7 +380,7 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const nameEl = item.querySelector(cfg.nameSelector);
     const name = textWithout(nameEl, [dateEl, catEl]);
     const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
-    const dateText = attrDate || (dateFromAll ? dateFromAll.text : dateTextOf(dateEl ?? undefined, dctx));
+    const dateText = attrDate || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
     const range = parseDateRange(dateText, dctx);
     if (!range) continue;

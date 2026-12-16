@@ -71,3 +71,25 @@ describe("2026-12-15 追加の会場", () => {
     ]);
   });
 });
+
+describe("2026-12-16 見直した巡回先", () => {
+  it("日本表面真空学会: 「日付：名前」の行から開始日を読み、（学会主催外）を題名から外す", () => {
+    const s = src("s-jvss");
+    const html = `<ul><li><a href="/ja/">ホーム</a></li>
+      <li>2027-06-14：<a href="https://conference.wdc-jp.com/microscopy/conf2027/" target="_blank">日本顕微鏡学会第83回学術講演会（学会主催外）</a></li>
+      <li>2027-01-19：<a href="/ja/events/detail/01205.html">次世代真空エレクトロニクス技術部会（FVE部会）第7回定例研究会</a></li></ul>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.url])).toEqual([
+      ["日本顕微鏡学会第83回学術講演会", "2027-06-14", "https://conference.wdc-jp.com/microscopy/conf2027/"],
+      ["次世代真空エレクトロニクス技術部会(FVE部会)第7回定例研究会", "2027-01-19", "https://www.jvss.jp/ja/events/detail/01205.html"],
+    ]);
+  });
+
+  it("大阪市立美術館: 展覧会カードの題名と会期を読み、中止は除く", () => {
+    const s = src("s-osaka-art-museum");
+    const card = (href: string, name: string, date: string) => `<a class="exhibit-content" href="${href}"><div class="content"><div class="title__exhibit fw-bold">${name}</div><div class="date">${date}</div></div></a>`;
+    const html = `<div>${card("/special_exhibition/10344", "円山応挙　リアルの先へ 空間革命", "2027.02.06～04.04")}${card("/special_exhibition/8310", "【中止】第67回全関西美術展", "2022.02.05～02.15")}</div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([["円山応挙 リアルの先へ 空間革命", "2027-02-06", "2027-04-04"]]);
+  });
+});
