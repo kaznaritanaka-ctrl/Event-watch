@@ -93,3 +93,45 @@ describe("2026-12-16 見直した巡回先", () => {
     expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([["円山応挙 リアルの先へ 空間革命", "2027-02-06", "2027-04-04"]]);
   });
 });
+
+describe("2026-12-16 音楽・芸術の拡充", () => {
+  it("Zepp: 公演の詳細ページだけを取り、貸切と中止・延期は除く", () => {
+    const s = src("s-zepp-namba");
+    const html = `<div>${block("https://www.zepp.co.jp/hall/namba/schedule/single/?rid=162086", "森山直太朗", "2026 12.4 FRI")}
+      ${block("https://www.zepp.co.jp/hall/namba/schedule/single/?rid=161186", "【公演中止】AKASAKI", "2026 12.27 SUN")}
+      ${block("https://www.zepp.co.jp/hall/namba/schedule/single/?rid=168363", "Private", "2026 12.3 THU")}
+      ${block("https://www.zepp.co.jp/hall/namba/news/", "年末年始の営業について", "2026 12.10")}</div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start])).toEqual([["森山直太朗", "2026-12-04"]]);
+  });
+
+  it("Zepp の 9 館はどれも音楽の会場として登録する", () => {
+    const zepp = sources.filter((x) => x.id.startsWith("s-zepp-"));
+    expect(zepp.length).toBe(9);
+    for (const s of zepp) {
+      expect(s.status).toBe("active");
+      expect(venues.find((v) => v.id === s.venue_id)?.default_genres).toEqual(["music"]);
+    }
+  });
+
+  it("びわ湖ホール: トップの公演欄から詳細ページのあるものだけを取る", () => {
+    const s = src("s-biwako-hall");
+    const html = `<div>${block("https://www.biwako-hall.or.jp/performance/bve86", "びわ湖ホール声楽アンサンブル 第86回定期公演", "2027年3月27日（土）")}
+      ${block("https://www.biwako-hall.or.jp/news/lineup2027", "2027年度びわ湖ホール自主事業ラインアップ発表！", "2026年12月9日")}</div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start])).toEqual([["びわ湖ホール声楽アンサンブル 第86回定期公演", "2027-03-27"]]);
+  });
+
+  it("東京都庭園美術館: 題名の後ろの「開催中」「開催予定」を外す", () => {
+    const s = src("s-teien-art");
+    const html = `<div>${block("https://www.teien-art-museum.ne.jp/exhibition/20270116-0328_lithuania/", "愛を紡ぎ、祈りを刻む―リトアニアの手仕事― 開催予定", "2027.1.16 - 2027.3.28")}</div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([["愛を紡ぎ、祈りを刻む―リトアニアの手仕事―", "2027-01-16", "2027-03-28"]]);
+  });
+
+  it("aham.jp はあべのハルカス美術館として登録する", () => {
+    const s = src("s-aham");
+    expect(s.name).toContain("あべのハルカス美術館");
+    expect(venues.find((v) => v.id === s.venue_id)?.pref_code).toBe("27");
+  });
+});
