@@ -1,4 +1,8 @@
 #quiet
-raw:https://www.jvss.jp/ja/events/@@第7回定例研究会
-raw:https://www.osaka-art-museum.jp/@@円山応挙
-raw:https://www.ssocj.jp/event/@@関西支部</a>
+src:s-jvss
+src:s-osaka-art-museum
+https://www.nmao.go.jp/event/eventlist/
+https://www.shigamuseum.jp/gallery-schedule/
+https://www.ssocj.jp/event/2026/
+https://www.momak.go.jp/Japanese/eventCalendar/
+https://www.biwako-hall.or.jp/performance/?view=calendar&date=202701
