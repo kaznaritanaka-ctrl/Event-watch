@@ -72,12 +72,14 @@ def run_once():
             try:
                 pages.append(fetch(url))
                 log(f"  {item['source_id']} {url} -> HTTP {pages[-1]['status']}")
-            except Exception as e:  # 接続できなかったページは送らない
+            except Exception as e:  # 接続できなかったページは 502 として送る（ExpoGraph 側の last_error に残す）
                 log(f"  {item['source_id']} {url} -> 失敗 {e}")
+                if not url.endswith("/robots.txt"):
+                    pages.append({"url": url, "status": 502, "body": ""})
             time.sleep(WAIT)
         if not any(p["status"] == 200 and not p["url"].endswith("/robots.txt") for p in pages):
-            log(f"  {item['source_id']}: 取得できたページが無いので送らない")
-            continue
+            # 取れなかったことも送る。送らないと ExpoGraph からは失敗が見えず、毎時同じ取得を繰り返す
+            log(f"  {item['source_id']}: 取得できたページが無い（失敗として送る）")
         try:
             r = api("/relay/ingest", {"source_id": item["source_id"], "pages": pages})
             log(f"  {item['source_id']}: {r.get('outcome')} 抽出 {r.get('extracted')} 件 {r.get('message') or ''}")
