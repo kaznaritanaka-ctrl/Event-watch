@@ -1,7 +1,3 @@
 #quiet
-raw:https://center9.umin.ac.jp/newlink/@@利用
-raw:https://center9.umin.ac.jp/newlink/@@掲載
-raw:https://center9.umin.ac.jp/newlink/list/@@商用
-raw:https://center9.umin.ac.jp/robots.txt
-raw:https://calendar.google.com/robots.txt
-raw:https://calendar.google.com/calendar/ical/umin.announce%40gmail.com/public/basic.ics@@BEGIN:VEVENT
+https://center9.umin.ac.jp/newlink/list/
+raw:https://center9.umin.ac.jp/newlink/list/@@開催日
