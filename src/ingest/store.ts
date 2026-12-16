@@ -16,6 +16,8 @@ export const PLATFORM_ONLY_CONFIDENCE_CAP = 0.6;
 
 const BASE_CONFIDENCE: Record<string, number> = {
   jsonld: 0.85,
+  // 自治体のイベント情報集約サイト（AI で抽出した二次情報）。platform 扱いなので上限 0.6 で頭打ちになる
+  "aggregator:jsonld": 0.7,
   ics: 0.8,
   doorkeeper: 0.8,
   connpass: 0.8,
@@ -292,6 +294,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   const urlCount = new Map<string, number>();
   for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
   for (const raw of raws) {
+    const rawSourceUrl = httpUrl(raw.sourceUrl) ?? sourceUrl;
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
       res.skipped++;
@@ -304,7 +307,9 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
     }
     seenInBatch.add(batchKey);
 
-    const dup = await findDuplicate(db, ev, !ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
+    // 集約サイトの参照URL は広報誌の PDF など、1 つの URL に多くの催しが載っていることが多いので、URL の一致だけでは同じとみなさない
+    const urlDecides = raw.extractor !== "aggregator:jsonld" && (!ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
+    const dup = await findDuplicate(db, ev, urlDecides);
     let eventId: string;
     if (!dup) {
       // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
@@ -320,14 +325,14 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
         .bind(
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
-          ev.url, sourceUrl, now, ev.confidence,
+          ev.url, rawSourceUrl, now, ev.confidence,
         )
         .run();
       await recordChange(db, eventId, "created", [], now);
       res.created++;
     } else {
       eventId = dup.id;
-      const changed = await mergeInto(db, dup, ev, source, sourceUrl, now);
+      const changed = await mergeInto(db, dup, ev, source, rawSourceUrl, now);
       if (changed) res.updated++;
       else res.unchanged++;
     }
@@ -337,7 +342,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(source_id, event_id) DO UPDATE SET extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
       )
-      .bind(ulid(), source.id, eventId, sourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
+      .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
       .run();
   }
   return res;

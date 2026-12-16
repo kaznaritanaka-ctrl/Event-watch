@@ -10,6 +10,7 @@ import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
@@ -35,6 +36,8 @@ export interface SourceConfig {
   extraPages?: string[];
   /** "relay": 海外から読めないサイト。利用者の NAS など国内の端末が取得して /relay/ingest に送る（Cron では取りに行かない） */
   fetchVia?: "relay";
+  /** kind "sitemap": sitemap.xml から読む個別ページの URL の条件と、1 回に読むページ数 */
+  sitemap?: { include?: string; maxPagesPerRun?: number; refetchAfterDays?: number };
 }
 
 export interface CrawlOutcome {
@@ -44,6 +47,8 @@ export interface CrawlOutcome {
   store?: StoreResult;
   message?: string;
   httpStatus?: number;
+  /** kind "sitemap": まだ読んでいない（または更新された）ページの残り */
+  backlog?: number;
 }
 
 export function dropLongPast(events: RawEvent[], refDate: string, days = 60): RawEvent[] {
@@ -98,6 +103,7 @@ interface ExtractResult {
   /** 1 ページ目が 301/308 で移った先 */
   movedTo?: string;
   pageUrl: string;
+  backlog?: number;
 }
 
 async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
@@ -130,6 +136,8 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
     }
     return { events, hashInput, pageUrl: source.url };
   }
+
+  if (source.kind === "sitemap") return extractSitemapSource(source, cfg, fetcher, env, force);
 
   if (source.kind === "connpass") {
     if (!env.CONNPASS_API_KEY) throw new Error("CONNPASS_API_KEY が未設定");
@@ -220,6 +228,86 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   return { events, hashInput, ...meta, pageUrl: source.url };
 }
 
+interface SitemapCacheRow {
+  url: string;
+  last_modified: string | null;
+  parse_key: string;
+  fetched_at: string;
+}
+
+/**
+ * kind "sitemap": 自治体のイベント情報集約サイトのように、sitemap.xml に個別ページを lastmod 付きで並べるサイト。
+ * 1 回の巡回では、まだ読んでいないページと lastmod が変わったページだけを少しずつ読む（サブリクエストの枠に収める）。
+ * 読んだページは page_cache（last_modified に sitemap の lastmod）に残し、返すのはこの回に読んだページの催しだけ
+ * （保存は差分。sitemap から消えたページの記録は消すが、保存済みの催しは消さない）
+ */
+async function extractSitemapSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force: boolean): Promise<ExtractResult> {
+  const refDate = jstDate();
+  const sm = cfg.sitemap ?? {};
+  const r = await fetcher.get(source.url, undefined, "application/xml,text/xml;q=0.9,*/*;q=0.8");
+  if (r.disallowed) return { events: [], hashInput: "", disallowed: true, pageUrl: source.url };
+  if (!r.body) throw new HttpStatusError(r.status, r.retryAfterSec);
+  const entries = parseSitemap(r.body, sm.include ?? "/events/");
+  const parseKey = await sha256Hex(`${PARSE_VERSION}\n${source.config || ""}`);
+  const cached = new Map(
+    (
+      await env.DB.prepare("SELECT url, last_modified, parse_key, fetched_at FROM page_cache WHERE source_id = ?1").bind(source.id).all<SitemapCacheRow>()
+    ).results.map((c) => [c.url, c]),
+  );
+  // 読む順: 初めてのページ → 抽出の規則が変わったページ → lastmod が変わったページ（前回の取得から refetchAfterDays 日以上たったものだけ。
+  // 集約サイトは表示の更新だけで lastmod が一斉に変わることがあり、毎回すべて読み直すと枠が足りない）
+  const refetchBefore = new Date(Date.now() - (sm.refetchAfterDays ?? 3) * 86400_000).toISOString();
+  const fresh: string[] = [];
+  const reparse: string[] = [];
+  const changed: { url: string; fetchedAt: string }[] = [];
+  for (const e of entries) {
+    const c = cached.get(e.loc);
+    if (!c || force) fresh.push(e.loc);
+    else if (c.parse_key !== parseKey) reparse.push(e.loc);
+    else if (e.lastmod && c.last_modified !== e.lastmod && c.fetched_at < refetchBefore) changed.push({ url: e.loc, fetchedAt: c.fetched_at });
+  }
+  changed.sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt));
+  const todo = [...fresh, ...reparse, ...changed.map((c) => c.url)];
+  const lastmodOf = new Map(entries.map((e) => [e.loc, e.lastmod]));
+
+  const events: RawEvent[] = [];
+  let hashInput = "";
+  let done = 0;
+  const limit = sm.maxPagesPerRun ?? 15;
+  for (const url of todo) {
+    // 同じ回の他のソースのために少し残す
+    if (done >= limit || fetcher.budget.remaining <= 2) break;
+    const p = await fetcher.get(url);
+    done++;
+    if (p.disallowed) continue;
+    const pageEvents = p.body ? extractAggregatorEventPage(p.body, { url, refDate }) : [];
+    const bodyHash = p.body ? await sha256Hex(p.body.replace(/\s+/g, " ")) : `status:${p.status}`;
+    hashInput += bodyHash;
+    events.push(...pageEvents);
+    // 取れなかったページ（404 など）も記録し、lastmod が変わるまで読み直さない
+    await env.DB.prepare(
+      `INSERT INTO page_cache (url, source_id, etag, last_modified, body_hash, events, next_url, parse_key, fetched_at) VALUES (?1, ?2, NULL, ?3, ?4, ?5, NULL, ?6, ?7)
+       ON CONFLICT(url) DO UPDATE SET source_id = excluded.source_id, etag = NULL, last_modified = excluded.last_modified, body_hash = excluded.body_hash, events = excluded.events, next_url = NULL, parse_key = excluded.parse_key, fetched_at = excluded.fetched_at`,
+    )
+      .bind(url, source.id, lastmodOf.get(url) ?? null, bodyHash, JSON.stringify(pageEvents).slice(0, PAGE_CACHE_MAX_CHARS), parseKey, nowIso())
+      .run();
+  }
+  // sitemap から消えたページ（終わった催しなど）の記録を消す
+  if (entries.length) {
+    await env.DB.prepare("DELETE FROM page_cache WHERE source_id = ?1 AND url NOT IN (SELECT value FROM json_each(?2))")
+      .bind(source.id, JSON.stringify(entries.map((e) => e.loc)))
+      .run();
+  }
+  return {
+    events: dropLongPast(events, refDate),
+    hashInput,
+    httpStatus: r.status,
+    notModified: done === 0,
+    pageUrl: source.url,
+    backlog: todo.length - done,
+  };
+}
+
 async function fetcherGetWithHeader(fetcher: Fetcher, url: string, headers: Record<string, string>): Promise<string | null> {
   const r = await fetcher.get(url, undefined, "application/json", headers);
   return r.body;
@@ -234,9 +322,11 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
   let outcome: CrawlOutcome;
   let movedTo: string | null = null;
   let httpError: HttpStatusError | null = null;
+  let backlog: number | undefined;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
     movedTo = r.movedTo ?? null;
+    backlog = r.backlog;
     if (r.disallowed) {
       outcome = { sourceId: source.id, outcome: "robots_disallowed", extracted: 0, message: "robots.txt で禁止" };
       await env.DB.prepare("UPDATE sources SET robots_status = 'disallowed' WHERE id = ?1").bind(source.id).run();
@@ -245,7 +335,7 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
     } else {
       // 分類や抽出の規則を変えたら PARSE_VERSION を上げる。ページが前回と同じでも一度は読み直して保存し直す
       const hash = await sha256Hex(`${PARSE_VERSION}\n${r.hashInput}`);
-      if (hash === source.content_hash) {
+      if (hash === source.content_hash && source.kind !== "sitemap") {
         outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: r.httpStatus };
       } else {
         const lookup = await loadLookup(env.DB);
@@ -273,7 +363,9 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
   // 続けて変化の無かった回数。保存して何も変わらなかった回も「変化なし」と数える（本文の飾りだけが変わるページのため）
   const changed = outcome.outcome === "ok" && (outcome.store ? outcome.store.created + outcome.store.updated > 0 : true);
   const streak = failed ? source.unchanged_streak ?? 0 : changed ? 0 : (source.unchanged_streak ?? 0) + 1;
-  const hours = nextIntervalHours(source, { failed, failures, streak, httpStatus: httpError?.status, retryAfterSec: httpError?.retryAfterSec });
+  if (backlog !== undefined) outcome.backlog = backlog;
+  // 読み残しのある sitemap ソースは、次の回（1 時間後）に続きを読む
+  const hours = !failed && backlog ? 1 : nextIntervalHours(source, { failed, failures, streak, httpStatus: httpError?.status, retryAfterSec: httpError?.retryAfterSec });
   const next = new Date(Date.now() + hours * 3600 * 1000).toISOString();
   if (httpError && BLOCKED_STATUSES.has(httpError.status)) console.warn(JSON.stringify({ alert: "http_blocked", source: source.id, status: httpError.status }));
   if (movedTo && movedTo !== source.moved_to) console.warn(JSON.stringify({ alert: "moved_permanently", source: source.id, from: source.url, to: movedTo }));
@@ -344,21 +436,29 @@ function isRenderSource(s: SourceRow): boolean {
 /** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証） */
 export const PARSE_VERSION = 3;
 
-export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer } = {}): Promise<CrawlOutcome[]> {
+/** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
+export const SITEMAP_CRON = "47 * * * *";
+
+export async function runScheduledCrawl(
+  env: Env,
+  opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; only?: "sitemap" | "regular" } = {},
+): Promise<CrawlOutcome[]> {
   const limit = Number(env.SOURCES_PER_RUN ?? "8");
+  const kindFilter = opts.only === "sitemap" ? "AND kind = 'sitemap'" : opts.only === "regular" ? "AND kind != 'sitemap'" : "";
   // 中継（NAS）のソースは Cron では取りに行かないので、件数の枠を使わせない。
   // 以前は LIMIT の中に入っていて、NAS が取れない間ずっと枠を占め、通常の巡回が 1 時間に数件しか進まなかった
   const due = (
     await env.DB.prepare(
       `SELECT * FROM sources WHERE status = 'active' AND tos_status != 'ng' AND (next_fetch_at IS NULL OR next_fetch_at <= ?1)
-       AND COALESCE(config, '') NOT LIKE '%"fetchVia"%'
+       AND COALESCE(config, '') NOT LIKE '%"fetchVia"%' ${kindFilter}
        ORDER BY priority ASC, COALESCE(next_fetch_at, '') ASC LIMIT ?2`,
     )
       .bind(nowIso(), limit)
       .all<SourceRow>()
   ).results;
   // 30 日使われなかったページの記録（過ぎた月のページなど）を消す
-  await env.DB.prepare("DELETE FROM page_cache WHERE fetched_at < ?1").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run();
+  // sitemap のソースの記録は lastmod で管理し、sitemap から消えたときに消す（古いだけで消すと読み直しになる）
+  await env.DB.prepare("DELETE FROM page_cache WHERE fetched_at < ?1 AND source_id NOT IN (SELECT id FROM sources WHERE kind = 'sitemap')").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run();
   // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
   const budget = { remaining: 45 };
   const out: CrawlOutcome[] = [];

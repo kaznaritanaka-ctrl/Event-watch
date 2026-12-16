@@ -4,7 +4,7 @@
 import type { Env } from "./env";
 import { handleApi, json } from "./api/routes";
 import { handleMcp } from "./mcp";
-import { runScheduledCrawl, crawlSource } from "./ingest/crawl";
+import { runScheduledCrawl, crawlSource, SITEMAP_CRON } from "./ingest/crawl";
 import { relayPlan, relayIngest, relayOutline, RelayError } from "./ingest/relay";
 import type { SourceRow } from "./db";
 
@@ -97,7 +97,9 @@ export default {
     return res ?? json({ error: { status: 404, message: "not found" } }, 404);
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runScheduledCrawl(env).then(() => undefined));
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // 自治体のイベント情報集約サイト（sitemap）は別の Cron で回す。Workers 無料プランのサブリクエスト上限は 1 回の実行ごとなので、枠が倍になる
+    const only = controller.cron === SITEMAP_CRON ? "sitemap" : "regular";
+    ctx.waitUntil(runScheduledCrawl(env, { only }).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;
