@@ -92,7 +92,12 @@ export function classify(input: ClassifyInput): ClassifyResult {
   }
 
   const tops = [...scores].filter(([g]) => !BY_ID.get(g)?.parent_id).sort((a, b) => b[1] - a[1]);
-  if (tops.length === 0 || tops[0][1] < 1) return { genres: [], primary: null, audience: null };
+  if (tops.length === 0 || tops[0][1] < 1) {
+    // 題名から分類できないとき（コンサートの題名がアーティスト名だけ、など）は、会場の既定ジャンル（Zepp なら音楽、美術館なら美術）にする
+    const fallback = (input.venueGenres ?? []).filter((g) => BY_ID.has(g));
+    if (fallback.length === 0) return { genres: [], primary: null, audience: null };
+    return { genres: fallback, primary: fallback[0], audience: "general" };
+  }
 
   const best = tops[0][1];
   // 1 位と僅差の大分類は併記する（学会併設展示など）
