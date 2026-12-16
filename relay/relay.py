@@ -16,6 +16,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = os.environ.get("EXPOGRAPH_URL", "https://event.ai-investment-research.net").rstrip("/")
@@ -30,6 +31,24 @@ def log(*a):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
 
 
+class SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """リダイレクトは同じオリジン（スキーム＋ホスト＋ポート）のときだけたどる。
+
+    別オリジンへの転送を許すと、取得先サイトの転送で NAS の内側や別サイトへ
+    取りに行くことになり、付けている Authorization ヘッダーも渡ってしまう。
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+opener = urllib.request.build_opener(SameOriginRedirectHandler())
+
+
 def api(path, body=None):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method="POST" if data else "GET")
@@ -37,7 +56,7 @@ def api(path, body=None):
     req.add_header("User-Agent", "ExpoGraphRelay/0.1")
     if data:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with opener.open(req, timeout=120) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
@@ -57,8 +76,10 @@ def decode(raw, content_type):
 def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.8", "Accept-Language": "ja,en;q=0.5"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return {"url": url, "status": r.status, "body": decode(r.read(3_000_000), r.headers.get("Content-Type"))}
+        with opener.open(req, timeout=30) as r:
+            # 送るのは要求した URL ではなく、リダイレクト後に実際に取れた URL。
+            # ExpoGraph 側のオリジン検査が、転送で化けた先にも効くようにするため
+            return {"url": r.geturl(), "status": r.status, "body": decode(r.read(3_000_000), r.headers.get("Content-Type"))}
     except urllib.error.HTTPError as e:
         return {"url": url, "status": e.code, "body": ""}
 

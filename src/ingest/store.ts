@@ -142,6 +142,14 @@ export interface NormalizedEvent {
   confidence: number;
 }
 
+/** 収集した URL は、スキームが書かれている場合は http(s) だけを残す（javascript: などを公開ページのリンクにしない） */
+function httpUrl(u: string | null | undefined): string | null {
+  if (!u) return null;
+  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(u.trim());
+  if (m && m[1].toLowerCase() !== "http" && m[1].toLowerCase() !== "https") return null;
+  return u;
+}
+
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
@@ -213,7 +221,7 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     organizer_name: orgLabel,
     pref_code: pref,
     city_code: venue?.city_code ?? null,
-    url: raw.url ?? null,
+    url: httpUrl(raw.url),
     confidence,
   };
 }

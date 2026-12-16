@@ -338,6 +338,11 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
     },
   };
   const batch = Array.isArray(payload);
+  // バッチで大量のツール呼び出しを同時実行させない（書き込み系ツールへの増幅を防ぐ）
+  const MAX_BATCH = 10;
+  if (batch && payload.length > MAX_BATCH) {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `batch is too large (max ${MAX_BATCH})` } }, { status: 400, headers: CORS_HEADERS });
+  }
   const msgs = batch ? payload : [payload];
   const results = (await Promise.all(msgs.map((m: any) => handleRpc(m, ctx)))).filter((r) => r !== null);
   if (results.length === 0) return new Response(null, { status: 202, headers: CORS_HEADERS });

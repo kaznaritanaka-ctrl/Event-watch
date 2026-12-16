@@ -445,9 +445,12 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(out.outcome).toBe("ok");
     const body: any = await (await call("/v1/events?q=関西ものづくりワールド&from=2027-01-01")).json();
     expect(body.items[0].venue.id).toBe("v-intex-osaka");
-    const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline")).json();
+    // relay-outline は保存したページの生データが読めるので、トークンなしでは開けない
+    const noauth = await call("/v1/sources/s-intex-osaka/relay-outline");
+    expect(noauth.status).toBe(401);
+    const outline: any = await (await call("/v1/sources/s-intex-osaka/relay-outline", { headers: auth })).json();
     expect(outline.items[0].outline).toContain("関西ものづくりワールド2027");
-    const sel: any = await (await call("/v1/sources/s-intex-osaka/relay-outline?select=.event-ttl&url=" + encodeURIComponent("https://www.intex-osaka.com/"))).json();
+    const sel: any = await (await call("/v1/sources/s-intex-osaka/relay-outline?select=.event-ttl&url=" + encodeURIComponent("https://www.intex-osaka.com/"), { headers: auth })).json();
     expect(sel.items).toHaveLength(1);
     expect(sel.items[0].outline).toBe('h3.event-ttl "関西ものづくりワールド2027"');
     // 一覧を JavaScript で読み込むページのため、スクリプトとデータの取得先らしい URL も出す
@@ -458,7 +461,7 @@ describe("中継取得（NAS など国内の端末から）", () => {
       headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({ source_id: "s-csj", pages: [{ url: "https://www.chemistry.or.jp/js/kagakukai.js", status: 200, body: 'var u = "/event/calendar/data/" + ym + ".json"; $.get("/cgi-bin/calendar.php?y=" + y);' }] }),
     });
-    const js: any = await (await call("/v1/sources/s-csj/relay-outline")).json();
+    const js: any = await (await call("/v1/sources/s-csj/relay-outline", { headers: auth })).json();
     expect(js.items.find((i: any) => i.url.endsWith("kagakukai.js")).scripts).toEqual(["js /event/calendar/data/", "js .json", "js /cgi-bin/calendar.php?y="]);
     // 取り込んだソースは次の時期まで plan に出ない（all=1 なら出る）
     const plan: any = await (await call("/relay/plan", { headers: auth })).json();
