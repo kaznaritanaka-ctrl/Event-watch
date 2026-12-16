@@ -1,2 +1,2 @@
 #quiet
-src:s-osaka-art-museum
+src:s-k-arena
