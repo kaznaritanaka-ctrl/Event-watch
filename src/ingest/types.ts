@@ -17,10 +17,12 @@ export interface RawEvent {
   /** カテゴリ表示など、分類の手がかり */
   hints?: string[];
   externalId?: string;
+  /** 出典のページ（1 件ごとに別のページから読むソース用。無ければソースの URL） */
+  sourceUrl?: string;
   attendanceMode?: "offline" | "online" | "mixed";
   status?: "scheduled" | "cancelled" | "postponed";
   admission?: "free" | "paid" | "registration" | "invitation" | "unknown";
-  /** 抽出器の名前（jsonld / ics / rss / doorkeeper / connpass / html:table / html:blocks） */
+  /** 抽出器の名前（jsonld / ics / rss / doorkeeper / connpass / html:table / html:blocks / aggregator:jsonld） */
   extractor: string;
 }
 

@@ -16,6 +16,7 @@ Cloudflare Workers の 1 つの Worker と D1 だけで動きます。
 | --- | --- |
 | `fetch` ハンドラー | REST API、iCal、MCP（`/mcp`）、`llms.txt`、`openapi.json`、簡易一覧ページ（`/`） |
 | `scheduled` ハンドラー（毎時 17 分） | 巡回期限の来たソースを優先度順に処理する。1 回のサブリクエストは 45 回まで（Workers 無料プランの上限 50 に収める） |
+| `scheduled` ハンドラー（毎時 47 分） | 自治体のイベント情報集約サイト（kind `sitemap`）だけを回す。sitemap.xml の lastmod を見て、新しいページと更新されたページを 1 ソース 15 件ずつ読む（通常の巡回とは別の枠） |
 | D1 | 会場・主催者・イベント・観測（来歴）・変更履歴・ウォッチ・ソース・robots.txt のキャッシュ |
 
 設計書にある Queues、Durable Objects、R2、KV、Vectorize、Browser Rendering、Workers AI は MVP では使っていません。ソースが数十件の規模では Cron の中で順番に処理すれば足りるためです。会場数が増えたら Queues とドメインごとの Durable Object に分けます。

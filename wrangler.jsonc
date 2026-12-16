@@ -15,7 +15,7 @@
     }
   ],
   // 毎時 1 回、巡回期限の来たソースを少しずつ処理する（1 回あたりのサブリクエスト数を抑えるため）
-  "triggers": { "crons": ["17 * * * *"] },
+  "triggers": { "crons": ["17 * * * *", "47 * * * *"] },
   "vars": {
     // 公開 URL（llms.txt、OpenAPI、iCal の URL 生成に使う）。デプロイ先が決まったら変更する
     "PUBLIC_BASE_URL": "http://localhost:8787",
