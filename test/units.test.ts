@@ -27,6 +27,13 @@ describe("ジャンル分類", () => {
     const r = classify({ name: "Kitchen Fair" });
     expect(r.genres).not.toContain("business.it-dx");
   });
+  it("題名から分類できないときは会場の既定ジャンルにする（アーティスト名だけのコンサート）", () => {
+    expect(classify({ name: "ちゃんみな", venueGenres: ["music"] })).toEqual({ genres: ["music"], primary: "music", audience: "general" });
+    expect(classify({ name: "ちゃんみな" }).genres).toEqual([]);
+  });
+  it("題名で分類できるときは会場の既定ジャンルより題名を優先する", () => {
+    expect(classify({ name: "関西ものづくりワールド2027 設計・製造ソリューション展", venueGenres: ["music"] }).genres[0]).toBe("business");
+  });
   it("主催者の性格を事前情報にする", () => {
     const r = classify({ name: "第88回 秋季講演会", organizerGenres: ["academic"] });
     expect(r.genres[0]).toBe("academic");
