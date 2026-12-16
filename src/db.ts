@@ -86,6 +86,8 @@ export interface EventRow {
   sequence: number;
   created_at: string;
   updated_at: string;
+  /** 公開せずに保留している理由（long_period: 会期が 1 年を超え、別のサイトで確認できていない） */
+  hold_reason?: string | null;
 }
 
 export interface AreaRow {

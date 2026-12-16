@@ -428,9 +428,9 @@ async function sourcesReport(env: Env) {
     by_region[reg] ??= count([]);
   }
   for (const reg of Object.keys(by_region)) by_region[reg] = count(venueRows.filter((r) => regionOf(prefOfVenue.get(r.venue_id!)) === reg));
-  const events = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE end_date >= ?1 AND NOT (pref_code IS NULL AND attendance_mode != 'online')").bind(jstDate()).first<number>("n");
-  // 会場未定で保留中（公開の検索には出さない。?pending=only で見られる）
-  const pendingEvents = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE end_date >= ?1 AND pref_code IS NULL AND attendance_mode != 'online'").bind(jstDate()).first<number>("n");
+  const events = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE end_date >= ?1 AND NOT ((pref_code IS NULL AND attendance_mode != 'online') OR hold_reason IS NOT NULL)").bind(jstDate()).first<number>("n");
+  // 保留中: 会場未定、または会期 1 年超で未確認（公開の検索には出さない。?pending=only で見られる）
+  const pendingEvents = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE end_date >= ?1 AND ((pref_code IS NULL AND attendance_mode != 'online') OR hold_reason IS NOT NULL)").bind(jstDate()).first<number>("n");
   // 会場マスタのうち、巡回中の一覧がある会場の数
   const activeVenueIds = new Set(rows.filter((r) => r.venue_id && r.status === "active").map((r) => r.venue_id));
   const venues = { total: prefOfVenue.size, crawled: [...prefOfVenue.keys()].filter((id) => activeVenueIds.has(id)).length };

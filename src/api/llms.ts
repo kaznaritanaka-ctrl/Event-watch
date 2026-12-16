@@ -25,7 +25,7 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 ## API
 
 - [OpenAPI 定義](${base}/openapi.json): REST API の全仕様
-- [イベント検索](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, q, min_confidence, updated_since, pending（会場未定で保留中のもの: include / only）, cursor
+- [イベント検索](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, q, min_confidence, updated_since, pending（会場未定、または会期 1 年超で未確認のため保留中のもの: include / only）, cursor
 - [iCal で検索結果を取る](${base}/v1/events.ics?area=jp-kansai&genre=academic): カレンダーにそのまま読み込める
 - [エリア一覧](${base}/v1/taxonomy/areas)
 - [ジャンル一覧](${base}/v1/taxonomy/genres)

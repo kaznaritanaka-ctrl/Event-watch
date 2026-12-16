@@ -207,7 +207,8 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
   const includeCancelled = p.include_cancelled === "true" || p.include_cancelled === "1" || !!p.updated_since;
   if (!includeCancelled) where.push(`e.status != 'cancelled'`);
   // 会場未定で保留中のもの（府県が無く、オンライン開催でもない）は、求められたときだけ出す
-  const PENDING = `(e.pref_code IS NULL AND e.attendance_mode != 'online')`;
+  // 保留: 会場・府県が未定のもの、または会期が 1 年を超えていて別のサイトで確認できていないもの（hold_reason）
+  const PENDING = `((e.pref_code IS NULL AND e.attendance_mode != 'online') OR e.hold_reason IS NOT NULL)`;
   const pending = p.pending ?? "exclude";
   if (pending === "exclude") where.push(`NOT ${PENDING}`);
   else if (pending === "only") where.push(PENDING);

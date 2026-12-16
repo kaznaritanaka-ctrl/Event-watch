@@ -237,6 +237,12 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   };
 }
 
+/** 会期が 1 年を超えるか。元のサイトの記載誤り（終了年の書き間違い）が多いので、別のサイトで確認できるまで公開しない */
+export const LONG_PERIOD_DAYS = 365;
+export function isLongPeriod(start: string, end: string): boolean {
+  return (Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400_000 > LONG_PERIOD_DAYS;
+}
+
 /** 重複判定。誤統合（別の展示会が消える）は誤分割より害が大きいので、閾値は高めにする */
 export function isSameEvent(a: Pick<EventRow, "url" | "venue_id" | "venue_name" | "organizer_id" | "normalized_name" | "start_date" | "end_date" | "start_time">, b: NormalizedEvent, opts: { urlDecides?: boolean } = {}): boolean {
   const overlap = a.start_date <= b.end_date && b.start_date <= a.end_date;
@@ -321,13 +327,13 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
              start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
-             url, source_url, fetched_at, confidence, sequence, created_at, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24)`,
+             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26)`,
         )
         .bind(
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
-          ev.url, rawSourceUrl, now, ev.confidence,
+          ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null,
         )
         .run();
       await recordChange(db, eventId, "created", [], now);
@@ -420,6 +426,24 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
   }
   // 会場未定で保留していたものに府県が分かったら公開に回る。差分の取得（updated_since）で拾えるよう変更として扱う
   if (!cur.pref_code && ev.pref_code) changed.push("pref_code");
+  // 会期 1 年超の保留: 別のサイトで確認できたら解く。確認した側の会期が 1 年以内なら、そちらの会期を採る（記載誤りの訂正）
+  const curHeld = cur.hold_reason === "long_period";
+  if (curHeld && corroborated && !isLongPeriod(ev.start_date, ev.end_date)) {
+    for (const k of ["start_date", "end_date", "start_time", "end_time"] as const) {
+      if (ev[k] !== (cur as any)[k] && (ev[k] !== null || k.endsWith("_time"))) {
+        next[k] = ev[k];
+        if (!changed.includes(k)) changed.push(k);
+      }
+    }
+  }
+  const finalStart = (next.start_date as string | undefined) ?? cur.start_date;
+  const finalEnd = (next.end_date as string | undefined) ?? cur.end_date;
+  const hold = isLongPeriod(finalStart, finalEnd) && !corroborated ? "long_period" : null;
+  if ((cur.hold_reason ?? null) !== hold) {
+    next.hold_reason = hold;
+    // 公開に回る（または外れる）ので、差分の取得で拾えるよう変更として扱う
+    changed.push("hold_reason");
+  }
   // 中止・延期は照合度にかかわらず反映する
   if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {
     next.status = ev.status;
