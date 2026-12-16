@@ -1,14 +1,4 @@
 #quiet
-https://www.jvss.jp/ja/events/
-https://www.welcome-fukuoka.or.jp/schedule/
-https://www.scj.go.jp/ja/event/public.html
-https://www.electrochem.jp/post_event/
-https://www.biwako-hall.or.jp/performance/
-https://www.osaka-u.ac.jp/ja/event
-https://www.shigamuseum.jp/exhibition/
-https://www.osaka-art-museum.jp/
-https://www.axes.or.jp/event_calendar/index.php
-https://www.ssocj.jp/event/
-https://www.jsce.or.jp/event/
-https://www.nmao.go.jp/exhibition/
-https://www.momak.go.jp/
+raw:https://www.jvss.jp/ja/events/@@第7回定例研究会
+raw:https://www.osaka-art-museum.jp/@@円山応挙
+raw:https://www.ssocj.jp/event/@@関西支部</a>
