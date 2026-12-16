@@ -11,6 +11,17 @@ export interface EventPageOptions {
 
 const STATUS_LABEL: Record<string, string> = { cancelled: "中止", postponed: "延期" };
 
+/** 保存済みの URL でも http(s) 以外はリンクにしない（取り込み時の検証をすり抜けた過去の行への防御） */
+function safeHttpUrl(u: string | null): string | null {
+  if (!u) return null;
+  try {
+    const p = new URL(u).protocol;
+    return p === "http:" || p === "https:" ? u : null;
+  } catch {
+    return null;
+  }
+}
+
 export function eventDescription(e: EventWithVenue): string {
   const org = e.o_name ?? e.organizer_name;
   const g = genreNames(e, 2).join("・");
@@ -47,7 +58,7 @@ ${status ? `<p class="chip warn">${h(status)}</p>` : ""}
 <h1>${h(e.name)}</h1>
 <table class="facts">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>
 <p class="actions">
-${e.url ? `<a class="btn primary" href="${h(e.url)}" rel="noopener">公式ページ</a>` : ""}
+${safeHttpUrl(e.url) ? `<a class="btn primary" href="${h(safeHttpUrl(e.url)!)}" rel="noopener">公式ページ</a>` : ""}
 <a class="btn" href="${h(googleCalendarUrl(e))}" rel="noopener">Google カレンダーに追加</a>
 <a class="btn" href="${base}/v1/events/${h(e.id)}.ics?download=1">カレンダーに登録（.ics）</a>
 <a class="btn" href="${h(lineUrl)}" target="_blank" rel="noopener noreferrer">LINEで送る</a>

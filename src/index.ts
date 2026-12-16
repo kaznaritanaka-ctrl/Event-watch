@@ -82,8 +82,15 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/relay/")) return handleRelay(req, env, url);
     // 中継で受け取ったページの骨組み（会場の公開ページの構造だけ。パーサーの設定を決めるため）
+    // 保存したページの構造と生データが読めるので、中継トークンか管理トークンが必要
     const m = url.pathname.match(/^\/v1\/sources\/([\w-]+)\/relay-outline$/);
-    if (m && req.method === "GET") return json({ items: await relayOutline(env, m[1], { select: url.searchParams.get("select") ?? undefined, url: url.searchParams.get("url") ?? undefined }) });
+    if (m && req.method === "GET") {
+      const tokens = [env.RELAY_TOKEN, env.ADMIN_TOKEN].filter((t): t is string => !!t);
+      if (tokens.length === 0) return json({ error: { status: 404, message: "not found" } }, 404);
+      const auth = req.headers.get("Authorization");
+      if (!tokens.some((t) => auth === `Bearer ${t}`)) return json({ error: { status: 401, message: "unauthorized" } }, 401);
+      return json({ items: await relayOutline(env, m[1], { select: url.searchParams.get("select") ?? undefined, url: url.searchParams.get("url") ?? undefined }) });
+    }
     if (url.pathname === "/mcp") return handleMcp(req, env);
     if (url.pathname.startsWith("/admin/")) return handleAdmin(req, env, url);
     const res = await handleApi(req, env);

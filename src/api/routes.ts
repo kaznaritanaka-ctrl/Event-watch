@@ -259,6 +259,11 @@ route("GET", "/v1/taxonomy/genres", async (_req, _env, _p, url) => {
 
 // ---------- ウォッチ（保存検索） ----------
 
+const WATCH_PER_SENDER_PER_DAY = 20;
+const WATCH_PER_DAY = 500;
+const WATCH_VALUE_MAX = 200;
+const WATCH_QUERY_MAX = 4000;
+
 route("POST", "/v1/watches", async (req, env) => {
   let body: any;
   try {
@@ -272,13 +277,29 @@ route("POST", "/v1/watches", async (req, env) => {
     const v = body?.query?.[k];
     if (v !== undefined && v !== null && v !== "") query[k] = String(v);
   }
+  // 巨大な条件をそのまま保存させない（1 件で D1 の容量を埋める行を作らせない）
+  for (const [k, v] of Object.entries(query)) {
+    if ((v as string).length > WATCH_VALUE_MAX) return error(400, `query.${k} は ${WATCH_VALUE_MAX} 文字までです`);
+  }
+  const queryJson = JSON.stringify(query);
+  if (queryJson.length > WATCH_QUERY_MAX) return error(400, `query 全体は ${WATCH_QUERY_MAX} 文字までです`);
   // 条件が正しいか、検索を 1 回走らせて確かめる
   await searchEvents(env.DB, { ...query, limit: "1" });
+  // 作成数の上限（feedback と同じ送信元ハッシュの仕組み）
+  const now = nowIso();
+  const day = now.slice(0, 10);
+  const sender = await senderHash(req, env, day);
+  const counts = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN sender_hash = ?2 THEN 1 ELSE 0 END) AS mine FROM watches WHERE created_at >= ?1",
+  )
+    .bind(`${day}T00:00:00`, sender)
+    .first<{ total: number; mine: number | null }>();
+  if ((counts?.mine ?? 0) >= WATCH_PER_SENDER_PER_DAY || (counts?.total ?? 0) >= WATCH_PER_DAY) return error(429, "本日のウォッチ作成数の上限に達しました。明日もう一度お試しください");
   const id = ulid();
   const token = randomToken();
   const name = String(body?.name ?? "ExpoGraph ウォッチ").slice(0, 100);
   const mode = body?.ical_mode === "first_day" ? "first_day" : "all_days";
-  await env.DB.prepare("INSERT INTO watches (id, token, name, query, ical_mode, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id, token, name, JSON.stringify(query), mode, nowIso()).run();
+  await env.DB.prepare("INSERT INTO watches (id, token, name, query, ical_mode, created_at, sender_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").bind(id, token, name, queryJson, mode, now, sender).run();
   const base = baseUrl(env, req);
   return json(
     {
@@ -589,10 +610,11 @@ export async function handleApi(req: Request, env: Env): Promise<Response | null
     if (!m) continue;
     if (r.method !== req.method && !(r.method === "GET" && req.method === "HEAD")) continue;
     const params: Record<string, string> = {};
-    r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
     try {
+      r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
       return await r.handler(req, env, params, url);
     } catch (e) {
+      if (e instanceof URIError) return error(400, "URL のエンコードが不正です");
       if (e instanceof BadRequest) return error(400, e.message);
       console.error(e);
       return error(500, "internal error");

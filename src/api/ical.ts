@@ -3,7 +3,7 @@ import type { EventWithVenue } from "./search";
 import { addDays } from "../lib/time";
 
 function esc(s: string): string {
-  return s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  return s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
 
 /** 75 オクテットで折り返す（UTF-8 の文字の途中では切らない） */
@@ -75,7 +75,7 @@ export function buildIcal(events: EventWithVenue[], opts: IcalOptions): string {
     const loc = [e.v_name ?? e.venue_name, e.hall, e.v_address].filter(Boolean).join(" ");
     if (loc) lines.push(`LOCATION:${esc(loc)}`);
     if (e.v_lat !== null && e.v_lng !== null) lines.push(`GEO:${e.v_lat};${e.v_lng}`);
-    if (e.url) lines.push(`URL:${e.url}`);
+    if (e.url) lines.push(`URL:${e.url.replace(/[\r\n]/g, "")}`);
     lines.push(`DESCRIPTION:${esc(`${e.summary ?? ""}\n出典: ${e.source_url}\n${opts.base}/v1/events/${e.id}`)}`);
     lines.push(`STATUS:${e.status === "cancelled" ? "CANCELLED" : e.status === "postponed" ? "TENTATIVE" : "CONFIRMED"}`);
     lines.push("TRANSP:TRANSPARENT");
