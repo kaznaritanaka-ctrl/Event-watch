@@ -467,6 +467,19 @@ describe("中継取得（NAS など国内の端末から）", () => {
     expect(all.items.map((i: any) => i.source_id)).toContain("s-intex-osaka");
   });
 
+  it("NAS が取れなかった（403 など）ことを送ると、ソースの last_error に残る", async () => {
+    const res = await call("/relay/ingest", {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ source_id: "s-ipsj", pages: [{ url: "https://www.ipsj.or.jp/", status: 403, body: "" }] }),
+    });
+    const out: any = await res.json();
+    expect(out.outcome).not.toBe("ok");
+    const row: any = await env.DB.prepare("SELECT last_error, next_fetch_at FROM sources WHERE id = 's-ipsj'").first();
+    expect(row.last_error).toContain("403");
+    expect(row.next_fetch_at).not.toBeNull();
+  });
+
   it("ソースのサイト以外のページや、中継でないソースは受け取らない", async () => {
     const post = (b: unknown) => call("/relay/ingest", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(b) });
     expect((await post({ source_id: "s-intex-osaka", pages: [{ url: "https://evil.example/", status: 200, body: "x" }] })).status).toBe(400);
@@ -478,5 +491,15 @@ describe("中継取得（NAS など国内の端末から）", () => {
     const log: string[] = [];
     await runScheduledCrawl(env, { fetchFn: fakeFetch({}, log), sleep: noSleep });
     expect(log.some((u) => u.includes("intex-osaka"))).toBe(false);
+  });
+
+  it("中継のソースは Cron の件数の枠を使わない（取れない中継ソースがあっても通常の巡回が進む）", async () => {
+    // 中継のソースを最優先にしておく（修正前はこれが枠の 1 件を取り、何も巡回しなかった）
+    await env.DB.prepare("UPDATE sources SET next_fetch_at = NULL, priority = -1 WHERE id = 's-intex-osaka'").run();
+    await env.DB.prepare("UPDATE sources SET next_fetch_at = NULL WHERE id = 's-gco-calendar'").run();
+    const log: string[] = [];
+    await runScheduledCrawl({ ...env, SOURCES_PER_RUN: "1" } as typeof env, { fetchFn: fakeFetch({}, log), sleep: noSleep });
+    expect(log.some((u) => u.includes("intex-osaka"))).toBe(false);
+    expect(log.length).toBeGreaterThan(0);
   });
 });

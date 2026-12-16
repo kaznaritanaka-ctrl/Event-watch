@@ -232,9 +232,12 @@ function isRenderSource(s: SourceRow): boolean {
 
 export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer } = {}): Promise<CrawlOutcome[]> {
   const limit = Number(env.SOURCES_PER_RUN ?? "8");
+  // 中継（NAS）のソースは Cron では取りに行かないので、件数の枠を使わせない。
+  // 以前は LIMIT の中に入っていて、NAS が取れない間ずっと枠を占め、通常の巡回が 1 時間に数件しか進まなかった
   const due = (
     await env.DB.prepare(
       `SELECT * FROM sources WHERE status = 'active' AND tos_status != 'ng' AND (next_fetch_at IS NULL OR next_fetch_at <= ?1)
+       AND COALESCE(config, '') NOT LIKE '%"fetchVia"%'
        ORDER BY priority ASC, COALESCE(next_fetch_at, '') ASC LIMIT ?2`,
     )
       .bind(nowIso(), limit)
