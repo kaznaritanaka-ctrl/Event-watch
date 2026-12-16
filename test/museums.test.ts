@@ -58,8 +58,16 @@ describe("2026-12-15 追加の会場", () => {
     expect(s.config.months.template).toContain("{yyyy}/{mm}");
   });
 
-  it("UMIN のカレンダーは商用利用を断っているので巡回しない", () => {
-    expect(src("s-umin-calendar").status).toBe("paused");
-    expect(src("s-umin-calendar").tos_status).toBe("ng");
+  it("UMIN の掲載一覧: 開催日の行から会期を読む", () => {
+    const s = src("s-umin-calendar");
+    const html = `<div class="article"><h4><a href=https://www.pmda.go.jp/rs-std-jp/symposia/0035.html class="siteTitle-font-size">【第13回RS研究会】「バイオシミラー開発について」</a></h4>
+      <p class="sub-item"> 開催日：\n 2027年1月28日\n</p><p class="sub-item">1/27 締切の事前登録が必要です</p></div><br>
+      <div class="article"><h4><a href=https://jbbs42.umin.jp/ class="siteTitle-font-size">第42回日本生体磁気学会大会</a></h4>
+      <p class="sub-item"> 開催日：\n 2027年6月18日 ～ 2027年6月19日\n</p></div>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.url])).toEqual([
+      ["【第13回RS研究会】「バイオシミラー開発について」", "2027-01-28", "2027-01-28", "https://www.pmda.go.jp/rs-std-jp/symposia/0035.html"],
+      ["第42回日本生体磁気学会大会", "2027-06-18", "2027-06-19", "https://jbbs42.umin.jp/"],
+    ]);
   });
 });
