@@ -3,12 +3,13 @@
 //   blocks : 日付と題名のリンクを含む繰り返しの塊を探す
 // 会場ごとの設定（CalendarConfig）でセレクタを指定すれば、推測より優先する。
 import { parse, HTMLElement, Node } from "node-html-parser";
+import { extractDayList } from "./daylist";
 import type { RawEvent, ExtractContext } from "../types";
 import { parseDateRange, contextFromUrl, type DateContext } from "../dates";
 import { cleanText } from "../../lib/text";
 
 export interface CalendarConfig {
-  mode?: "auto" | "table" | "blocks" | "selectors";
+  mode?: "auto" | "table" | "blocks" | "selectors" | "daylist";
   /** selectors モード: 1 件を囲む要素 */
   itemSelector?: string;
   nameSelector?: string;
@@ -414,7 +415,8 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   const root = parse(html, { blockTextElements: { script: false, style: false, noscript: false } });
   const mode = cfg.mode ?? "auto";
   let events: RawEvent[] = [];
-  if (mode === "selectors") events = extractWithSelectors(root, cfg, ctx);
+  if (mode === "daylist") events = extractDayList(html, ctx);
+  else if (mode === "selectors") events = extractWithSelectors(root, cfg, ctx);
   else if (mode === "table") events = extractTables(root, ctx);
   else if (mode === "blocks") events = extractBlocks(root, ctx);
   else {

@@ -23,6 +23,7 @@ const BASE_CONFIDENCE: Record<string, number> = {
   connpass: 0.8,
   "html:table": 0.75,
   "html:selectors": 0.75,
+  "html:daylist": 0.75,
   "json:list": 0.8,
   "html:blocks": 0.65,
   rss: 0.5,
