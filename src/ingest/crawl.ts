@@ -175,7 +175,8 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
     } else if (r.notModified) {
       outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: 304 };
     } else {
-      const hash = await sha256Hex(r.hashInput);
+      // 分類や抽出の規則を変えたら PARSE_VERSION を上げる。ページが前回と同じでも一度は読み直して保存し直す
+      const hash = await sha256Hex(`${PARSE_VERSION}\n${r.hashInput}`);
       if (hash === source.content_hash) {
         outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: r.httpStatus };
       } else {
@@ -229,6 +230,9 @@ function isRenderSource(s: SourceRow): boolean {
     return false;
   }
 }
+
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60） */
+export const PARSE_VERSION = 2;
 
 export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer } = {}): Promise<CrawlOutcome[]> {
   const limit = Number(env.SOURCES_PER_RUN ?? "8");
