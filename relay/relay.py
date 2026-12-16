@@ -77,9 +77,10 @@ def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.8", "Accept-Language": "ja,en;q=0.5"})
     try:
         with opener.open(req, timeout=30) as r:
-            # 送るのは要求した URL ではなく、リダイレクト後に実際に取れた URL。
-            # ExpoGraph 側のオリジン検査が、転送で化けた先にも効くようにするため
-            return {"url": r.geturl(), "status": r.status, "body": decode(r.read(3_000_000), r.headers.get("Content-Type"))}
+            # 送る URL は要求した URL のままにする（ExpoGraph 側は計画した URL をキーに
+            # ページを取り出すため）。別オリジンへのリダイレクトはハンドラが止めるので、
+            # 取れた内容が別サイトのものになることはない
+            return {"url": url, "status": r.status, "body": decode(r.read(3_000_000), r.headers.get("Content-Type"))}
     except urllib.error.HTTPError as e:
         return {"url": url, "status": e.code, "body": ""}
 

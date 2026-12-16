@@ -5,9 +5,9 @@ import { extractIcs } from "../src/ingest/extract/ics";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { extractRss } from "../src/ingest/extract/rss";
 import { mapDoorkeeper } from "../src/ingest/extract/apis";
-import { isSameEvent, normalizeEvent, type NormalizedEvent } from "../src/ingest/store";
+import { httpUrl, isSameEvent, normalizeEvent, type NormalizedEvent } from "../src/ingest/store";
 import { normalizeName, nameSimilarity } from "../src/lib/text";
-import { fold } from "../src/api/ical";
+import { buildIcal, fold } from "../src/api/ical";
 
 const ctx = { url: "https://example.jp/events/", refDate: "2026-12-13" };
 
@@ -183,5 +183,41 @@ describe("過去の催事の扱い", () => {
     const ev = (start: string, end: string) => ({ name: start, start, end, extractor: "html:blocks" }) as any;
     const out = dropLongPast([ev("2024-01-10", "2024-01-10"), ev("2026-10-20", "2026-10-20"), ev("2026-11-01", "2027-01-30"), ev("2027-01-31", "2027-01-31")], "2026-12-14");
     expect(out.map((e) => e.start)).toEqual(["2026-10-20", "2026-11-01", "2027-01-31"]);
+  });
+});
+
+describe("httpUrl（収集 URL のスキーム検証）", () => {
+  it("http(s) と、基準 URL があれば相対 URL を通す", () => {
+    expect(httpUrl("https://example.com/a")).toBe("https://example.com/a");
+    expect(httpUrl("http://example.com/a")).toBe("http://example.com/a");
+    expect(httpUrl("/event/1", "https://example.com/")).toBe("/event/1");
+    expect(httpUrl(null)).toBeNull();
+    expect(httpUrl(undefined)).toBeNull();
+  });
+  it("http(s) 以外のスキームは落とす", () => {
+    expect(httpUrl("javascript:alert(1)")).toBeNull();
+    expect(httpUrl("data:text/html;base64,AAAA")).toBeNull();
+    expect(httpUrl("vbscript:msgbox(1)")).toBeNull();
+  });
+  it("タブや制御文字でスキーム名を偽装した文字列も落とす", () => {
+    expect(httpUrl("java\tscript:alert(1)")).toBeNull();
+    expect(httpUrl("java\nscript:alert(1)")).toBeNull();
+    expect(httpUrl("\x01javascript:alert(1)")).toBeNull();
+    expect(httpUrl("  javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("iCalendar のエスケープ", () => {
+  it("セミコロンがエスケープされる", () => {
+    const ev: any = {
+      id: "ev1", name: "テスト;カンファレンス", summary: "概要;です", source_url: "https://example.com/src",
+      start_date: "2027-01-10", end_date: "2027-01-10", start_time: null, end_time: null,
+      status: "scheduled", sequence: 0, updated_at: "2026-12-01T00:00:00.000Z",
+      venue_name: null, v_name: null, hall: null, v_address: null, v_lat: null, v_lng: null,
+      url: "https://example.com/ev", fetched_at: "2026-12-01T00:00:00.000Z",
+    };
+    const text = buildIcal([ev], { calName: "テスト", base: "https://example.com", host: "example.com" });
+    expect(text).toContain("SUMMARY:テスト\\;カンファレンス");
+    expect(text).toContain("URL:https://example.com/ev");
   });
 });

@@ -37,4 +37,4 @@ RELAY_TOKEN=<トークン> INTERVAL_HOURS=0 python3 /Volume1/docker/expograph-re
 
 ## 中継するソースを増やすとき
 
-`data/sources.json` のソースの `config` に `"fetchVia": "relay"` を付けます。Cron はそのソースを取りに行かなくなり、`/relay/plan` に載ります。最初に受信したページの骨組みは `GET /v1/sources/<ソースID>/relay-outline` で見られるので、それを見て `config.calendar` を決めます。
+`data/sources.json` のソースの `config` に `"fetchVia": "relay"` を付けます。Cron はそのソースを取りに行かなくなり、`/relay/plan` に載ります。最初に受信したページの骨組みは `GET /v1/sources/<ソースID>/relay-outline` で見られます（保存したページの生データが読めるため、`Authorization: Bearer <RELAY_TOKEN>` が必要です）。それを見て `config.calendar` を決めます。

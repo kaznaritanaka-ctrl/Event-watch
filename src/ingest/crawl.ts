@@ -231,8 +231,8 @@ function isRenderSource(s: SourceRow): boolean {
   }
 }
 
-/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60） */
-export const PARSE_VERSION = 2;
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証） */
+export const PARSE_VERSION = 3;
 
 export async function runScheduledCrawl(env: Env, opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer } = {}): Promise<CrawlOutcome[]> {
   const limit = Number(env.SOURCES_PER_RUN ?? "8");

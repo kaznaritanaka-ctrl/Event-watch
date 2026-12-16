@@ -147,6 +147,24 @@ describe("REST API", () => {
     expect(ch.items.map((i: any) => i.change)).toContain("cancelled");
   });
 
+  it("ウォッチの条件が長すぎると 400、同じ送信元の作成が上限を超えると 429", async () => {
+    const tooLong = await call("/v1/watches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: { q: "あ".repeat(201) } }) });
+    expect(tooLong.status).toBe(400);
+    const headers = { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.99" };
+    let last = 0;
+    for (let i = 0; i < 21; i++) {
+      const r = await call("/v1/watches", { method: "POST", headers, body: JSON.stringify({ query: { genre: "academic" } }) });
+      last = r.status;
+      if (i < 20) expect(last).toBe(201);
+    }
+    expect(last).toBe(429);
+  });
+
+  it("不正な % エンコードの URL は 500 ではなく 400 を返す", async () => {
+    const res = await call("/v1/events/%E0%A4%A");
+    expect(res.status).toBe(400);
+  });
+
   it("llms.txt・OpenAPI・ソース一覧・一覧ページを返す", async () => {
     expect(await (await call("/llms.txt")).text()).toContain("https://expograph.example/mcp");
     const spec: any = await (await call("/openapi.json")).json();
@@ -219,6 +237,12 @@ describe("MCP", () => {
     expect(r.result.isError).toBe(true);
     const u: any = await (await rpc({ jsonrpc: "2.0", id: 6, method: "nope" })).json();
     expect(u.error.code).toBe(-32601);
+  });
+
+  it("バッチが 11 件を超えると 400", async () => {
+    const batch = Array.from({ length: 11 }, (_, i) => ({ jsonrpc: "2.0", id: i + 1, method: "tools/list" }));
+    const res = await rpc(batch);
+    expect(res.status).toBe(400);
   });
 
   it("リソースとプロンプト", async () => {

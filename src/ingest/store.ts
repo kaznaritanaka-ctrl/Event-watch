@@ -142,15 +142,22 @@ export interface NormalizedEvent {
   confidence: number;
 }
 
-/** 収集した URL は、スキームが書かれている場合は http(s) だけを残す（javascript: などを公開ページのリンクにしない） */
-function httpUrl(u: string | null | undefined): string | null {
+/**
+ * 収集した URL は http(s) だけを残す（javascript: などを公開ページのリンクにしない）。
+ * 判定はブラウザと同じ WHATWG の URL 解釈で行う。タブや制御文字でスキーム名を
+ * 偽装する文字列（"java\tscript:" など）も、new URL が javascript: と解釈するので弾ける
+ */
+export function httpUrl(u: string | null | undefined, base?: string | null): string | null {
   if (!u) return null;
-  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(u.trim());
-  if (m && m[1].toLowerCase() !== "http" && m[1].toLowerCase() !== "https") return null;
-  return u;
+  try {
+    const p = new URL(u, base ?? undefined).protocol;
+    return p === "http:" || p === "https:" ? u : null;
+  } catch {
+    return null;
+  }
 }
 
-export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
+export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null; url?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
   let start = raw.start;
@@ -221,7 +228,7 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     organizer_name: orgLabel,
     pref_code: pref,
     city_code: venue?.city_code ?? null,
-    url: httpUrl(raw.url),
+    url: httpUrl(raw.url, source.url),
     confidence,
   };
 }

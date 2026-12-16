@@ -90,7 +90,7 @@ for (const arg of args) {
   if (arg.startsWith("outline:")) {
     const [id, needle] = arg.slice(8).split("@@");
     try {
-      const res = await fetch(`https://event.ai-investment-research.net/v1/sources/${id}/relay-outline`);
+      const res = await fetch(`https://event.ai-investment-research.net/v1/sources/${id}/relay-outline`, { headers: { Authorization: `Bearer ${process.env.RELAY_TOKEN ?? ""}` } });
       const data: any = await res.json();
       for (const it of data.items ?? []) {
         const o: string = it.outline ?? "";

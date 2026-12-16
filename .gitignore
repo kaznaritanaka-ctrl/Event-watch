@@ -10,3 +10,6 @@ distribution/*.zip
 # 中継スクリプトのトークン
 relay/.env
 
+
+# Python のキャッシュ
+__pycache__/
