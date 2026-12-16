@@ -1,6 +1,6 @@
 // 正規化・重複排除・保存。
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
-import { prefFromText } from "../lib/prefs";
+import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
 import { parseDateRange } from "./dates";
 import { classify } from "./classify";
@@ -197,7 +197,11 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     organizerGenres: organizer ? parseJsonArray(organizer.default_genres) : [],
   });
 
-  const venueLabel = venue?.name ?? raw.venueName ?? null;
+  // 会場名が読めないときの開催地: 住所 → ソースの地域（自治体のサイトなら「埼玉県朝霞市」）→ 地域の表示が市町村名ならその府県＋市町村名。
+  // 自治体のサイトの催しはその自治体の中で開くものとして、「会場不明」にしない（2026-12-17 利用者）
+  const locality = venue || raw.venueName ? null : fallbackLocality(raw, cfg, pref);
+  const venueName = raw.venueName ?? locality ?? undefined;
+  const venueLabel = venue?.name ?? venueName ?? null;
   const orgLabel = organizer?.name ?? (organizerName ? cleanText(organizerName) : null);
   // 自前の短い要約（元ページの紹介文は使わない）
   const summaryParts = [`${formatDateJa(start, end)}に${venueLabel ? `${venueLabel}${raw.hall && !venueLabel.includes(raw.hall) ? `（${raw.hall}）` : ""}で` : raw.attendanceMode === "online" ? "オンラインで" : ""}開催。`];
@@ -226,7 +230,7 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     start_time: startTime,
     end_time: endTime,
     venue_id: venue?.id ?? null,
-    venue_name: venue ? null : raw.venueName ?? null,
+    venue_name: venue ? null : venueName ?? null,
     hall: raw.hall ?? null,
     organizer_id: organizer?.id ?? null,
     organizer_name: orgLabel,
@@ -235,6 +239,15 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     url: httpUrl(raw.url, source.url),
     confidence,
   };
+}
+
+/** 会場名の代わりに載せる開催地（府県＋自治体名）。分からなければ null */
+export function fallbackLocality(raw: Pick<RawEvent, "address" | "hall">, cfg: Record<string, any>, pref: string | null): string | null {
+  if (raw.address) return cleanText(raw.address).slice(0, 100);
+  if (typeof cfg.locality === "string" && cfg.locality) return cfg.locality;
+  const prefName = pref ? PREFS.find((p) => p.code === pref)?.name : undefined;
+  if (prefName && raw.hall && /^[^\s、,（(]{1,10}[市町村区]$/.test(raw.hall.trim())) return `${prefName}${raw.hall.trim()}`;
+  return null;
 }
 
 /** 会期が 1 年を超えるか。元のサイトの記載誤り（終了年の書き間違い）が多いので、別のサイトで確認できるまで公開しない */
@@ -458,6 +471,8 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     organizer_name: cur.organizer_name ?? ev.organizer_name,
     pref_code: cur.pref_code ?? ev.pref_code,
     city_code: cur.city_code ?? ev.city_code,
+    // 会場名の無かったものに開催地（府県＋自治体名など）が分かったら入れる
+    venue_name: cur.venue_id ? cur.venue_name : cur.venue_name ?? ev.venue_name,
     confidence: mergedConfidence(cur.confidence, ev.confidence, corroborated),
   };
   if (changed.length > 0) {

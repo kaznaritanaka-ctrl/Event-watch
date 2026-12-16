@@ -38,3 +38,33 @@ describe("自治体 CMS のカレンダー（daylist）", () => {
     expect(jpTime("午前12時")).toBe("0:00");
   });
 });
+
+import { createTestDb } from "../scripts/sqlite-d1";
+import { crawlSource } from "../src/ingest/crawl";
+import type { SourceRow } from "../src/db";
+import { fallbackLocality } from "../src/ingest/store";
+
+describe("会場名の無い催しの開催地", () => {
+  it("自治体のカレンダーは府県＋自治体名を会場名の代わりに載せる", async () => {
+    const env: any = { DB: createTestDb(), PUBLIC_BASE_URL: "https://x", CONTACT_URL: "https://x/about" };
+    const s = (await env.DB.prepare("SELECT * FROM sources WHERE id = 's-citycal-asaka'").first()) as SourceRow;
+    const d = new Date(Date.now() + 9 * 3600_000 + 20 * 86400_000);
+    const html = `<html><body><h2>${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月</h2>${day(d.getUTCDate(), box("女性センターパネル展", "/page/1.html"))}</body></html>`;
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/robots.txt")) return new Response("User-agent: *\n", { status: 200 });
+      return url === s.url ? new Response(html, { status: 200, headers: { "content-type": "text/html" } }) : new Response("", { status: 404 });
+    };
+    const r = await crawlSource(env, s, { fetchFn, budget: { remaining: 45 }, sleep: async () => {} });
+    expect(r.store?.created).toBe(1);
+    const row: any = await env.DB.prepare("SELECT venue_name, pref_code FROM events WHERE name = '女性センターパネル展'").first();
+    expect(row).toEqual({ venue_name: "埼玉県朝霞市", pref_code: "11" });
+  });
+
+  it("住所 → ソースの地域 → 市町村名の地域の表示の順に使う", () => {
+    expect(fallbackLocality({ address: "奈良県葛城市太田" }, { locality: "奈良県" }, "29")).toBe("奈良県葛城市太田");
+    expect(fallbackLocality({}, { locality: "愛知県" }, "23")).toBe("愛知県");
+    expect(fallbackLocality({ hall: "舞鶴市" }, {}, "26")).toBe("京都府舞鶴市");
+    expect(fallbackLocality({ hall: "第1会議室" }, {}, "26")).toBeNull();
+  });
+});
