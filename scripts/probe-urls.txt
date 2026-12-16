@@ -1,5 +1,3 @@
 #quiet
-src:s-misonoza
 src:s-artizon
 src:s-ccma
-src:s-nezu

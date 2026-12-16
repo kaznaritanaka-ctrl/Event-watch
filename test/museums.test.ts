@@ -135,3 +135,24 @@ describe("2026-12-16 音楽・芸術の拡充", () => {
     expect(venues.find((v) => v.id === s.venue_id)?.pref_code).toBe("27");
   });
 });
+
+describe("2026-12-16 NAS 中継とセレクタ", () => {
+  it("御園座: 「公演期間」の行から会期を読む（チケット発売日は拾わない）", () => {
+    const s = src("s-misonoza");
+    const html = `<section><div class="set-lineup-box"><div class="set-lineup-textbox">
+      <p class="set-lineup-day">公演期間：2027年5月8日（土）〜5月10日（月）</p>
+      <h1 class="set-lineup-tit"><a href="month270508.html">『メアリ・シェリー』</a></h1>
+      <div class="set-lineup-text"><p>チケット発売日 2026年12月10日（木）</p></div></div></div></section>`;
+    const ev = extractCalendar(html, s.config.calendar, { url: s.url, refDate: ref });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.url])).toEqual([["『メアリ・シェリー』", "2027-05-08", "2027-05-10", "https://www.misonoza.co.jp/lineup/month270508.html"]]);
+  });
+
+  it("海外から読めない会場は NAS 経由（fetchVia: relay）で巡回する", () => {
+    for (const id of ["s-suntory-hall", "s-suntory-museum", "s-umegei", "s-aichi-arts-center", "s-narahaku", "s-momat", "s-mot", "s-artm-hyogo", "s-hyogo-rekihaku"]) {
+      const s = src(id);
+      expect(s.status).toBe("active");
+      expect(s.config.fetchVia).toBe("relay");
+      expect(venues.some((v) => v.id === s.venue_id)).toBe(true);
+    }
+  });
+});
