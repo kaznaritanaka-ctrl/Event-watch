@@ -156,3 +156,17 @@ describe("2026-12-16 NAS 中継とセレクタ", () => {
     }
   });
 });
+
+describe("2026-12-16 劇場・ホール・美術館（3）", () => {
+  // 実ページの構造は Actions の probe で確認済み。ここでは題名から外す正規表現と除外の条件だけを確かめる
+  const strip = (id: string, name: string) => name.replace(new RegExp(src(id).config.calendar.stripFromName), "").trim();
+  it("いずみホール: 題名の前の日時を外し、「ホール主催」の見出しは除く", () => {
+    expect(strip("s-izumihall", "2026年12月20日(日) 開演15:00 大阪コレギウム・ムジクム第134回大阪定期公演")).toBe("大阪コレギウム・ムジクム第134回大阪定期公演");
+    expect(new RegExp(src("s-izumihall").config.calendar.excludePattern).test("ホール主催")).toBe(true);
+  });
+
+  it("新歌舞伎座: 題名の前の会期を外し、お知らせは除く", () => {
+    expect(strip("s-shinkabukiza", "2027年5月8日(土)~5月16日(日) 『夫婦漫才』")).toBe("『夫婦漫才』");
+    expect(new RegExp(src("s-shinkabukiza").config.calendar.excludePattern).test("『ステージ』オールキャスト解禁&メインヴィジュアル・公演詳細発表")).toBe(true);
+  });
+});

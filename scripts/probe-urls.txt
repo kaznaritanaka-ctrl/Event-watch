@@ -1,14 +1,3 @@
 #quiet
 src:s-shinkabukiza
-src:s-minamiza
-src:s-nissay
-src:s-izumihall
-src:s-kioihall
-src:s-bluenote-tokyo
-src:s-kitara
-src:s-yokosuka-moa
-src:s-momas
-src:s-edo-tokyo-museum
 src:s-nmao
-src:s-nmwa
-src:s-mitsui-museum
