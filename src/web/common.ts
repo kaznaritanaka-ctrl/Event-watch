@@ -119,8 +119,9 @@ export const GENRE_CHIP_SCRIPT = `
 })();`;
 
 export const GENRE_CHIP_CSS = `
-.genres{flex:1 1 100%;display:flex;flex-direction:column;gap:6px}
-.gchips{display:flex;gap:6px;flex-wrap:wrap}
+/* min-width:0 が無いと、横スクロールにしたチップの幅だけ一覧全体が広がる（スマホで画面からはみ出す） */
+.genres{flex:1 1 100%;min-width:0;max-width:100%;display:flex;flex-direction:column;gap:6px}
+.gchips{display:flex;gap:6px;flex-wrap:wrap;min-width:0}
 @media (max-width:560px){.gchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px;margin-right:-16px;padding-right:16px}}
 .gchip{flex:0 0 auto;font:inherit;font-size:.85rem;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--fg);cursor:pointer;white-space:nowrap}
 .gchip:hover{border-color:var(--accent)}
