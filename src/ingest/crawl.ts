@@ -28,7 +28,7 @@ export interface SourceConfig {
   pinPref?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
-  /** API の最大ページ数（Doorkeeper・connpass。既定 10） */
+  /** API の最大ページ数（Doorkeeper 既定 10、connpass は全問い合わせの合計で既定 20） */
   maxPages?: number;
   /** connpass: keyword_or に渡す語（技術系に絞る） */
   keywordsOr?: string[];
@@ -152,30 +152,34 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   if (source.kind === "connpass") {
     // connpass API v2。集約・公開は connpass の承諾済み（2026-12-17）。申請どおり技術系のキーワードで絞り、今月から先の数か月分を取る
     if (!env.CONNPASS_API_KEY) throw new Error("CONNPASS_API_KEY が未設定");
-    const months = connpassMonths(refDate, cfg.monthsAhead ?? 3);
-    const maxPages = cfg.maxPages ?? 10;
-    for (let page = 0; page < maxPages; page++) {
-      const u = new URL(source.url);
-      for (const k of cfg.keywordsOr ?? []) u.searchParams.append("keyword_or", k);
-      u.searchParams.set("ym", months.join(","));
-      u.searchParams.set("count", "100");
-      u.searchParams.set("start", String(page * 100 + 1));
-      u.searchParams.set("order", "2");
-      // connpass API は短い間隔で続けて呼ぶと 429 を返す（6 秒おきで 2 回に 1 回 429 だった）。間を空け、429 なら 1 回だけ待って取り直す
-      const get = () => fetcher.get(u.toString(), undefined, "application/json", { "X-API-Key": env.CONNPASS_API_KEY! }, { officialApi: cfg.officialApi === true, minIntervalSec: cfg.minIntervalSec ?? 12 });
-      let r = await get();
-      if (r.status === 429 && fetcher.budget.remaining > 2) r = await get();
-      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
-      if (!r.body) {
-        if (page === 0) throw new Error(`connpass API HTTP ${r.status}`);
-        console.log(JSON.stringify({ connpass_stop: { page, status: r.status } }));
-        break;
+    // 並び順は開催日の降順しか無いので、上限で切れても近い日のものが残るよう、今月の残りの日（ymd）→ 来月以降（ym）の順に問い合わせる
+    const queries = connpassQueries(refDate, cfg.monthsAhead ?? 3);
+    let pagesLeft = cfg.maxPages ?? 20;
+    for (const q of queries) {
+      for (let page = 0; pagesLeft > 0 && fetcher.budget.remaining > 3; page++) {
+        pagesLeft--;
+        const u = new URL(source.url);
+        for (const k of cfg.keywordsOr ?? []) u.searchParams.append("keyword_or", k);
+        u.searchParams.set(q.key, q.value);
+        u.searchParams.set("count", "100");
+        u.searchParams.set("start", String(page * 100 + 1));
+        u.searchParams.set("order", "2");
+        // connpass API は短い間隔で続けて呼ぶと 429 を返す（6 秒おきで 2 回に 1 回 429 だった）。間を空け、429 なら 1 回だけ待って取り直す
+        const get = () => fetcher.get(u.toString(), undefined, "application/json", { "X-API-Key": env.CONNPASS_API_KEY! }, { officialApi: cfg.officialApi === true, minIntervalSec: cfg.minIntervalSec ?? 12 });
+        let r = await get();
+        if (r.status === 429 && fetcher.budget.remaining > 2) r = await get();
+        if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+        if (!r.body) {
+          if (events.length === 0) throw new Error(`connpass API HTTP ${r.status}`);
+          console.log(JSON.stringify({ connpass_stop: { query: q.value, page, status: r.status } }));
+          break;
+        }
+        const json = JSON.parse(r.body);
+        hashInput += r.body;
+        events.push(...mapConnpass(json));
+        const returned = Array.isArray(json?.events) ? json.events.length : 0;
+        if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
       }
-      const json = JSON.parse(r.body);
-      hashInput += r.body;
-      events.push(...mapConnpass(json));
-      const returned = Array.isArray(json?.events) ? json.events.length : 0;
-      if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
     }
     return { events, hashInput, pageUrl: source.url };
   }
@@ -459,13 +463,21 @@ export const PARSE_VERSION = 3;
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";
 
-/** connpass の ym（YYYYMM）を今月から n か月分 */
-export function connpassMonths(refDate: string, n: number): string[] {
-  const [y, m] = refDate.split("-").map(Number);
-  return Array.from({ length: n }, (_, i) => {
-    const d = new Date(Date.UTC(y, m - 1 + i, 1));
-    return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-  });
+/** connpass の問い合わせ: 今月の残りの日（ymd、今日から）と、来月から n-1 か月分（ym） */
+export function connpassQueries(refDate: string, n: number): { key: "ymd" | "ym"; value: string }[] {
+  const [y, m, d] = refDate.split("-").map(Number);
+  const days: string[] = [];
+  for (let dd = d; ; dd++) {
+    const dt = new Date(Date.UTC(y, m - 1, dd));
+    if (dt.getUTCMonth() !== m - 1) break;
+    days.push(`${y}${String(m).padStart(2, "0")}${String(dd).padStart(2, "0")}`);
+  }
+  const out: { key: "ymd" | "ym"; value: string }[] = [{ key: "ymd", value: days.join(",") }];
+  for (let i = 1; i < n; i++) {
+    const dt = new Date(Date.UTC(y, m - 1 + i, 1));
+    out.push({ key: "ym", value: `${dt.getUTCFullYear()}${String(dt.getUTCMonth() + 1).padStart(2, "0")}` });
+  }
+  return out;
 }
 
 /** retainDaysAfterEnd を持つソース（connpass）の、終了から日数が過ぎた観測を消す。ほかの情報源が無いイベントは本体も消す */
