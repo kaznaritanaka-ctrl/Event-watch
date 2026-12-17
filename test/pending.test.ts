@@ -196,3 +196,27 @@ describe("connpass の取得", () => {
     expect(obs).toBe(0);
   });
 });
+
+describe("connpass の回数制限", () => {
+  it("429 のページは 1 回だけ取り直し、全ページをたどる", async () => {
+    const { crawlSource } = await import("../src/ingest/crawl");
+    const cp = await src("s-connpass-kansai");
+    await env.DB.prepare("UPDATE sources SET content_hash = NULL WHERE id = 's-connpass-kansai'").run();
+    const calls: string[] = [];
+    let n = 0;
+    const mk = (i: number) => ({ id: 1000 + i, title: `Rust 勉強会 #${i}`, started_at: "2099-05-01T19:00:00+09:00", url: `https://rust.connpass.com/event/${1000 + i}/`, address: "東京都千代田区", group: { title: "Rust" } });
+    const fetchFn = async (input: Request | string, init?: RequestInit) => {
+      const req = typeof input === "string" ? new Request(input, init) : input;
+      const start = new URL(req.url).searchParams.get("start");
+      calls.push(start ?? "");
+      n++;
+      if (n === 2) return new Response("too many", { status: 429 });
+      const events = start === "1" ? Array.from({ length: 100 }, (_, i) => mk(i)) : [mk(100), mk(101)];
+      return new Response(JSON.stringify({ results_available: 102, results_returned: events.length, events }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const r = await crawlSource({ ...env, CONNPASS_API_KEY: "k" }, cp, { fetchFn: fetchFn as any, budget: { remaining: 20 }, sleep: async () => {} });
+    expect(r.outcome).toBe("ok");
+    expect(calls).toEqual(["1", "101", "101"]);
+    expect(r.extracted).toBe(102);
+  });
+});
