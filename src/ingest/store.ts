@@ -250,10 +250,12 @@ export function fallbackLocality(raw: Pick<RawEvent, "address" | "hall">, cfg: R
   return null;
 }
 
-/** 会期が 1 年を超えるか。元のサイトの記載誤り（終了年の書き間違い）が多いので、別のサイトで確認できるまで公開しない */
+/** 会期が 1 年以上か。元のサイトの記載誤り（終了年の書き間違い）が多いので、別のサイトで確認できるまで公開しない。
+ * ちょうど 1 年（2026-01-23〜2027-01-23 のように同じ月日で年だけ違う）も保留する（岸和田市の例）。
+ * 1 年の常設展（4/1〜翌3/31 = 364 日）は対象外 */
 export const LONG_PERIOD_DAYS = 365;
 export function isLongPeriod(start: string, end: string): boolean {
-  return (Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400_000 > LONG_PERIOD_DAYS;
+  return (Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400_000 >= LONG_PERIOD_DAYS;
 }
 
 /** 重複判定。誤統合（別の展示会が消える）は誤分割より害が大きいので、閾値は高めにする */
