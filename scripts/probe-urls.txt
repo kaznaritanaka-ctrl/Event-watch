@@ -1,3 +1,2 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+raw:https://connpass.com/robots.txt
