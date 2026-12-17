@@ -2,6 +2,5 @@
 connpass:keyword_or=Python&keyword_or=技術&ym=202612,202701,202702&count=100&start=1&order=2
 connpass:keyword_or=Python&keyword_or=技術&ym=202612,202701,202702&count=100&start=101&order=2
 connpass:keyword_or=Python,技術&ym=202612,202701,202702&count=100&start=1&order=2
-connpass:keyword_or=技術&ym=202612&count=100&start=1&order=2
-connpass:ym=202612,202701&count=100&start=1&order=2
-connpass:ym=202612&ym=202701&count=100&start=1&order=2
+connpass:keyword_or=Python&keyword_or=技術&ym=202612,202701,202702&count=100&start=1&order=1
+connpass:keyword_or=Python&keyword_or=技術&ym=202612,202701,202702&count=100&start=1&order=3

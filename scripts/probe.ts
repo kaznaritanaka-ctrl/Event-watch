@@ -111,13 +111,13 @@ for (const arg of args) {
       const text = await res.text();
       let j: any = null;
       try { j = JSON.parse(text); } catch { /* 本文を出す */ }
-      console.log(`===== connpass ${q} (HTTP ${res.status}) available=${j?.results_available} returned=${j?.results_returned} start=${j?.results_start}`);
+      console.log(`===== connpass ${q} (HTTP ${res.status}, retry-after=${res.headers.get("retry-after")}, ratelimit=${[...res.headers].filter(([k]) => /rate|limit/i.test(k)).map(([k, v]) => `${k}:${v}`).join(" ")}) available=${j?.results_available} returned=${j?.results_returned} start=${j?.results_start}`);
       if (!j) console.log(text.slice(0, 500));
       for (const e of (j?.events ?? []).slice(0, 3)) console.log(`  ${e.started_at} | ${e.title} | ${e.address ?? ""}`);
     } catch (e) {
       console.log(`===== connpass ${q} 取得失敗: ${(e as Error).message}`);
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "6000")));
     continue;
   }
   if (arg.startsWith("raw:")) {
