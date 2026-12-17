@@ -32,6 +32,8 @@ export interface SourceConfig {
   maxPages?: number;
   /** connpass: keyword_or に渡す語（技術系に絞る） */
   keywordsOr?: string[];
+  /** 同じホストへの最小の間隔（秒）。API の回数制限に合わせる（connpass は既定 12） */
+  minIntervalSec?: number;
   /** connpass: 今月から何か月分を取るか（既定 3） */
   monthsAhead?: number;
   /** 会期の終了からこの日数を過ぎたら、このソースの観測を消す（他の情報源が無ければイベントも消す）。connpass の申請条件 */
@@ -159,9 +161,16 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       u.searchParams.set("count", "100");
       u.searchParams.set("start", String(page * 100 + 1));
       u.searchParams.set("order", "2");
-      const r = await fetcher.get(u.toString(), undefined, "application/json", { "X-API-Key": env.CONNPASS_API_KEY }, { officialApi: cfg.officialApi === true });
+      // connpass API は短い間隔で続けて呼ぶと 429 を返す（6 秒おきで 2 回に 1 回 429 だった）。間を空け、429 なら 1 回だけ待って取り直す
+      const get = () => fetcher.get(u.toString(), undefined, "application/json", { "X-API-Key": env.CONNPASS_API_KEY! }, { officialApi: cfg.officialApi === true, minIntervalSec: cfg.minIntervalSec ?? 12 });
+      let r = await get();
+      if (r.status === 429 && fetcher.budget.remaining > 2) r = await get();
       if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
-      if (!r.body) break;
+      if (!r.body) {
+        if (page === 0) throw new Error(`connpass API HTTP ${r.status}`);
+        console.log(JSON.stringify({ connpass_stop: { page, status: r.status } }));
+        break;
+      }
       const json = JSON.parse(r.body);
       hashInput += r.body;
       events.push(...mapConnpass(json));

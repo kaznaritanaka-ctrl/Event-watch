@@ -22,4 +22,7 @@ jobs:
       # 「render:」の行や config.render のソースを描画して読むためのヘッドレス Chrome（調査用。本番は Browser Rendering）
       - run: npm i --no-save playwright@1.66.0 && npx playwright install --with-deps chromium
       # 先頭に「#quiet」と書くと、ページの骨組みを省いてリンクと抽出結果だけを出す
-      - run: PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts scripts/probe-urls.txt
+      - env:
+          # 「connpass:」の行だけが使う（API の応答の件数を確かめる調査用）
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+        run: PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts scripts/probe-urls.txt

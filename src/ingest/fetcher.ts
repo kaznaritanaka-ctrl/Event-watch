@@ -121,7 +121,7 @@ export class Fetcher {
     return rules;
   }
 
-  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean } = {}): Promise<FetchResult> {
+  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean; minIntervalSec?: number } = {}): Promise<FetchResult> {
     const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url, finalUrl: url, permanentRedirect: false };
     let current = url;
     let permanent = false;
@@ -134,7 +134,7 @@ export class Fetcher {
       if (rules && !isAllowed(rules, u.pathname + u.search)) return { ...base, finalUrl: current, permanentRedirect: permanent, disallowed: true };
       if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
       this.opts.budget.remaining--;
-      await this.politeWait(u.host, rules?.crawlDelay);
+      await this.politeWait(u.host, Math.max(rules?.crawlDelay ?? 0, opts.minIntervalSec ?? 0) || undefined);
       if (opts.render) {
         if (!this.opts.renderer) throw new Error("描画が必要なソースだが Browser Rendering が使えない（BROWSER バインディング未設定）");
         const r = await this.opts.renderer.render(current, this.userAgent, opts.waitFor);
