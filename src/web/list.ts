@@ -1,6 +1,6 @@
 // 人向けの一覧ページ。月ごとにまとめ、1 件ごとにイベントのページへつなぐ。
 import type { EventWithVenue } from "../api/search";
-import { h, head, siteHeader, siteFooter, shortDateRange, hallLabel, venueLabel, genreNames, eventPath, dataAttrs, PREF_OPTIONS, GENRE_OPTIONS, SITE_NAME, SITE_TAGLINE } from "./common";
+import { h, head, siteHeader, siteFooter, shortDateRange, hallLabel, venueLabel, genreTags, genreChips, eventPath, dataAttrs, PREF_OPTIONS, SITE_NAME, SITE_TAGLINE, GENRE_CHIP_SCRIPT, GENRE_CHIP_CSS } from "./common";
 
 export interface ListPageOptions {
   /** 静的プレビュー。絞り込みはブラウザ内で行う */
@@ -16,14 +16,14 @@ export function monthKey(ymd: string): string {
 }
 
 export function eventCard(e: EventWithVenue, base: string, target = "", selectable = false): string {
-  const g = genreNames(e, 3);
+  const g = genreTags(e, 2);
   const cancelled = e.status === "cancelled";
   return `<li class="card${cancelled ? " cancelled" : ""}" ${dataAttrs(e)}>
 ${selectable && !cancelled ? `<label class="pick" title="カレンダーに登録する"><input type="checkbox" class="pick-box" value="${h(e.id)}" aria-label="${h(e.name)} をカレンダーに登録する"></label>` : selectable ? '<span class="pick"></span>' : ""}
 <div class="when">${h(shortDateRange(e))}</div>
 <div class="what"><a href="${base}${eventPath(e.id)}"${target}>${h(e.name)}</a>${cancelled ? ' <span class="chip warn">中止</span>' : ""}
 <div class="where">${h(venueLabel(e))}${hallLabel(e) ? ` · ${h(hallLabel(e))}` : ""}${(e.o_name ?? e.organizer_name) ? ` · ${h(e.o_name ?? e.organizer_name)}` : ""}</div>
-<div>${g.map((x) => `<span class="chip">${h(x)}</span>`).join("")}</div></div>
+<div>${g.map((x) => `<a class="chip" href="${base}/?genre=${encodeURIComponent(x.id)}"${target}>${h(x.label)}</a>`).join("")}</div></div>
 </li>`;
 }
 
@@ -102,7 +102,7 @@ export const STATS_SCRIPT = (base: string) => `
   later();
 })();`;
 
-export const LIST_CSS = `
+export const LIST_CSS = GENRE_CHIP_CSS + `
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 4px}
 .filters select,.filters input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .month h2{font-size:1rem;margin:20px 0 8px;color:var(--sub)}
@@ -190,12 +190,12 @@ ${siteHeader(base, st)}
 <p class="muted">全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日集めています（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしています）。</p>
 <form class="filters" ${st ? 'onsubmit="return false"' : 'method="get" action="/"'}>
 ${sel("f-pref", PREF_OPTIONS, p.pref ?? "")}
-${sel("f-genre", GENRE_OPTIONS, p.genre ?? "")}
 <input type="search" id="f-q" name="q" placeholder="キーワード（例: AI、ロボット、学会）" value="${h(p.q ?? "")}">
 ${p.venue ? `<input type="hidden" name="venue" value="${h(p.venue)}">` : ""}${pg ? '<button type="submit" class="linkbtn">検索</button>' : ""}
 <span id="count" class="muted">${pg && pg.total !== null ? `${pg.total} 件` : ""}</span>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
 <button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>
+${genreChips(p.genre ?? "")}
 </form>
 <p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
@@ -205,6 +205,6 @@ ${pg && (pg.next || pg.first) ? `<nav class="pager">${pg.first ? `<a href="${h(p
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>
 </main>
 ${siteFooter(base)}
-<script>${SAVE_SCRIPT}${FILTER_SCRIPT}${PICK_SCRIPT(base)}${STATS_SCRIPT(base)}</script>
+<script>${SAVE_SCRIPT}${FILTER_SCRIPT}${GENRE_CHIP_SCRIPT}${PICK_SCRIPT(base)}${STATS_SCRIPT(base)}</script>
 </body></html>`;
 }

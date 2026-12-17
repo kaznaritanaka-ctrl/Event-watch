@@ -1,7 +1,7 @@
 // 人が見るページ（一覧・イベントごとのページ・埋め込み）で共通に使う部品。
 import { PREFS, REGION_NAMES } from "../lib/prefs";
 import type { EventWithVenue } from "../api/search";
-import { genreById } from "../ingest/classify";
+import { genreById, GENRES } from "../ingest/classify";
 import { parseJsonArray } from "../db";
 
 export const h = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -56,6 +56,80 @@ export function genreNames(e: EventWithVenue, max = 3): string[] {
     .map((g) => genreById(g)?.name ?? g);
 }
 
+/** 一覧の 1 件に出すジャンル。大分類ごとに「音楽・舞台 › ライブ・コンサート」の形にまとめ、押すとその分類で絞り込む */
+export function genreTags(e: EventWithVenue, max = 2): { id: string; label: string }[] {
+  const ids = parseJsonArray(e.genres);
+  const out: { id: string; label: string }[] = [];
+  for (const id of ids) {
+    const g = genreById(id);
+    if (!g || g.parent_id) continue;
+    const sub = ids.map((x) => genreById(x)).find((x) => x?.parent_id === id);
+    out.push(sub ? { id: sub.id, label: `${g.name} › ${sub.name}` } : { id, label: g.name });
+  }
+  // 大分類の無い古い分類（小分類だけ）も出す
+  if (!out.length) for (const id of ids) { const g = genreById(id); if (g) out.push({ id, label: g.name }); }
+  return out.slice(0, max);
+}
+
+/** 大分類と、その小分類 */
+export const GENRE_TREE: { id: string; name: string; subs: { id: string; name: string }[] }[] = GENRES.filter((g) => !g.parent_id).map((t) => ({
+  id: t.id,
+  name: t.name,
+  subs: GENRES.filter((g) => g.parent_id === t.id).map((g) => ({ id: g.id, name: g.name })),
+}));
+
+/** ジャンルのプルダウン（大分類を見出しにして、その下に「○○すべて」と小分類を並べる）。埋め込みの設定画面で使う */
+export function genreSelect(id: string, cur = "", name = id): string {
+  const o = (v: string, l: string) => `<option value="${h(v)}"${v === cur ? " selected" : ""}>${h(l)}</option>`;
+  return `<select id="${h(id)}" name="${h(name)}">${o("", "すべてのジャンル")}${o("tech-focus", "技術系（IT・製造・学会など）")}${GENRE_TREE.map((t) => `<optgroup label="${h(t.name)}">${o(t.id, `${t.name}（すべて）`)}${t.subs.map((s) => o(s.id, s.name)).join("")}</optgroup>`).join("")}</select>`;
+}
+
+/** 一覧のジャンル選び: 大分類のチップを横に並べ、選んだ大分類の小分類を 2 段目に出す。値は隠し項目 f-genre に入れる */
+export function genreChips(cur = ""): string {
+  const top = cur === "tech-focus" ? "tech-focus" : (genreById(cur)?.parent_id ?? cur);
+  const chip = (v: string, l: string, on: boolean) => `<button type="button" class="gchip${on ? " on" : ""}" data-genre="${h(v)}" aria-pressed="${on}">${h(l)}</button>`;
+  const tops = [chip("", "すべて", !cur), chip("tech-focus", "技術系", cur === "tech-focus"), ...GENRE_TREE.map((t) => chip(t.id, t.name, top === t.id))].join("");
+  const subs = GENRE_TREE.map(
+    (t) => `<div class="gchips sub" data-parent="${h(t.id)}"${top === t.id ? "" : " hidden"}>${chip(t.id, `${t.name}すべて`, cur === t.id)}${t.subs.map((s) => chip(s.id, s.name, cur === s.id)).join("")}</div>`,
+  ).join("");
+  return `<input type="hidden" id="f-genre" name="genre" value="${h(cur)}"><div class="genres" role="group" aria-label="ジャンル"><div class="gchips">${tops}</div>${subs}</div>`;
+}
+
+/** チップを押したら隠し項目に値を入れ、絞り込み（FILTER_SCRIPT）に知らせる */
+export const GENRE_CHIP_SCRIPT = `
+(() => {
+  const input = document.getElementById("f-genre"); if (!input) return;
+  const parentOf = (v) => (v && v.includes(".") ? v.split(".")[0] : v);
+  const paint = () => {
+    const v = input.value, top = parentOf(v);
+    for (const b of document.querySelectorAll(".gchip")) {
+      const on = b.closest(".sub") ? b.dataset.genre === v : (b.dataset.genre === top || (!v && !b.dataset.genre));
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    }
+    for (const d of document.querySelectorAll(".gchips.sub")) d.hidden = d.dataset.parent !== top;
+  };
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".gchip"); if (!b) return;
+    input.value = b.dataset.genre; paint();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const q = new URLSearchParams(location.search).get("genre"); if (q !== null && q !== input.value) input.value = q;
+  paint();
+})();`;
+
+export const GENRE_CHIP_CSS = `
+.genres{flex:1 1 100%;display:flex;flex-direction:column;gap:6px}
+.gchips{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:560px){.gchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px;margin-right:-16px;padding-right:16px}}
+.gchip{flex:0 0 auto;font:inherit;font-size:.85rem;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--fg);cursor:pointer;white-space:nowrap}
+.gchip:hover{border-color:var(--accent)}
+.gchip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.gchips.sub .gchip{font-size:.8rem;padding:3px 10px;background:var(--accent-bg);border-color:transparent}
+.gchips.sub .gchip.on{background:var(--accent);color:#fff}
+a.chip{text-decoration:none}a.chip:hover{text-decoration:underline}
+`;
+
 export function eventPath(id: string): string {
   return `/e/${encodeURIComponent(id)}/`;
 }
@@ -70,7 +144,6 @@ export const PREF_OPTIONS: [string, string][] = [
 ];
 
 const REGION_OF_PREF: Record<string, string> = Object.fromEntries(PREFS.map((p) => [p.code, p.region]));
-export const GENRE_OPTIONS: [string, string][] = [["", "すべてのジャンル"], ["tech-focus", "技術系（IT・製造・学会など）"], ["business", "ビジネス・展示会"], ["academic", "学術・学会"], ["tech", "テック・コミュニティ"]];
 
 /** 技術系とみなすジャンル（「技術系」の絞り込みに使う） */
 export const TECH_GENRES = ["academic", "tech", "business.it-dx", "business.manufacturing", "business.electronics", "business.robotics", "business.automotive", "business.energy", "business.medical", "business.chemical", "business.construction"];
@@ -79,7 +152,8 @@ export const TECH_GENRES = ["academic", "tech", "business.it-dx", "business.manu
 export function dataAttrs(e: EventWithVenue): string {
   const genres = parseJsonArray(e.genres);
   const tech = genres.some((g) => TECH_GENRES.includes(g)) ? " tech-focus" : "";
-  const top = genres.filter((g) => !g.includes(".")).join(" ");
+  // 大分類も小分類も入れる（?genre=music も ?genre=music.live も同じ data 属性で絞り込める）
+  const top = genres.filter((g) => genreById(g)).join(" ");
   const text = `${e.name} ${venueLabel(e)} ${e.hall ?? ""} ${e.o_name ?? e.organizer_name ?? ""}`.toLowerCase();
   return `data-pref="${h(e.pref_code ?? "")}" data-region="${h(REGION_OF_PREF[e.pref_code ?? ""] ?? "")}" data-genres="${h(top + tech)}" data-venue="${h(e.venue_id ?? "")}" data-text="${h(text)}" data-end="${h(e.end_date)}"`;
 }
