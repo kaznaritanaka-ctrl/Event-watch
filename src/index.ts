@@ -7,6 +7,7 @@ import { handleMcp } from "./mcp";
 import { runScheduledCrawl, crawlSource, SITEMAP_CRON } from "./ingest/crawl";
 import { relayPlan, relayIngest, relayOutline, RelayError } from "./ingest/relay";
 import type { SourceRow } from "./db";
+import { reclassifyStale } from "./ingest/reclassify";
 
 async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> {
   if (!env.ADMIN_TOKEN) return json({ error: { status: 404, message: "not found" } }, 404);
@@ -25,6 +26,10 @@ async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> 
     const status = url.searchParams.get("status") ?? "new";
     const rows = await env.DB.prepare("SELECT * FROM feedback WHERE status = ?1 ORDER BY created_at DESC LIMIT 200").bind(status).all();
     return json({ items: rows.results });
+  }
+  if (req.method === "POST" && url.pathname === "/admin/reclassify") {
+    const limit = Math.max(1, Math.min(2000, Number(url.searchParams.get("limit")) || 500));
+    return json(await reclassifyStale(env, limit));
   }
   if (req.method === "GET" && url.pathname === "/admin/usage") return json(await usageReport(env, url));
   return json({ error: { status: 404, message: "not found" } }, 404);
@@ -100,6 +105,11 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // 自治体のイベント情報集約サイト（sitemap）は別の Cron で回す。Workers 無料プランのサブリクエスト上限は 1 回の実行ごとなので、枠が倍になる
     const only = controller.cron === SITEMAP_CRON ? "sitemap" : "regular";
-    ctx.waitUntil(runScheduledCrawl(env, { only }).then(() => undefined));
+    ctx.waitUntil(
+      runScheduledCrawl(env, { only })
+        // ジャンルの分類体系を変えたあと、保存済みのイベントを少しずつ分類し直す（終われば何もしない）
+        .then(() => (only === "regular" ? reclassifyStale(env, 300) : undefined))
+        .then(() => undefined),
+    );
   },
 } satisfies ExportedHandler<Env>;

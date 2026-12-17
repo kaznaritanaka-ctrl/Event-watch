@@ -232,7 +232,7 @@ function promptText(preferences: string): string {
 
 手順:
 1. list_areas で地域をエリア ID にする（「関西」は jp-kansai）。
-2. list_genres で分野をジャンル ID にする（複数可。展示会の業界は business.*、学会は academic.*、勉強会やカンファレンスは tech.*）。
+2. list_genres で分野をジャンル ID にする（複数可。大分類を指定すると小分類も含む。展示会の業界は business.*、学会は academic.*、勉強会やカンファレンスは tech.*、美術館・博物館・科学館は art.*、音楽・舞台は music.*、祭り・初詣・イルミネーションは festival.*、講座・親子の催しは lifestyle.*）。
 3. 「来月」などの時期は、今日の日付（Asia/Tokyo）から from / to（YYYY-MM-DD）にする。
 4. search_events を呼び、名称と日程から利用者に合いそうなものを選ぶ。照合度（confidence）が低いもの（0.6 未満）は日時・会場の読み取りに自信がないので、source_url で確かめるよう伝える。
 5. 利用者がカレンダーへの登録を望んだら get_ics で iCal を作るか、継続して受け取りたい場合は create_watch で購読 URL を作る。`;

@@ -1,6 +1,6 @@
 // 他のサイトに埋め込む一覧（iframe）。条件は URL の ?pref=&genre=&venue=&q=&limit= で指定する。
 import type { EventWithVenue } from "../api/search";
-import { h, BASE_CSS, SITE_NAME, PREF_OPTIONS, GENRE_OPTIONS } from "./common";
+import { h, BASE_CSS, SITE_NAME, PREF_OPTIONS, genreSelect } from "./common";
 import { groupedList, FILTER_SCRIPT, LIST_CSS } from "./list";
 
 /** opts を渡したときはサーバーで絞り込み済み（total: 条件に合う件数、more: 続きを本体の一覧で見る URL） */
@@ -39,7 +39,7 @@ iframe{width:100%;border:1px solid var(--line);border-radius:12px;background:#ff
 <h1 style="font-size:1.3rem">一覧をブログなどに埋め込む</h1>
 <p class="muted">条件を選ぶと、貼り付け用のコードができます。予定は毎日自動で更新されます。iframe が使えない場所（note など）では、イベントごとのページの URL を貼ると、リンクカードで表示されます。</p>
 <label>地域</label><select id="pref">${opt(PREF_OPTIONS)}</select>
-<label>ジャンル</label><select id="genre">${opt(GENRE_OPTIONS)}</select>
+<label>ジャンル</label>${genreSelect("genre")}
 <label>会場</label><select id="venue"><option value="">すべての会場</option>${venues.map((v) => `<option value="${h(v.id)}">${h(v.name)}</option>`).join("")}</select>
 <label>キーワード</label><input id="q" placeholder="例: AI">
 <label>表示する件数</label><input id="limit" type="number" min="1" max="100" value="10">

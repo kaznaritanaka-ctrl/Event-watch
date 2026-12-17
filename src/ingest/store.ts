@@ -3,7 +3,7 @@
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
 import { parseDateRange } from "./dates";
-import { classify } from "./classify";
+import { classify, GENRE_VERSION } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
 import { stableEventId, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
@@ -195,6 +195,8 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     hints: [...(raw.hints ?? []), raw.hall ?? ""].filter(Boolean),
     venueGenres: venue ? parseJsonArray(venue.default_genres) : [],
     organizerGenres: organizer ? parseJsonArray(organizer.default_genres) : [],
+    // 自治体・観光協会の集約サイトの催しで題名から分けられないもの（公民館の催し・地域の行事など）は「暮らし・体験」にする
+    fallbackGenres: cfg.category === "aggregator" ? ["lifestyle"] : [],
   });
 
   // 会場名が読めないときの開催地: 住所 → ソースの地域（自治体のサイトなら「埼玉県朝霞市」）→ 地域の表示が市町村名ならその府県＋市町村名。
@@ -342,13 +344,13 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
              start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
-             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26)`,
+             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason, genre_version)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26, ?27)`,
         )
         .bind(
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
-          ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null,
+          ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null, GENRE_VERSION,
         )
         .run();
       await recordChange(db, eventId, "created", [], now);
