@@ -117,7 +117,7 @@ for (const arg of args) {
     } catch (e) {
       console.log(`===== connpass ${q} 取得失敗: ${(e as Error).message}`);
     }
-    await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "6000")));
+    await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "13000")));
     continue;
   }
   if (arg.startsWith("raw:")) {

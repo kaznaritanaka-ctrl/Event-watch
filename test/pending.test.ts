@@ -167,11 +167,13 @@ describe("connpass の取得", () => {
     };
     const r = await crawlSource({ ...env, CONNPASS_API_KEY: "k3y" }, cp, { fetchFn: fetchFn as any, budget: { remaining: 20 }, sleep: async () => {} });
     expect(r.outcome).toBe("ok");
-    expect(seen).toHaveLength(1);
+    // 今月の残り（ymd）→ 来月 → 再来月（ym）の 3 回
+    expect(seen).toHaveLength(3);
     const u = new URL(seen[0].url);
     expect(seen[0].key).toBe("k3y");
     expect(u.searchParams.getAll("keyword_or")).toContain("Python");
-    expect(u.searchParams.get("ym")!.split(",")).toHaveLength(3);
+    expect(u.searchParams.get("ymd")).toBeTruthy();
+    expect(new URL(seen[1].url).searchParams.get("ym")).toMatch(/^\d{6}$/);
     const ev = await call("/v1/events?q=もくもく会&from=2099-01-01");
     expect(ev.items[0].source_url).toBe("https://pyosaka.connpass.com/event/77/");
     expect(ev.items[0].confidence).toBeLessThanOrEqual(0.6);
@@ -216,7 +218,16 @@ describe("connpass の回数制限", () => {
     };
     const r = await crawlSource({ ...env, CONNPASS_API_KEY: "k" }, cp, { fetchFn: fetchFn as any, budget: { remaining: 20 }, sleep: async () => {} });
     expect(r.outcome).toBe("ok");
-    expect(calls).toEqual(["1", "101", "101"]);
-    expect(r.extracted).toBe(102);
+    // 今月の残り: 1 → 101（429）→ 101、来月・再来月: 各 1
+    expect(calls.slice(0, 3)).toEqual(["1", "101", "101"]);
+    expect(r.extracted).toBeGreaterThanOrEqual(102);
+  });
+});
+
+describe("connpass の問い合わせ", () => {
+  it("今月の残りの日と、来月以降の月に分ける", async () => {
+    const { connpassQueries } = await import("../src/ingest/crawl");
+    const q = connpassQueries("2026-12-30", 3);
+    expect(q).toEqual([{ key: "ymd", value: "20261230,20261231" }, { key: "ym", value: "202701" }, { key: "ym", value: "202702" }]);
   });
 });
