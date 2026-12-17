@@ -149,3 +149,50 @@ describe("Doorkeeper の取得", () => {
     expect(ev.items[0].confidence).toBeLessThanOrEqual(0.6);
   });
 });
+
+describe("connpass の取得", () => {
+  it("技術系のキーワードと今月からの月で絞り、出典は connpass のイベントページにする", async () => {
+    const { crawlSource } = await import("../src/ingest/crawl");
+    const cp = await src("s-connpass-kansai");
+    const cfg = JSON.parse(cp.config);
+    expect(cfg.officialApi).toBe(true);
+    expect(cfg.retainDaysAfterEnd).toBe(30);
+    const seen: { url: string; key: string | null }[] = [];
+    const fetchFn = async (input: Request | string, init?: RequestInit) => {
+      const req = typeof input === "string" ? new Request(input, init) : input;
+      if (req.url.endsWith("/robots.txt")) return new Response("User-agent: *\nDisallow: /\n", { status: 200 });
+      seen.push({ url: req.url, key: req.headers.get("X-API-Key") });
+      const body = { results_available: 1, results_returned: 1, events: [{ id: 77, title: "Python もくもく会 #99", started_at: "2099-03-01T13:00:00+09:00", ended_at: "2099-03-01T17:00:00+09:00", url: "https://pyosaka.connpass.com/event/77/", place: "グランフロント大阪", address: "大阪府大阪市北区大深町3-1", group: { title: "Python Osaka" } }] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const r = await crawlSource({ ...env, CONNPASS_API_KEY: "k3y" }, cp, { fetchFn: fetchFn as any, budget: { remaining: 20 }, sleep: async () => {} });
+    expect(r.outcome).toBe("ok");
+    expect(seen).toHaveLength(1);
+    const u = new URL(seen[0].url);
+    expect(seen[0].key).toBe("k3y");
+    expect(u.searchParams.getAll("keyword_or")).toContain("Python");
+    expect(u.searchParams.get("ym")!.split(",")).toHaveLength(3);
+    const ev = await call("/v1/events?q=もくもく会&from=2099-01-01");
+    expect(ev.items[0].source_url).toBe("https://pyosaka.connpass.com/event/77/");
+    expect(ev.items[0].confidence).toBeLessThanOrEqual(0.6);
+  });
+
+  it("終了から 30 日を過ぎた connpass だけのイベントは消し、他の情報源があるものは残す", async () => {
+    const { purgeExpired } = await import("../src/ingest/crawl");
+    const cp = await src("s-connpass-kansai");
+    const iee = await src("s-iee");
+    const lookup = await loadLookup(env.DB);
+    await storeEvents(env.DB, cp, [{ name: "古い勉強会 #1", start: "2026-10-01", end: "2026-10-01", address: "大阪府大阪市", url: "https://x.connpass.com/event/1/", extractor: "connpass" }], cp.url, lookup);
+    await storeEvents(env.DB, cp, [{ name: "電気学会 古いシンポジウム", start: "2026-10-02", end: "2026-10-02", address: "大阪府大阪市", url: "https://x.connpass.com/event/2/", extractor: "connpass" }], cp.url, lookup);
+    await storeEvents(env.DB, iee, [{ name: "電気学会 古いシンポジウム", start: "2026-10-02", end: "2026-10-02", url: "https://x.connpass.com/event/2/", extractor: "html:blocks" }], iee.url, lookup);
+    await storeEvents(env.DB, cp, [{ name: "最近の勉強会 #2", start: "2026-12-01", end: "2026-12-01", address: "大阪府大阪市", url: "https://x.connpass.com/event/3/", extractor: "connpass" }], cp.url, lookup);
+    const removed = await purgeExpired(env.DB, "2026-12-17");
+    expect(removed).toBe(1);
+    const names = (await env.DB.prepare("SELECT name FROM events WHERE start_date BETWEEN '2026-10-01' AND '2026-12-01'").all<{ name: string }>()).results.map((r) => r.name);
+    expect(names).not.toContain("古い勉強会 #1");
+    expect(names).toContain("電気学会 古いシンポジウム");
+    expect(names).toContain("最近の勉強会 #2");
+    const obs = await env.DB.prepare("SELECT COUNT(*) AS n FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = 's-connpass-kansai' AND e.name = '電気学会 古いシンポジウム'").first<number>("n");
+    expect(obs).toBe(0);
+  });
+});
