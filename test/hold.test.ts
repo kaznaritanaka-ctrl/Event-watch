@@ -19,7 +19,8 @@ beforeEach(() => {
 describe("会期 1 年超の保留", () => {
   it("1 年を超えるかの判定", () => {
     expect(isLongPeriod("2026-02-06", "2027-02-07")).toBe(true);
-    expect(isLongPeriod("2026-02-06", "2027-02-06")).toBe(false);
+    expect(isLongPeriod("2026-01-23", "2027-01-23")).toBe(true);
+    expect(isLongPeriod("2026-04-01", "2027-03-31")).toBe(false);
   });
 
   it("1 つのサイトだけなら公開せずに保留し、別のサイトの 1 年以内の会期で確認できたらそれを採って公開する", async () => {
