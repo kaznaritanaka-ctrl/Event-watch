@@ -72,7 +72,7 @@ export function resolveArea(input: string): { prefs: string[]; cities: string[];
 export function resolveGenres(input: string): string[] {
   const out = new Set<string>();
   for (const part of input.split(",").map((s) => s.trim()).filter(Boolean)) {
-    const g = GENRES.find((x) => x.id === part) ?? GENRES.find((x) => x.name === part || x.name_en?.toLowerCase() === part.toLowerCase()) ?? GENRES.find((x) => x.name.includes(part));
+    const g = GENRES.find((x) => x.id === part) ?? GENRES.find((x) => x.name === part || x.name_en?.toLowerCase() === part.toLowerCase() || x.aliases?.some((a) => a === part || a.toLowerCase() === part.toLowerCase())) ?? GENRES.find((x) => x.name.includes(part)) ?? GENRES.find((x) => x.aliases?.some((a) => a.includes(part)));
     if (!g) throw new BadRequest(`unknown genre: ${part}（GET /v1/taxonomy/genres で一覧を確認できます）`);
     for (const id of expandGenre(g.id)) out.add(id);
   }

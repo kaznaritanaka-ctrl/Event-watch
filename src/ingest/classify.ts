@@ -7,6 +7,10 @@ export interface GenreDef {
   name_en?: string;
   parent_id?: string;
   schema_type?: string;
+  /** 旧名など、名前での指定で受け付ける別名 */
+  aliases?: string[];
+  /** この小分類の得点を親に足すときの倍率（既定 0.5）。「健康」「環境」「防災」のように展示会以外でもよく使う業界名は小さくする */
+  parent_weight?: number;
   keywords: string[];
 }
 
@@ -22,6 +26,17 @@ export function genreById(id: string): GenreDef | undefined {
 export function expandGenre(id: string): string[] {
   const out = [id];
   for (const g of GENRES) if (g.parent_id === id) out.push(g.id);
+  return out;
+}
+
+/** 小分類に親の大分類を補って、大分類 → 小分類の順に並べる */
+function withParents(ids: string[]): string[] {
+  const out: string[] = [];
+  for (const id of ids) {
+    const p = BY_ID.get(id)?.parent_id;
+    if (p && !out.includes(p)) out.push(p);
+    if (!out.includes(id)) out.push(id);
+  }
   return out;
 }
 
@@ -66,6 +81,8 @@ export interface ClassifyInput {
   hints?: string[];
   venueGenres?: string[];
   organizerGenres?: string[];
+  /** 題名などから分類できないときに使うジャンル（自治体・観光協会の集約サイトなら暮らし・体験） */
+  fallbackGenres?: string[];
 }
 
 export interface ClassifyResult {
@@ -88,15 +105,17 @@ export function classify(input: ClassifyInput): ClassifyResult {
   // 子ジャンルの得点を親に足す
   for (const [g, s] of [...scores]) {
     const p = BY_ID.get(g)?.parent_id;
-    if (p) add(p, s * 0.5);
+    if (p) add(p, s * (BY_ID.get(g)?.parent_weight ?? 0.5));
   }
 
   const tops = [...scores].filter(([g]) => !BY_ID.get(g)?.parent_id).sort((a, b) => b[1] - a[1]);
-  if (tops.length === 0 || tops[0][1] < 1) {
+  // 1.5 未満は分類しない（「健康」「環境」のような重みの小さい業界名が 1〜2 語当たっただけでは展示会にしない）
+  if (tops.length === 0 || tops[0][1] < 1.5) {
     // 題名から分類できないとき（コンサートの題名がアーティスト名だけ、など）は、会場の既定ジャンル（Zepp なら音楽、美術館なら美術）にする
-    const fallback = (input.venueGenres ?? []).filter((g) => BY_ID.has(g));
+    const venue = (input.venueGenres ?? []).filter((g) => BY_ID.has(g));
+    const fallback = withParents(venue.length ? venue : (input.fallbackGenres ?? []).filter((g) => BY_ID.has(g)));
     if (fallback.length === 0) return { genres: [], primary: null, audience: null };
-    return { genres: fallback, primary: fallback[0], audience: "general" };
+    return { genres: fallback, primary: fallback.find((g) => BY_ID.get(g)?.parent_id) ?? fallback[0], audience: "general" };
   }
 
   const best = tops[0][1];
@@ -109,6 +128,8 @@ export function classify(input: ClassifyInput): ClassifyResult {
     genres.push(top);
     const subs = [...scores].filter(([g, s]) => BY_ID.get(g)?.parent_id === top && s >= 2).sort((a, b) => b[1] - a[1]);
     for (const [g] of subs.slice(0, 3)) genres.push(g);
+    // 会場の既定が小分類（科学館なら科学・自然史）で、その大分類に決まったときは小分類も付ける
+    for (const g of input.venueGenres ?? []) if (BY_ID.get(g)?.parent_id === top && !genres.includes(g)) genres.push(g);
   }
   const primary = genres.find((g) => BY_ID.get(g)?.parent_id) ?? genres[0];
 
