@@ -103,6 +103,23 @@ for (const arg of args) {
     continue;
   }
   // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
+  // 「connpass:<問い合わせ引数>」は connpass API v2 を呼び、件数と最初の数件だけを出す（キーはワークフローの Secrets）
+  if (arg.startsWith("connpass:")) {
+    const q = arg.slice(9);
+    try {
+      const res = await fetch(`https://connpass.com/api/v2/events/?${q}`, { headers: { "X-API-Key": process.env.CONNPASS_API_KEY ?? "", "User-Agent": UA } });
+      const text = await res.text();
+      let j: any = null;
+      try { j = JSON.parse(text); } catch { /* 本文を出す */ }
+      console.log(`===== connpass ${q} (HTTP ${res.status}) available=${j?.results_available} returned=${j?.results_returned} start=${j?.results_start}`);
+      if (!j) console.log(text.slice(0, 500));
+      for (const e of (j?.events ?? []).slice(0, 3)) console.log(`  ${e.started_at} | ${e.title} | ${e.address ?? ""}`);
+    } catch (e) {
+      console.log(`===== connpass ${q} 取得失敗: ${(e as Error).message}`);
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+    continue;
+  }
   if (arg.startsWith("raw:")) {
     try {
       // 「raw:URL@@文字列」なら、その文字列の前後だけを出す
