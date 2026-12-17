@@ -28,8 +28,14 @@ export interface SourceConfig {
   pinPref?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
-  /** API の最大ページ数（Doorkeeper。既定 10） */
+  /** API の最大ページ数（Doorkeeper・connpass。既定 10） */
   maxPages?: number;
+  /** connpass: keyword_or に渡す語（技術系に絞る） */
+  keywordsOr?: string[];
+  /** connpass: 今月から何か月分を取るか（既定 3） */
+  monthsAhead?: number;
+  /** 会期の終了からこの日数を過ぎたら、このソースの観測を消す（他の情報源が無ければイベントも消す）。connpass の申請条件 */
+  retainDaysAfterEnd?: number;
   /** 一覧を JavaScript で描くページ。Browser Rendering で描画してから読む */
   render?: boolean;
   /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
@@ -142,17 +148,25 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   if (source.kind === "sitemap") return extractSitemapSource(source, cfg, fetcher, env, force);
 
   if (source.kind === "connpass") {
+    // connpass API v2。集約・公開は connpass の承諾済み（2026-12-17）。申請どおり技術系のキーワードで絞り、今月から先の数か月分を取る
     if (!env.CONNPASS_API_KEY) throw new Error("CONNPASS_API_KEY が未設定");
-    for (const pref of cfg.prefectures ?? []) {
+    const months = connpassMonths(refDate, cfg.monthsAhead ?? 3);
+    const maxPages = cfg.maxPages ?? 10;
+    for (let page = 0; page < maxPages; page++) {
       const u = new URL(source.url);
-      u.searchParams.set("prefecture", pref);
+      for (const k of cfg.keywordsOr ?? []) u.searchParams.append("keyword_or", k);
+      u.searchParams.set("ym", months.join(","));
       u.searchParams.set("count", "100");
+      u.searchParams.set("start", String(page * 100 + 1));
       u.searchParams.set("order", "2");
-      // connpass は API キーをヘッダーで渡す。Fetcher を通すと robots.txt と間隔は守られる
-      const r = await fetcherGetWithHeader(fetcher, u.toString(), { "X-API-Key": env.CONNPASS_API_KEY });
-      if (!r) continue;
-      hashInput += r;
-      events.push(...mapConnpass(JSON.parse(r)));
+      const r = await fetcher.get(u.toString(), undefined, "application/json", { "X-API-Key": env.CONNPASS_API_KEY }, { officialApi: cfg.officialApi === true });
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body) break;
+      const json = JSON.parse(r.body);
+      hashInput += r.body;
+      events.push(...mapConnpass(json));
+      const returned = Array.isArray(json?.events) ? json.events.length : 0;
+      if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
     }
     return { events, hashInput, pageUrl: source.url };
   }
@@ -310,11 +324,6 @@ async function extractSitemapSource(source: SourceRow, cfg: SourceConfig, fetche
   };
 }
 
-async function fetcherGetWithHeader(fetcher: Fetcher, url: string, headers: Record<string, string>): Promise<string | null> {
-  const r = await fetcher.get(url, undefined, "application/json", headers);
-  return r.body;
-}
-
 export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; force?: boolean }): Promise<CrawlOutcome> {
   const started = nowIso();
   const cfg: SourceConfig = JSON.parse(source.config || "{}");
@@ -441,6 +450,37 @@ export const PARSE_VERSION = 3;
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";
 
+/** connpass の ym（YYYYMM）を今月から n か月分 */
+export function connpassMonths(refDate: string, n: number): string[] {
+  const [y, m] = refDate.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 + i, 1));
+    return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
+/** retainDaysAfterEnd を持つソース（connpass）の、終了から日数が過ぎた観測を消す。ほかの情報源が無いイベントは本体も消す */
+export async function purgeExpired(db: D1Database, today: string): Promise<number> {
+  const sources = (await db.prepare("SELECT id, config FROM sources WHERE config LIKE '%retainDaysAfterEnd%'").all<{ id: string; config: string }>()).results;
+  let removed = 0;
+  for (const s of sources) {
+    const days = Number(JSON.parse(s.config || "{}").retainDaysAfterEnd);
+    if (!Number.isFinite(days) || days <= 0) continue;
+    const cutoff = new Date(Date.parse(today + "T00:00:00Z") - days * 86400_000).toISOString().slice(0, 10);
+    const ids = (await db.prepare("SELECT o.event_id AS id FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1 AND e.end_date < ?2").bind(s.id, cutoff).all<{ id: string }>()).results.map((r) => r.id);
+    for (const id of ids) {
+      await db.prepare("DELETE FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
+      const others = await db.prepare("SELECT 1 FROM observations WHERE event_id = ?1 LIMIT 1").bind(id).first();
+      if (!others) {
+        await db.prepare("DELETE FROM event_changes WHERE event_id = ?1").bind(id).run();
+        await db.prepare("DELETE FROM events WHERE id = ?1").bind(id).run();
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
+
 export async function runScheduledCrawl(
   env: Env,
   opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; only?: "sitemap" | "regular" } = {},
@@ -461,6 +501,8 @@ export async function runScheduledCrawl(
   // 30 日使われなかったページの記録（過ぎた月のページなど）を消す
   // sitemap のソースの記録は lastmod で管理し、sitemap から消えたときに消す（古いだけで消すと読み直しになる）
   await env.DB.prepare("DELETE FROM page_cache WHERE fetched_at < ?1 AND source_id NOT IN (SELECT id FROM sources WHERE kind = 'sitemap')").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run();
+  // 申請条件などで保持期限のあるソース（connpass: 終了後 30 日）の古い観測を消す
+  if (opts.only !== "sitemap") await purgeExpired(env.DB, jstDate());
   // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
   const budget = { remaining: 45 };
   const out: CrawlOutcome[] = [];

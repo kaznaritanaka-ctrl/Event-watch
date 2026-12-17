@@ -21,6 +21,8 @@ export function mapDoorkeeper(json: unknown): RawEvent[] {
       startTime: s.time,
       endTime: en?.time ?? null,
       url: e.public_url,
+      // 出典はイベントページそのもの（Doorkeeper の条件: イベントページへ nofollow なしでリンクする）
+      sourceUrl: e.public_url,
       venueName: e.venue_name ? cleanText(e.venue_name) : undefined,
       address: e.address ? cleanText(e.address) : undefined,
       lat: e.lat ? Number(e.lat) : undefined,
@@ -53,6 +55,8 @@ export function mapConnpass(json: unknown): RawEvent[] {
       startTime: s.time,
       endTime: en?.time ?? null,
       url: e.url,
+      // 出典は connpass のイベントページ（API の URL ではなく）
+      sourceUrl: e.url,
       venueName: e.place ? cleanText(e.place) : undefined,
       address: e.address ? cleanText(e.address) : undefined,
       lat: e.lat ? Number(e.lat) : undefined,
