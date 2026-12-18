@@ -91,7 +91,7 @@ route("GET", "/events/{region}/{file}", async (req, env, p) => {
   let cursor: string | undefined;
   let count = 0;
   do {
-    const page = await searchEvents(env.DB, { area: region.id, from, to, limit: "100", cursor });
+    const page = await searchEvents(env.DB, { area: region.id, attendance_mode: "all", from, to, limit: "100", cursor });
     for (const e of page.items) {
       const venue = [venueLabel(e), hallLabel(e)].filter(Boolean).join(" ");
       const fields = [e.name, e.start_date, e.end_date, e.start_time, e.end_time, venue,
@@ -521,8 +521,10 @@ route("GET", "/", async (req, env, _p, url) => {
   return html(renderListPage(r.items, baseUrl(env, req), { params: Object.fromEntries(url.searchParams), message: r.message, paging: { total: r.total, next: r.next, first: r.first } }));
 });
 
-const eventPage: Handler = async (req, env, { id }) => {
+const eventPage: Handler = async (req, env, { id }, url) => {
   const e = await getEvent(env.DB, id);
+  // 重複の統合で消えた ID は、統合先のページへ移す
+  if (e && e.id !== id) return Response.redirect(`${url.origin}${eventPath(e.id)}`, 301);
   if (!e) return new Response('<!doctype html><meta charset="utf-8"><title>見つかりません</title><p>このイベントは見つかりません。<a href="/">一覧へ</a></p>', { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
   recordUsage(env, req, [{ kind: "event_view", channel: "web", eventId: e.id }]);
   const related = e.venue_id ? (await searchEvents(env.DB, { venue_id: e.venue_id, limit: "8" })).items : [];

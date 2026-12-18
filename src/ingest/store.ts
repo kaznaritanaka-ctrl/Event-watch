@@ -279,26 +279,52 @@ function stripUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[?#].*$/, "").toLowerCase();
 }
 
+/** 同じ URL とみなす表記の揺れ（http/https、末尾の /）。索引を使って url = ? で引くために並べる */
+function urlVariants(u: string): string[] {
+  const body = u.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  return [...new Set([u, `https://${body}`, `http://${body}`, `https://${body}/`, `http://${body}/`])];
+}
+
+const DUP_SCAN_LIMIT = 500;
+
+/**
+ * 既存のイベントから同じものを探す。
+ * 以前は「会場が同じか会場無し」の行を会期の重なりだけで 200 件まで取って調べていたが、オンラインや会場無しの催しが
+ * 数百件ある日には本物の重複が 200 件の外に落ち、同じソースの再巡回のたびに別 ID のイベントが増えていた（Issue 80）。
+ * いまは当たりやすい順に、索引の効く狭い条件で段階的に引く: URL → 正規化した名前 → 会場 → 主催者 → 同じ開始日
+ */
 async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<EventRow | null> {
-  const candidates = (
-    await db
-      .prepare(
-        `SELECT * FROM events
-         WHERE start_date <= ?1 AND end_date >= ?2
-           AND (venue_id IS ?3 OR venue_id IS NULL OR ?3 IS NULL OR url = ?4 OR organizer_id = ?5)
-         LIMIT 200`,
-      )
-      .bind(ev.end_date, ev.start_date, ev.venue_id, ev.url, ev.organizer_id)
-      .all<EventRow>()
-  ).results;
-  const hit = candidates.find((c) => isSameEvent(c, ev, { urlDecides })) ?? null;
-  if (!hit) {
-    // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
-    // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
-    const near = candidates.find((c) => (!c.venue_id || !ev.venue_id || c.venue_id === ev.venue_id) && nameSimilarity(c.normalized_name, ev.normalized_name) >= 0.4);
-    if (near) console.log(JSON.stringify({ dedup_uncertain: { existing: near.id, existing_name: near.name, new_name: ev.name, start: ev.start_date, venue: ev.venue_id } }));
+  // 段階ごとに索引の効く狭い条件で引き、UNION ALL で 1 回の問い合わせにまとめる（D1 の問い合わせ回数の上限があるため）
+  const binds: unknown[] = [ev.end_date, ev.start_date];
+  const bind = (v: unknown) => {
+    binds.push(v);
+    return `?${binds.length}`;
+  };
+  const stages: string[] = [];
+  if (ev.url && urlDecides) stages.push(`url IN (${urlVariants(ev.url).map(bind).join(",")})`);
+  stages.push(`normalized_name = ${bind(ev.normalized_name)}`);
+  if (ev.venue_id) stages.push(`venue_id = ${bind(ev.venue_id)}`);
+  if (ev.organizer_id) stages.push(`organizer_id = ${bind(ev.organizer_id)}`);
+  // 会場・主催者で結び付けられないものは、名前がよく似ていて開始日が同じときだけ同じとみなす（isSameEvent）ので、開始日で絞れる
+  stages.push(ev.venue_id ? "start_date = ?2 AND venue_id IS NULL" : "start_date = ?2");
+  const sql = stages
+    .map((cond, i) => `SELECT * FROM (SELECT ${i} AS dup_stage, * FROM events WHERE start_date <= ?1 AND end_date >= ?2 AND ${cond} ORDER BY created_at ASC, id ASC LIMIT ${DUP_SCAN_LIMIT})`)
+    .join(" UNION ALL ");
+  const rows = (await db.prepare(sql).bind(...binds).all<EventRow & { dup_stage: number }>()).results;
+  const seen = new Set<string>();
+  const all: EventRow[] = [];
+  for (const { dup_stage: _stage, ...r } of rows) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    all.push(r as EventRow);
   }
-  return hit;
+  const hit = all.find((c) => isSameEvent(c, ev, { urlDecides }));
+  if (hit) return hit;
+  // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
+  // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
+  const near = all.find((c) => (!c.venue_id || !ev.venue_id || c.venue_id === ev.venue_id) && nameSimilarity(c.normalized_name, ev.normalized_name) >= 0.4);
+  if (near) console.log(JSON.stringify({ dedup_uncertain: { existing: near.id, existing_name: near.name, new_name: ev.name, start: ev.start_date, venue: ev.venue_id } }));
+  return null;
 }
 
 export interface StoreResult {

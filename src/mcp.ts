@@ -38,6 +38,7 @@ const searchProps = {
   q: { type: "string", description: "名称・会場・主催者のキーワード" },
   audience: { type: "string", enum: ["general", "business", "academic"] },
   free: { type: "boolean", description: "無料のものだけ" },
+  attendance_mode: { type: "string", description: "開催形態（カンマ区切り可）: offline（現地）/ online / mixed（ハイブリッド）/ in_person（= offline,mixed）/ all。area を指定したときの既定は in_person で、オンラインのみの催しは含めない。オンラインも含めるなら all、オンラインだけなら online" },
   min_confidence: { type: "number", description: "照合度の下限（0〜1）。日時・会場の読み取りの確からしさで、内容の真偽ではない。0.9 以上は複数のサイトで確認済み" },
   updated_since: { type: "string", description: "この日時より後に追加・変更されたものだけ（ISO 8601）" },
 };

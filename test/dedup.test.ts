@@ -1,0 +1,115 @@
+// 同じイベントが別 ID で増える問題（Issue 80）と、エリア検索にオンラインの催しが混ざる問題（Issue 81）
+import { describe, it, expect, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { createTestDb } from "../scripts/sqlite-d1";
+import worker from "../src/index";
+import { storeEvents, loadLookup } from "../src/ingest/store";
+import { searchEvents, getEvent, BadRequest } from "../src/api/search";
+import type { SourceRow } from "../src/db";
+import type { Env } from "../src/env";
+
+let db: D1Database;
+const src = async (id: string) => (await db.prepare("SELECT * FROM sources WHERE id = ?1").bind(id).first<SourceRow>())!;
+const count = async (like: string) => (await db.prepare("SELECT COUNT(*) AS n FROM events WHERE name LIKE ?1").bind(like).first<number>("n"))!;
+
+/** 同じ日に会場無し・オンラインの催しを n 件入れる（以前の重複判定は候補を 200 件で打ち切っていた） */
+async function noise(day: string, n: number, mode = "online") {
+  for (let i = 0; i < n; i++) {
+    await db
+      .prepare(
+        `INSERT INTO events (id, name, normalized_name, attendance_mode, start_date, end_date, source_url, fetched_at, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'https://example.jp/', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      )
+      .bind(`noise${i}`, `ウェビナー${i}号`, `ウェビナー${i}号`, mode, day)
+      .run();
+  }
+}
+
+beforeEach(() => {
+  db = createTestDb();
+});
+
+describe("重複の判定（Issue 80）", () => {
+  it("同じ日に会場無しの催しが数百件あっても、同じソースの再巡回で別 ID を作らない", async () => {
+    await noise("2099-12-23", 300);
+    const dk = await src("s-doorkeeper-kansai");
+    const raw = { name: "AIエージェントは、なぜ期待ほど普及していないのか?", start: "2099-12-23", end: "2099-12-23", attendanceMode: "online" as const, url: "https://majisemi-technology.doorkeeper.jp/events/200807", extractor: "doorkeeper" };
+    for (let i = 0; i < 3; i++) await storeEvents(db, dk, [raw], dk.url, await loadLookup(db));
+    expect(await count("AIエージェントは%")).toBe(1);
+  });
+
+  it("会場と学会の一覧で名前の書き方が違っても 1 件にまとまり、別のサイトの確認で照合度が上がる", async () => {
+    await noise("2099-01-12", 300, "offline");
+    const gco = await src("s-gco-calendar");
+    const jsap = await src("s-jsap-calendar");
+    await storeEvents(db, gco, [{ name: "第65回セラミックス基礎科学討論会(日本セラミックス協会)", start: "2099-01-12", end: "2099-01-13", url: "https://award-con.com/kiso65/", extractor: "html:blocks" }], gco.url, await loadLookup(db));
+    await storeEvents(db, jsap, [{ name: "第65回セラミックス基礎科学討論会", start: "2099-01-12", end: "2099-01-13", venueName: "グランキューブ大阪", url: "https://basic-science-symposium.award-con.com/congress/6/", extractor: "html:selectors" }], jsap.url, await loadLookup(db));
+    await storeEvents(db, gco, [{ name: "第65回セラミックス基礎科学討論会(日本セラミックス協会)", start: "2099-01-12", end: "2099-01-13", url: "https://award-con.com/kiso65/", extractor: "html:blocks" }], gco.url, await loadLookup(db));
+    expect(await count("%セラミックス基礎科学討論会%")).toBe(1);
+    const e = await db.prepare("SELECT confidence FROM events WHERE name LIKE '%セラミックス%'").first<number>("confidence");
+    expect(e).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it("既にできた重複はマイグレーションでまとめ、古い ID でも引ける", async () => {
+    const ins = (id: string, name: string, nn: string, venue: string | null, created: string, conf: number) =>
+      db
+        .prepare(
+          `INSERT INTO events (id, name, normalized_name, venue_id, pref_code, start_date, end_date, url, source_url, fetched_at, confidence, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, '27', '2099-01-12', '2099-01-13', NULL, 'https://example.jp/', ?5, ?6, ?5, ?5)`,
+        )
+        .bind(id, name, nn, venue, created, conf)
+        .run();
+    await ins("keep", "第65回セラミックス基礎科学討論会", "セラミックス基礎科学討論会", "v-gco", "2026-12-14T00:00:00Z", 0.83);
+    await ins("dup1", "第65回セラミックス基礎科学討論会", "セラミックス基礎科学討論会", "v-gco", "2026-12-16T00:00:00Z", 0.83);
+    await ins("dup2", "第65回セラミックス基礎科学討論会(日本セラミックス協会)", "セラミックス基礎科学討論会日本セラミックス協会", "v-gco", "2026-12-17T00:00:00Z", 0.95);
+    // 同じ日・同じ名前でも別の会場の催しはまとめない
+    await ins("other", "第65回セラミックス基礎科学討論会", "セラミックス基礎科学討論会", "v-intex-osaka", "2026-12-15T00:00:00Z", 0.7);
+    for (const [id, s] of [["keep", "s-jsap-calendar"], ["dup1", "s-jsap-calendar"], ["dup2", "s-gco-calendar"]]) {
+      await db
+        .prepare("INSERT INTO observations (id, source_id, event_id, source_url, extractor, extracted, fetched_at) VALUES (?1, ?2, ?3, 'https://example.jp/', 'x', '{}', '2026-12-18T00:00:00Z')")
+        .bind(`ob-${id}`, s, id)
+        .run();
+    }
+    await db.exec(readFileSync(new URL("../migrations/0014_merge_duplicate_events.sql", import.meta.url), "utf8"));
+    const ids = (await db.prepare("SELECT id FROM events WHERE name LIKE '%セラミックス%' ORDER BY id").all<{ id: string }>()).results.map((r) => r.id);
+    expect(ids).toEqual(["keep", "other"]);
+    const obs = (await db.prepare("SELECT source_id FROM observations WHERE event_id = 'keep' ORDER BY source_id").all<{ source_id: string }>()).results.map((r) => r.source_id);
+    expect(obs).toEqual(["s-gco-calendar", "s-jsap-calendar"]);
+    expect((await getEvent(db, "dup2"))?.id).toBe("keep");
+    expect((await getEvent(db, "keep"))?.confidence).toBe(0.95);
+  });
+});
+
+describe("開催形態の絞り込み（Issue 81）", () => {
+  async function seed() {
+    const dk = await src("s-doorkeeper-kansai");
+    const gco = await src("s-gco-calendar");
+    await storeEvents(db, dk, [{ name: "関西からも見られるウェビナー", start: "2099-05-01", end: "2099-05-01", attendanceMode: "online", url: "https://example.doorkeeper.jp/events/1", extractor: "doorkeeper" }], dk.url, await loadLookup(db));
+    await storeEvents(db, gco, [{ name: "大阪で開く国際会議", start: "2099-05-01", end: "2099-05-02", extractor: "html:blocks" }], gco.url, await loadLookup(db));
+    await storeEvents(db, gco, [{ name: "現地とオンライン併用の講演会", start: "2099-05-01", end: "2099-05-01", attendanceMode: "mixed", extractor: "html:blocks" }], gco.url, await loadLookup(db));
+  }
+  const names = async (p: Record<string, string>) => (await searchEvents(db, { from: "2099-01-01", ...p })).items.map((e) => e.name).sort();
+
+  it("エリアを指定したときの既定は現地開催（ハイブリッドを含む）だけ", async () => {
+    await seed();
+    expect(await names({ area: "関西" })).toEqual(["大阪で開く国際会議", "現地とオンライン併用の講演会"]);
+    expect(await names({ pref: "27" })).toEqual(["大阪で開く国際会議", "現地とオンライン併用の講演会"]);
+  });
+
+  it("attendance_mode でオンラインも選べる。エリアを指定しなければ従来どおり全部", async () => {
+    await seed();
+    expect(await names({ area: "関西", attendance_mode: "all" })).toHaveLength(3);
+    expect(await names({ area: "関西", attendance_mode: "online" })).toEqual(["関西からも見られるウェビナー"]);
+    expect(await names({ area: "関西", attendance_mode: "offline" })).toEqual(["大阪で開く国際会議"]);
+    expect(await names({ attendance_mode: "in_person" })).toHaveLength(2);
+    expect(await names({})).toHaveLength(3);
+    await expect(searchEvents(db, { attendance_mode: "virtual" })).rejects.toBeInstanceOf(BadRequest);
+  });
+
+  it("REST API でも使える", async () => {
+    await seed();
+    const env = { DB: db, PUBLIC_BASE_URL: "https://expograph.example", CONTACT_URL: "https://expograph.example/about" } as Env;
+    const r = (await (await worker.fetch(new Request("http://test.local/v1/events?area=jp-kansai&from=2099-01-01"), env)).json()) as any;
+    expect(r.items.map((e: any) => e.attendance_mode).sort()).toEqual(["mixed", "offline"]);
+  });
+});
