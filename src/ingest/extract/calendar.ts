@@ -44,6 +44,12 @@ export interface CalendarConfig {
   urlParam?: string;
   /** selectors モード: 日付が項目そのものの地の文にある（「<li>2027-06-14：<a>名前</a></li>」など）。題名の要素を除いた項目の文字列から会期を読む */
   dateInItem?: boolean;
+  /** selectors モード: 日付が別々の要素に分かれている（「<div class="m">12</div><div class="d">18</div>」など）。順に読んで datePartJoin でつなぐ */
+  datePartSelectors?: string[];
+  /** datePartSelectors をつなぐ文字（既定は「/」。「2026.12」と「19」なら「.」） */
+  datePartJoin?: string;
+  /** selectors モード: 日付が項目の直前の兄弟要素にある（dl の中で dt が日付、dd が催しの一覧など）。その兄弟のセレクタ */
+  datePrevSibling?: string;
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
@@ -352,6 +358,22 @@ function dateTextFromAll(item: HTMLElement, selector: string, dctx: DateContext)
   return { el: els[0] ?? null, text: dateTextOf(els[0], dctx) };
 }
 
+/** 直前の兄弟要素のうち、セレクタに合う最初のもの（dt の日付に続く dd の催しなど） */
+function prevSibling(item: HTMLElement, selector: string): HTMLElement | null {
+  const parent = item.parentNode as HTMLElement | null;
+  if (!parent) return null;
+  const matches = new Set(parent.querySelectorAll(selector));
+  const kids = parent.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement);
+  for (let i = kids.indexOf(item) - 1; i >= 0; i--) if (matches.has(kids[i])) return kids[i];
+  return null;
+}
+
+/** 別々の要素に分かれた日付（月・日など）を順に読んでつなぐ。どれかが欠けたら空 */
+function datePartsText(root: HTMLElement, selectors: string[], join: string): string {
+  const parts = selectors.map((sel) => txt(root.querySelector(sel)));
+  return parts.every(Boolean) ? parts.join(join) : "";
+}
+
 /** 項目の祖先をたどり、年の見出しを含む最初の祖先から年を読む */
 function yearFromHeading(item: HTMLElement, selector: string): number | undefined {
   for (let a = item.parentNode as HTMLElement | null; a && a instanceof HTMLElement; a = a.parentNode as HTMLElement | null) {
@@ -372,7 +394,9 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const dctx: DateContext = year ? { ...baseCtx, defaultYear: year } : baseCtx;
     const fields = labeledFields(item);
     const field = (re: RegExp) => fields.find((f) => f.label.length <= 20 && re.test(f.label))?.el ?? null;
-    const dateRoot = cfg.dateScope ? ((item.closest(cfg.dateScope) as HTMLElement | null) ?? item) : item;
+    const dateRoot = cfg.datePrevSibling ? prevSibling(item, cfg.datePrevSibling) : cfg.dateScope ? ((item.closest(cfg.dateScope) as HTMLElement | null) ?? item) : item;
+    if (!dateRoot) continue;
+    const partsText = cfg.datePartSelectors ? datePartsText(dateRoot, cfg.datePartSelectors, cfg.datePartJoin ?? "/") : "";
     const dateFromAll = cfg.dateSelector ? dateTextFromAll(dateRoot, cfg.dateSelector, dctx) : null;
     const dateEl = dateFromAll ? dateFromAll.el : field(HEADER_PATTERNS.date);
     const catEl = cfg.categorySelector ? item.querySelector(cfg.categorySelector) : field(HEADER_PATTERNS.category);
@@ -381,7 +405,7 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const nameEl = item.querySelector(cfg.nameSelector);
     const name = textWithout(nameEl, [dateEl, catEl]);
     const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
-    const dateText = attrDate || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
+    const dateText = attrDate || partsText || (cfg.datePrevSibling && !cfg.dateSelector ? dateTextOf(dateRoot, dctx) : "") || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
     const range = parseDateRange(dateText, dctx);
     if (!range) continue;

@@ -12,6 +12,9 @@ export interface JsonListConfig {
   end?: string;
   /** 日付の文字列（「2027年01月13日(水)」など）のキー。start が無いときに使う */
   dateText?: string;
+  /** 年・月・日が別々のキー（{"year":2026,"month":9,"day":5}）のとき、その 3 つのキー */
+  startParts?: [string, string, string];
+  endParts?: [string, string, string];
   url?: string;
   venue?: string;
   /** 会場の文字列からこの正規表現に合う部分（「〔アクセス〕https://…」など）を取り除く */
@@ -28,6 +31,14 @@ function at(obj: unknown, path: string | undefined): unknown {
 }
 
 const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? cleanText(String(v)) : "");
+const pad = (n: number) => String(n).padStart(2, "0");
+/** 年・月・日のキーから YYYY-MM-DD を作る。どれかが数でなければ undefined */
+function fromParts(it: unknown, keys: [string, string, string] | undefined): string | undefined {
+  if (!keys) return undefined;
+  const [y, m, d] = keys.map((k) => Number(str(at(it, k))));
+  if (!(y >= 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return undefined;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
 const ymd = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : undefined);
 
 export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractContext): RawEvent[] {
@@ -45,6 +56,8 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
     if (!name) continue;
     let start = cfg.start ? ymd(str(at(it, cfg.start))) : undefined;
     let end = cfg.end ? ymd(str(at(it, cfg.end))) : undefined;
+    start ??= fromParts(it, cfg.startParts);
+    end ??= fromParts(it, cfg.endParts);
     const dateText = cfg.dateText ? str(at(it, cfg.dateText)) : "";
     if (!start && dateText) {
       const r = parseDateRange(dateText, { refDate: ctx.refDate });
