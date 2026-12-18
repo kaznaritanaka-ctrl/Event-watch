@@ -21,6 +21,8 @@ export interface SearchParams {
   include_cancelled?: string;
   venue_id?: string;
   organizer_id?: string;
+  /** 開催形態（カンマ区切り）: offline（現地）/ online / mixed（ハイブリッド）。in_person は offline,mixed の別名 */
+  attendance_mode?: string;
   /** 会場未定（府県が分からない）で保留中のイベント: exclude（既定）/ include / only */
   pending?: string;
   limit?: string;
@@ -29,7 +31,7 @@ export interface SearchParams {
 
 export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
   "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "q", "min_confidence",
-  "updated_since", "include_cancelled", "venue_id", "organizer_id", "pending", "limit", "cursor",
+  "updated_since", "include_cancelled", "venue_id", "organizer_id", "attendance_mode", "pending", "limit", "cursor",
 ];
 
 export class BadRequest extends Error {}
@@ -93,6 +95,24 @@ function decodeCursor(c: string): { start_date: string; id: string } {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const ATTENDANCE_MODES = ["offline", "online", "mixed"] as const;
+
+/** attendance_mode の指定を値の配列にする。未指定は null（既定に任せる）、all は 3 種すべて */
+export function parseAttendanceModes(input: string | undefined): string[] | null {
+  if (!input) return null;
+  const out = new Set<string>();
+  for (const part of input.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+    if (part === "all" || part === "any") return [...ATTENDANCE_MODES];
+    if (part === "in_person" || part === "onsite") {
+      out.add("offline");
+      out.add("mixed");
+    } else if (part === "hybrid") out.add("mixed");
+    else if ((ATTENDANCE_MODES as readonly string[]).includes(part)) out.add(part);
+    else throw new BadRequest("attendance_mode は offline / online / mixed（カンマ区切り可）、in_person（= offline,mixed）、all");
+  }
+  return out.size ? [...out] : null;
+}
 
 export interface EventWithVenue extends EventRow {
   v_name: string | null;
@@ -159,15 +179,27 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     where.push(`e.start_date <= ${bind(p.to)}`);
     applied.to = p.to;
   }
+  // 開催形態。エリア・府県・地点で絞るときの既定は現地開催（offline / mixed）だけ。
+  // 以前はエリア指定でもオンラインの催しを全部混ぜていて、「関西」で探すとウェビナーばかりになっていた（Issue 81）
+  const modes = parseAttendanceModes(p.attendance_mode);
+  const placeFilter = !!(p.area || p.pref || p.near);
+  const effectiveModes = modes ?? (placeFilter ? ["offline", "mixed"] : null);
+  if (effectiveModes) {
+    where.push(`e.attendance_mode IN (${effectiveModes.map(bind).join(",")})`);
+    applied.attendance_mode = effectiveModes;
+  }
+  // オンラインの催しは府県を持たないことが多いので、明示的に求められたときはエリアの条件に関係なく含める
+  const onlineAnywhere = !!effectiveModes?.includes("online");
   if (p.area) {
     const a = resolveArea(p.area);
     applied.area = a.area.id;
-    if (a.cities.length) where.push(`e.city_code IN (${a.cities.map(bind).join(",")})`);
-    else if (a.prefs.length) where.push(`(e.pref_code IN (${a.prefs.map(bind).join(",")}) OR e.attendance_mode = 'online')`);
+    const online = onlineAnywhere ? ` OR e.attendance_mode = 'online'` : "";
+    if (a.cities.length) where.push(`(e.city_code IN (${a.cities.map(bind).join(",")})${online})`);
+    else if (a.prefs.length) where.push(`(e.pref_code IN (${a.prefs.map(bind).join(",")})${online})`);
   }
   if (p.pref) {
     const codes = p.pref.split(",").map((s) => s.trim()).filter(Boolean).map((s) => (/^\d{1,2}$/.test(s) ? s.padStart(2, "0") : resolveArea(s).prefs[0]));
-    where.push(`e.pref_code IN (${codes.map(bind).join(",")})`);
+    where.push(`(e.pref_code IN (${codes.map(bind).join(",")})${onlineAnywhere ? ` OR e.attendance_mode = 'online'` : ""})`);
     applied.pref = codes;
   }
   if (p.genre) {
@@ -240,8 +272,11 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
   return { where, binds, applied, near };
 }
 
+/** ID でイベントを引く。重複の統合で消えた ID（event_aliases）なら、統合先のイベントを返す */
 export async function getEvent(db: D1Database, id: string): Promise<EventWithVenue | null> {
-  return db.prepare(`${EVENT_SELECT} WHERE e.id = ?1`).bind(id).first<EventWithVenue>();
+  const e = await db.prepare(`${EVENT_SELECT} WHERE e.id = ?1`).bind(id).first<EventWithVenue>();
+  if (e) return e;
+  return db.prepare(`${EVENT_SELECT} WHERE e.id = (SELECT event_id FROM event_aliases WHERE old_id = ?1)`).bind(id).first<EventWithVenue>();
 }
 
 function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {

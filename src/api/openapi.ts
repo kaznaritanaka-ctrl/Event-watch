@@ -13,6 +13,7 @@ export function openApiSpec(base: string) {
     { name: "q", in: "query", description: "名称・会場・主催者のキーワード（空白区切りで AND）", schema: { type: "string" } },
     { name: "min_confidence", in: "query", description: "照合度（confidence）の下限（0〜1）。0.9 以上は会場と主催者など複数のサイトで確認できたもの", schema: { type: "number" } },
     { name: "updated_since", in: "query", description: "この日時より後に追加・変更されたもの（ISO 8601）。差分同期用。中止も含む", schema: { type: "string", format: "date-time" } },
+    { name: "attendance_mode", in: "query", description: "開催形態（カンマ区切り可）: offline（現地）/ online / mixed（ハイブリッド）/ in_person（= offline,mixed）/ all。area・pref・near を指定したときの既定は in_person（オンラインのみの催しを含めない）。オンラインも含めるなら all", schema: { type: "string" } },
     { name: "include_cancelled", in: "query", schema: { type: "boolean" } },
     { name: "pending", in: "query", description: "保留中のイベントの扱い。exclude（既定）/ include / only。保留は 2 種類: 会場未定（pref_code が null）と、会期が 1 年を超えていて別のサイトで確認できていないもの（hold_reason が long_period）", schema: { type: "string", enum: ["exclude", "include", "only"] } },
     { name: "limit", in: "query", description: "件数（1〜100、既定 20）", schema: { type: "integer" } },
