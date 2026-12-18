@@ -112,4 +112,19 @@ describe("開催形態の絞り込み（Issue 81）", () => {
     const r = (await (await worker.fetch(new Request("http://test.local/v1/events?area=jp-kansai&from=2099-01-01"), env)).json()) as any;
     expect(r.items.map((e: any) => e.attendance_mode).sort()).toEqual(["mixed", "offline"]);
   });
+
+  it("人向けの一覧: 「オンライン開催を含む」は既定でオフ、?online=1 でオンラインも出る", async () => {
+    await seed();
+    const env = { DB: db, PUBLIC_BASE_URL: "https://expograph.example", CONTACT_URL: "https://expograph.example/about" } as Env;
+    const page = async (qs: string) => (await worker.fetch(new Request("http://test.local/" + qs), env)).text();
+    const off = await page("?from=2099-01-01");
+    expect(off).toContain('id="f-online"');
+    expect(off).not.toMatch(/id="f-online"[^>]*checked/);
+    expect(off).toContain("大阪で開く国際会議");
+    expect(off).not.toContain("関西からも見られるウェビナー");
+    const on = await page("?from=2099-01-01&online=1");
+    expect(on).toMatch(/id="f-online"[^>]*checked/);
+    expect(on).toContain("関西からも見られるウェビナー");
+    expect(on).toContain('data-mode="online"');
+  });
 });

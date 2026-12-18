@@ -53,17 +53,20 @@ export const FILTER_SCRIPT = `
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   // サーバーで絞り込んだページ（data-paged）では、条件を変えたらフォームを送り直す
   if (document.body.dataset.paged) {
-    for (const id of ["f-pref", "f-genre"]) { const el = document.getElementById(id); if (el) el.addEventListener("change", () => el.form.submit()); }
+    for (const id of ["f-pref", "f-genre", "f-online"]) { const el = document.getElementById(id); if (el) el.addEventListener("change", () => el.form.submit()); }
     const send = () => { if (parent !== window) parent.postMessage({ expograph: "height", height: document.documentElement.scrollHeight }, "*"); };
     send(); addEventListener("resize", send);
     return;
   }
   const apply = () => {
     const p = val("f-pref", "pref"), g = val("f-genre", "genre"), q = (val("f-q", "q") || "").trim().toLowerCase(), v = qs.get("venue") || "";
+    const onEl = document.getElementById("f-online");
+    if (onEl && qs.get("online") === "1") onEl.checked = true;
+    const online = onEl ? onEl.checked : qs.get("online") === "1";
     const limit = Number(qs.get("limit") || 0);
     let n = 0;
     for (const li of document.querySelectorAll("li.card")) {
-      const ok = li.dataset.end >= today && (!p || (p.startsWith("r-") ? li.dataset.region === p.slice(2) : li.dataset.pref === p)) && (!g || li.dataset.genres.split(" ").includes(g)) && (!v || li.dataset.venue === v) && (!q || li.dataset.text.includes(q));
+      const ok = li.dataset.end >= today && (!p || (p.startsWith("r-") ? li.dataset.region === p.slice(2) : li.dataset.pref === p)) && (!g || li.dataset.genres.split(" ").includes(g)) && (!v || li.dataset.venue === v) && (!q || li.dataset.text.includes(q)) && (online || li.dataset.mode !== "online");
       const show = ok && (!limit || n < limit);
       if (show) n++;
       li.hidden = !show;
@@ -73,10 +76,11 @@ export const FILTER_SCRIPT = `
     const count = document.getElementById("count"); if (count) count.textContent = n + " 件";
     if (parent !== window) parent.postMessage({ expograph: "height", height: document.documentElement.scrollHeight }, "*");
   };
-  for (const id of ["f-pref", "f-genre", "f-q"]) { const el = document.getElementById(id); if (el) el.addEventListener("input", () => {
+  for (const id of ["f-pref", "f-genre", "f-q", "f-online"]) { const el = document.getElementById(id); if (el) el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
     const u = new URL(location.href);
     for (const [i, k] of [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"]]) { const e2 = document.getElementById(i); if (e2 && e2.value) u.searchParams.set(k, e2.value); else u.searchParams.delete(k); }
-    history.replaceState(null, "", u); qs.delete("pref"); qs.delete("genre"); qs.delete("q"); apply();
+    const o = document.getElementById("f-online"); if (o && o.checked) u.searchParams.set("online", "1"); else u.searchParams.delete("online");
+    history.replaceState(null, "", u); qs.delete("pref"); qs.delete("genre"); qs.delete("q"); qs.delete("online"); apply();
   }); }
   apply();
   addEventListener("resize", apply);
@@ -132,7 +136,8 @@ export const LIST_CSS = GENRE_CHIP_CSS + `
 export const SAVE_SCRIPT = `
 (() => {
   const KEY = "expograph.filters.v1";
-  const keys = [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"]];
+  const keys = [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"], ["f-online", "online"]];
+  const valueOf = (el) => (el.type === "checkbox" ? (el.checked ? el.value : "") : el.value);
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch {}
   const u = new URL(location.href);
@@ -147,13 +152,13 @@ export const SAVE_SCRIPT = `
   const store = () => {
     if (!box.checked) return;
     const v = {};
-    for (const [id, k] of keys) { const el = document.getElementById(id); if (el && el.value) v[k] = el.value; }
+    for (const [id, k] of keys) { const el = document.getElementById(id); if (el && valueOf(el)) v[k] = valueOf(el); }
     try { localStorage.setItem(KEY, JSON.stringify(v)); del.hidden = false; } catch {}
   };
   const clear = () => { try { localStorage.removeItem(KEY); } catch {} box.checked = false; del.hidden = true; };
   box.addEventListener("change", () => (box.checked ? store() : clear()));
   del.addEventListener("click", clear);
-  for (const [id] of keys) { const el = document.getElementById(id); if (el) el.addEventListener("input", store); }
+  for (const [id] of keys) { const el = document.getElementById(id); if (el) el.addEventListener(el.type === "checkbox" ? "change" : "input", store); }
 })();`;
 
 /** チェックを入れたイベントだけを .ics にしてカレンダーに登録する */
@@ -192,6 +197,7 @@ ${siteHeader(base, st)}
 ${sel("f-pref", PREF_OPTIONS, p.pref ?? "")}
 <input type="search" id="f-q" name="q" placeholder="キーワード（例: AI、ロボット、学会）" value="${h(p.q ?? "")}">
 ${p.venue ? `<input type="hidden" name="venue" value="${h(p.venue)}">` : ""}${pg ? '<button type="submit" class="linkbtn">検索</button>' : ""}
+<label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-online" name="online" value="1"${p.online === "1" ? " checked" : ""}> オンライン開催を含む</label>
 <span id="count" class="muted">${pg && pg.total !== null ? `${pg.total} 件` : ""}</span>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
 <button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>

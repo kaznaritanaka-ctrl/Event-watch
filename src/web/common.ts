@@ -156,7 +156,7 @@ export function dataAttrs(e: EventWithVenue): string {
   // 大分類も小分類も入れる（?genre=music も ?genre=music.live も同じ data 属性で絞り込める）
   const top = genres.filter((g) => genreById(g)).join(" ");
   const text = `${e.name} ${venueLabel(e)} ${e.hall ?? ""} ${e.o_name ?? e.organizer_name ?? ""}`.toLowerCase();
-  return `data-pref="${h(e.pref_code ?? "")}" data-region="${h(REGION_OF_PREF[e.pref_code ?? ""] ?? "")}" data-genres="${h(top + tech)}" data-venue="${h(e.venue_id ?? "")}" data-text="${h(text)}" data-end="${h(e.end_date)}"`;
+  return `data-pref="${h(e.pref_code ?? "")}" data-region="${h(REGION_OF_PREF[e.pref_code ?? ""] ?? "")}" data-genres="${h(top + tech)}" data-venue="${h(e.venue_id ?? "")}" data-text="${h(text)}" data-end="${h(e.end_date)}" data-mode="${h(e.attendance_mode)}"`;
 }
 
 export const BASE_CSS = `
