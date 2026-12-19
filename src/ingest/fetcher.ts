@@ -56,6 +56,41 @@ export function parseRetryAfter(v: string | null, now = Date.now()): number | un
 const MAX_BYTES = 3 * 1024 * 1024;
 export const BOT_NAME = "ExpoGraphBot";
 
+/** 上限を超える本文は読み続けない（robots.txt は切り詰める） */
+async function readBody(res: Response, limit: number, truncate = false): Promise<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const size = total + value.byteLength;
+      if (size > limit && !truncate) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`response too large: ${size} bytes`);
+      }
+      const chunk = size > limit ? value.slice(0, limit - total) : value;
+      chunks.push(chunk);
+      total += chunk.byteLength;
+      if (truncate && total === limit) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 export class Fetcher {
   private lastHit = new Map<string, number>();
   private robotsMem = new Map<string, ReturnType<typeof parseRobots> | null>();
@@ -100,10 +135,25 @@ export class Fetcher {
       if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
       this.opts.budget.remaining--;
       try {
-        await this.politeWait(new URL(origin).host);
-        const res = await this.fetchFn(origin + "/robots.txt", { headers: { "User-Agent": this.userAgent }, redirect: "follow" });
-        status = res.status;
-        body = res.ok ? (await res.text()).slice(0, 500_000) : null;
+        let current = origin + "/robots.txt";
+        for (let hop = 0; ; hop++) {
+          if (hop > 0) {
+            if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
+            this.opts.budget.remaining--;
+          }
+          await this.politeWait(new URL(current).host);
+          const res = await this.fetchFn(current, { headers: { "User-Agent": this.userAgent }, redirect: "manual" });
+          if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+            const loc = res.headers.get("location");
+            await res.body?.cancel();
+            if (!loc || hop >= MAX_REDIRECTS) throw new Error(`転送をたどれない: ${current}`);
+            current = new URL(loc, current).toString();
+            continue;
+          }
+          status = res.status;
+          body = res.ok ? new TextDecoder().decode(await readBody(res, 500_000, true)).slice(0, 500_000) : null;
+          break;
+        }
       } catch {
         status = 0;
       }
@@ -163,9 +213,8 @@ export class Fetcher {
       };
       if (res.status === 304) return { ...out, notModified: true };
       if (!res.ok) return out;
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength > MAX_BYTES) throw new Error(`response too large: ${buf.byteLength} bytes`);
-      return { ...out, body: decodeBody(new Uint8Array(buf), res.headers.get("content-type")) };
+      const bytes = await readBody(res, MAX_BYTES);
+      return { ...out, body: decodeBody(bytes, res.headers.get("content-type")) };
     }
   }
 }
