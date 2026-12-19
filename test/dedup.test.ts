@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createTestDb } from "../scripts/sqlite-d1";
 import worker from "../src/index";
 import { storeEvents, loadLookup } from "../src/ingest/store";
-import { searchEvents, getEvent, BadRequest } from "../src/api/search";
+import { searchEvents, getEvent, BadRequest, keywordPatterns, LIKE_PATTERN_MAX_BYTES } from "../src/api/search";
 import type { SourceRow } from "../src/db";
 import type { Env } from "../src/env";
 
@@ -126,5 +126,70 @@ describe("開催形態の絞り込み（Issue 81）", () => {
     expect(on).toMatch(/id="f-online"[^>]*checked/);
     expect(on).toContain("関西からも見られるウェビナー");
     expect(on).toContain('data-mode="online"');
+  });
+});
+
+describe("取り残された重複（Issue 84）", () => {
+  const title = "第455回講習会「ものづくり×フィジカルAIの基礎・産業応用・展望 ~ オートメーションから知能化,そしてフィジカルAIへ ~ 」";
+  const url = "https://www.jspe.or.jp/custom-event/event-17731/";
+  /** 以前の判定漏れでできた 2 件。正規化名は当時の名前のままで食い違っている */
+  async function leftovers() {
+    const ins = (id: string, nn: string, org: string | null, created: string, conf: number) =>
+      db
+        .prepare(
+          `INSERT INTO events (id, name, normalized_name, attendance_mode, organizer_name, start_date, end_date, url, source_url, fetched_at, confidence, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'online', ?4, '2099-12-08', '2099-12-25', ?5, 'https://www.jsap.or.jp/meetings', ?6, ?7, ?6, ?6)`,
+        )
+        .bind(id, title, nn, org, url, created, conf)
+        .run();
+    await ins("r4p9v9wjgqn3ct9t", "講習会ものづくりフィジカルaiの基礎産業応用展望", "公益社団法人精密工学会", "2026-12-10T00:00:00Z", 0.97);
+    await ins("01M9ZTE3CSDYS5TE5XTPVZKJ3W", "講習会ものづくりフィジカルaiの基礎産業応用展望オートメーションから知能化そしてフィジカルaiへ", null, "2026-12-16T00:00:00Z", 0.78);
+    await db
+      .prepare("INSERT INTO observations (id, source_id, event_id, source_url, extractor, extracted, fetched_at) VALUES ('ob-x', 's-jsap-calendar', '01M9ZTE3CSDYS5TE5XTPVZKJ3W', 'https://www.jsap.or.jp/meetings', 'x', '{}', '2026-12-16T00:00:00Z')")
+      .run();
+  }
+  const ids = async () => (await db.prepare("SELECT id FROM events WHERE name LIKE '%フィジカルAI%' ORDER BY id").all<{ id: string }>()).results.map((r) => r.id);
+
+  it("次の巡回で候補に並んだら、取り残された方を先にできた方へまとめる", async () => {
+    await leftovers();
+    const jsap = await src("s-jsap-calendar");
+    await storeEvents(db, jsap, [{ name: title, start: "2099-12-08", end: "2099-12-25", attendanceMode: "online", url, extractor: "html:selectors" }], jsap.url, await loadLookup(db));
+    expect(await ids()).toEqual(["r4p9v9wjgqn3ct9t"]);
+    expect((await getEvent(db, "01M9ZTE3CSDYS5TE5XTPVZKJ3W"))?.id).toBe("r4p9v9wjgqn3ct9t");
+    const obs = await db.prepare("SELECT COUNT(*) AS n FROM observations WHERE event_id = 'r4p9v9wjgqn3ct9t' AND source_id = 's-jsap-calendar'").first<number>("n");
+    expect(obs).toBe(1);
+  });
+
+  it("既にあるものはマイグレーション 0015 でまとめる。別の府県の同名の催しはまとめない", async () => {
+    await leftovers();
+    await db
+      .prepare(
+        `INSERT INTO events (id, name, normalized_name, pref_code, start_date, end_date, source_url, fetched_at, created_at, updated_at)
+         VALUES ('a', 'クリスマスコンサート', 'クリスマスコンサート', '27', '2099-12-24', '2099-12-24', 'x', 'x', '2026-12-01', 'x'),
+                ('b', 'クリスマスコンサート', 'くりすますこんさーと', '13', '2099-12-24', '2099-12-24', 'x', 'x', '2026-12-02', 'x')`,
+      )
+      .run();
+    await db.exec(readFileSync(new URL("../migrations/0015_merge_remaining_duplicates.sql", import.meta.url), "utf8"));
+    expect(await ids()).toEqual(["r4p9v9wjgqn3ct9t"]);
+    expect((await getEvent(db, "01M9ZTE3CSDYS5TE5XTPVZKJ3W"))?.id).toBe("r4p9v9wjgqn3ct9t");
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM events WHERE id IN ('a', 'b')").first<number>("n"))).toBe(2);
+  });
+});
+
+describe("長いキーワード（Issue 85）", () => {
+  it("LIKE のパターンは D1 の上限（50 バイト）を超えないよう分ける", () => {
+    const pats = keywordPatterns("AIエージェントは、なぜ期待ほど普及していないのか？");
+    expect(pats.length).toBeGreaterThan(1);
+    for (const p of pats) expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(LIKE_PATTERN_MAX_BYTES);
+    expect(pats.map((p) => p.slice(1, -1)).join("")).toBe("AIエージェントは、なぜ期待ほど普及していないのか?");
+    expect(keywordPatterns("大阪 展示会")).toEqual(["%大阪%", "%展示会%"]);
+  });
+
+  it("イベント名をそのまま検索語にしても見つかる", async () => {
+    const dk = await src("s-doorkeeper-kansai");
+    const name = "AIエージェントは、なぜ期待ほど普及していないのか? 〜導入の実態と普及を阻む壁、業務自動化の次の一手〜";
+    await storeEvents(db, dk, [{ name, start: "2099-12-23", end: "2099-12-23", attendanceMode: "online", url: "https://example.doorkeeper.jp/events/1", extractor: "doorkeeper" }], dk.url, await loadLookup(db));
+    const r = await searchEvents(db, { from: "2099-01-01", q: "AIエージェントは、なぜ期待ほど普及していないのか？", attendance_mode: "all" });
+    expect(r.items.map((e) => e.name)).toEqual([name]);
   });
 });

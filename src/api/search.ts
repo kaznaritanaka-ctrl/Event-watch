@@ -159,6 +159,37 @@ export async function eventIds(db: D1Database, p: SearchParams, offset: number, 
   return (await db.prepare(sql).bind(...binds).all<{ id: string; updated_at: string | null }>()).results;
 }
 
+/**
+ * キーワードを LIKE のパターン（%…%）にする。
+ * D1 は LIKE のパターンを 50 バイトまでに制限していて、超えると問い合わせ全体がエラーになる。
+ * イベント名を丸ごと検索語にすると日本語ではすぐ超えて 500 になっていた（Issue 85）ので、
+ * 長い語は 48 バイト以内の切れ目に分け、すべてを含むものを探す（AND）。
+ */
+export const LIKE_PATTERN_MAX_BYTES = 50;
+export function keywordPatterns(q: string): string[] {
+  const enc = new TextEncoder();
+  const limit = LIKE_PATTERN_MAX_BYTES - 2; // 前後の % の分
+  const out: string[] = [];
+  for (const raw of q.normalize("NFKC").split(/\s+/).filter(Boolean).slice(0, 5)) {
+    const term = raw.replace(/[%_]/g, "");
+    let piece = "";
+    let bytes = 0;
+    for (const ch of term) {
+      const n = enc.encode(ch).length;
+      if (bytes + n > limit) {
+        out.push(`%${piece}%`);
+        piece = "";
+        bytes = 0;
+      }
+      piece += ch;
+      bytes += n;
+    }
+    if (piece) out.push(`%${piece}%`);
+  }
+  // 問い合わせが重くなりすぎないよう、切れ目の数にも上限を置く
+  return out.slice(0, 10);
+}
+
 function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; applied: Record<string, unknown>; near: { lat: number; lng: number; r: number } | null } {
   const where: string[] = [];
   const binds: unknown[] = [];
@@ -219,8 +250,7 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     applied.admission = p.admission;
   }
   if (p.q) {
-    for (const term of p.q.normalize("NFKC").split(/\s+/).filter(Boolean).slice(0, 5)) {
-      const t = `%${term.replace(/[%_]/g, "")}%`;
+    for (const t of keywordPatterns(p.q)) {
       where.push(`(e.name LIKE ${bind(t)} OR v.name LIKE ?${binds.length} OR e.organizer_name LIKE ?${binds.length} OR e.hall LIKE ?${binds.length} OR e.venue_name LIKE ?${binds.length})`);
     }
     applied.q = p.q;
