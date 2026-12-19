@@ -60,6 +60,7 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
   const allowedOrigins = new Set(monthPages(JSON.parse(source.config || "{}"), source.url, jstDate()).map((u) => new URL(u).origin));
   for (const raw of p.pages as RelayPage[]) {
     if (typeof raw?.url !== "string" || typeof raw.body !== "string" || typeof raw.status !== "number") throw new RelayError(400, "pages の各要素は url・status・body が必要です");
+    if (raw.url.length > 2000) throw new RelayError(400, "URL は 2000 文字までです");
     let origin: string;
     try {
       origin = new URL(raw.url).origin;
@@ -76,6 +77,17 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
       .bind(source.id, page.url, page.status, page.body, nowIso())
       .run();
   }
+
+  // ソースごとに直近 14 日間・最大 500 件だけを残す
+  const cutoff = new Date(Date.parse(nowIso()) - 14 * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB.prepare("DELETE FROM relay_pages WHERE source_id = ?1 AND received_at < ?2")
+    .bind(source.id, cutoff)
+    .run();
+  await env.DB.prepare(
+    "DELETE FROM relay_pages WHERE source_id = ?1 AND url IN (SELECT url FROM relay_pages WHERE source_id = ?1 ORDER BY received_at DESC, url ASC LIMIT -1 OFFSET ?2)",
+  )
+    .bind(source.id, 500)
+    .run();
 
   // 受け取ったページだけを返す取得関数で、通常の巡回と同じ処理を通す（robots.txt の判定・抽出・保存・次回予定）
   const fetchFn = async (input: Request | string) => {

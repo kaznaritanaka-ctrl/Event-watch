@@ -72,7 +72,29 @@ async function handleRelay(req: Request, env: Env, url: URL): Promise<Response> 
     if (req.method === "POST" && url.pathname === "/relay/ingest") {
       const len = Number(req.headers.get("Content-Length") ?? "0");
       if (len > 30_000_000) return json({ error: { status: 413, message: "too large" } }, 413);
-      return json(await relayIngest(env, await req.json()));
+      // Content-Length がない場合も実際の受信バイト数で制限する。
+      const reader = req.body?.getReader();
+      const decoder = new TextDecoder();
+      let size = 0;
+      let text = "";
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > 30_000_000) {
+              void reader.cancel().catch(() => {});
+              return json({ error: { status: 413, message: "too large" } }, 413);
+            }
+            text += decoder.decode(value, { stream: true });
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      text += decoder.decode();
+      return json(await relayIngest(env, JSON.parse(text)));
     }
   } catch (e) {
     if (e instanceof RelayError) return json({ error: { status: e.status, message: e.message } }, e.status);
