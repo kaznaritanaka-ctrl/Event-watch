@@ -36,14 +36,23 @@ export function renderEventPage(e: EventWithVenue, base: string, opts: EventPage
   const shareText = [title, eventDescription(e), url].join("\n");
   const lineUrl = `https://line.me/R/share?text=${encodeURIComponent(shareText)}`;
   const jsonUrl = opts.staticPreview ? `${base}/v1/events/${e.id}.json` : `${base}/v1/events/${e.id}`;
+  const venueUrl = safeHttpUrl(e.v_url);
+  const organizerUrl = safeHttpUrl(e.o_url);
+  let sourceUrl = safeHttpUrl(e.source_url);
+  let sourceHost = e.source_url;
+  try {
+    if (sourceUrl) sourceHost = new URL(sourceUrl).host;
+  } catch {
+    sourceUrl = null;
+  }
   const rows: [string, string][] = [
     ["日程", h(jaDateRange(e))],
-    ["会場", `${e.v_url ? `<a href="${h(e.v_url)}" rel="noopener">${h(venueLabel(e))}</a>` : h(venueLabel(e))}${hallLabel(e) ? `<div class="muted">${h(hallLabel(e))}</div>` : ""}${e.v_address ? `<div class="muted">${h(e.v_address)}</div>` : ""}`],
+    ["会場", `${venueUrl ? `<a href="${h(venueUrl)}" rel="noopener">${h(venueLabel(e))}</a>` : h(venueLabel(e))}${hallLabel(e) ? `<div class="muted">${h(hallLabel(e))}</div>` : ""}${e.v_address ? `<div class="muted">${h(e.v_address)}</div>` : ""}`],
   ];
-  if (org) rows.push(["主催", e.o_url ? `<a href="${h(e.o_url)}" rel="noopener">${h(org)}</a>` : h(org)]);
+  if (org) rows.push(["主催", organizerUrl ? `<a href="${h(organizerUrl)}" rel="noopener">${h(org)}</a>` : h(org)]);
   const genres = genreNames(e, 4);
   if (genres.length) rows.push(["ジャンル", genres.map((g) => `<span class="chip">${h(g)}</span>`).join("")]);
-  rows.push(["出典", `<a href="${h(e.source_url)}" rel="noopener">${h(new URL(e.source_url).host)}</a> <span class="muted">（${h(e.fetched_at.slice(0, 10))} 取得）</span>`]);
+  rows.push(["出典", `${sourceUrl ? `<a href="${h(sourceUrl)}" rel="noopener">${h(sourceHost)}</a>` : h(sourceHost)} <span class="muted">（${h(e.fetched_at.slice(0, 10))} 取得）</span>`]);
 
   const related = (opts.related ?? []).filter((r) => r.id !== e.id).slice(0, 6);
   return `<!doctype html>
