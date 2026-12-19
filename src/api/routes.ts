@@ -461,10 +461,9 @@ async function sourcesReport(env: Env) {
       robots_status: s.robots_status,
       last_fetched_at: s.last_fetched_at,
       last_count: s.last_count,
-      last_error: s.last_error,
+      last_error: s.last_error === null ? null : /robots/i.test(s.last_error) ? "robots" : /\bhttp(?:\/[\d.]+)?[\s:_-]*[1-5]\d{2}\b|\bstatus(?:\s+code)?[\s:=_-]*[1-5]\d{2}\b/i.test(s.last_error) ? "http" : /timeout|timed out/i.test(s.last_error) ? "timeout" : "error",
       moved_to: s.moved_to ?? null,
       events_observed: byId.get(s.id) ?? 0,
-      notes: s.notes,
     })),
   };
 }
