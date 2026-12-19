@@ -275,6 +275,51 @@ export function isSameEvent(a: Pick<EventRow, "url" | "venue_id" | "venue_name" 
   return sim >= 0.85 && a.start_date === b.start_date;
 }
 
+/**
+ * 既にある 2 件が確実に同じ催しか（取り残された重複を後からまとめる用）。isSameEvent より厳しくする。
+ * 会場・府県が食い違わないことに加えて、次のどれか:
+ *   - 正規化した名前と開始日が同じ
+ *   - 名前（表示名）と会期が完全に同じ
+ *   - 公式 URL と会期が同じで、名前がほぼ同じ（同時開催の展示会が 1 つの URL を共有する例があるので URL だけでは決めない）
+ */
+export function isStrictDuplicate(
+  a: Pick<EventRow, "url" | "venue_id" | "pref_code" | "name" | "normalized_name" | "start_date" | "end_date">,
+  b: Pick<EventRow, "url" | "venue_id" | "pref_code" | "name" | "normalized_name" | "start_date" | "end_date">,
+): boolean {
+  if (a.venue_id && b.venue_id && a.venue_id !== b.venue_id) return false;
+  if (a.pref_code && b.pref_code && a.pref_code !== b.pref_code) return false;
+  if (a.normalized_name && a.normalized_name === b.normalized_name && a.start_date === b.start_date) return true;
+  const sameDates = a.start_date === b.start_date && a.end_date === b.end_date;
+  if (!sameDates) return false;
+  if (a.name === b.name) return true;
+  return !!a.url && !!b.url && stripUrl(a.url) === stripUrl(b.url) && nameSimilarity(a.normalized_name, b.normalized_name) >= 0.85;
+}
+
+/**
+ * 重複を keep にまとめる（migrations/0014 と同じ手順）。観測は keep に移し、消した ID は event_aliases に残して
+ * /v1/events/{古い ID} でも keep が引けるようにする
+ */
+async function absorbDuplicates(db: D1Database, keep: EventRow, dups: EventRow[], now: string): Promise<void> {
+  const stmts: D1PreparedStatement[] = [];
+  const fill = (k: "pref_code" | "city_code" | "organizer_id" | "organizer_name" | "url") => keep[k] ?? dups.find((d) => d[k])?.[k] ?? null;
+  stmts.push(
+    db
+      .prepare("UPDATE events SET confidence = ?2, pref_code = ?3, city_code = ?4, organizer_id = ?5, organizer_name = ?6, url = ?7 WHERE id = ?1")
+      .bind(keep.id, Math.max(keep.confidence, ...dups.map((d) => d.confidence)), fill("pref_code"), fill("city_code"), fill("organizer_id"), fill("organizer_name"), fill("url")),
+  );
+  for (const d of dups) {
+    stmts.push(db.prepare("UPDATE OR IGNORE observations SET event_id = ?2 WHERE event_id = ?1").bind(d.id, keep.id));
+    stmts.push(db.prepare("DELETE FROM observations WHERE event_id = ?1").bind(d.id));
+    stmts.push(db.prepare("UPDATE feedback SET event_id = ?2 WHERE event_id = ?1").bind(d.id, keep.id));
+    stmts.push(db.prepare("DELETE FROM event_changes WHERE event_id = ?1").bind(d.id));
+    stmts.push(db.prepare("UPDATE event_aliases SET event_id = ?2 WHERE event_id = ?1").bind(d.id, keep.id));
+    stmts.push(db.prepare("INSERT OR REPLACE INTO event_aliases (old_id, event_id, merged_at) VALUES (?1, ?2, ?3)").bind(d.id, keep.id, now));
+    stmts.push(db.prepare("DELETE FROM events WHERE id = ?1").bind(d.id));
+  }
+  await db.batch(stmts);
+  console.log(JSON.stringify({ dedup_absorbed: { keep: keep.id, merged: dups.map((d) => d.id) } }));
+}
+
 function stripUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[?#].*$/, "").toLowerCase();
 }
@@ -293,7 +338,7 @@ const DUP_SCAN_LIMIT = 500;
  * 数百件ある日には本物の重複が 200 件の外に落ち、同じソースの再巡回のたびに別 ID のイベントが増えていた（Issue 80）。
  * いまは当たりやすい順に、索引の効く狭い条件で段階的に引く: URL → 正規化した名前 → 会場 → 主催者 → 同じ開始日
  */
-async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<EventRow | null> {
+async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<{ hit: EventRow; extras: EventRow[] } | null> {
   // 段階ごとに索引の効く狭い条件で引き、UNION ALL で 1 回の問い合わせにまとめる（D1 の問い合わせ回数の上限があるため）
   const binds: unknown[] = [ev.end_date, ev.start_date];
   const bind = (v: unknown) => {
@@ -319,7 +364,9 @@ async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = t
     all.push(r as EventRow);
   }
   const hit = all.find((c) => isSameEvent(c, ev, { urlDecides }));
-  if (hit) return hit;
+  // 以前の判定漏れでできた重複が候補に一緒に並んでいたら、ここでまとめる（Issue 84）。
+  // 当たった 1 件だけを更新していると、取り残された方は二度と観測されず、別 ID のまま残り続けていた
+  if (hit) return { hit, extras: all.filter((c) => c.id !== hit.id && isStrictDuplicate(hit, c)) };
   // 規則では同一と言い切れないが似ているもの（会期が重なり名前が半分ほど似ている）をログに残す。
   // 照合の規則を直す材料にし、将来はこの境界の事例だけを判定用の LLM（設計書の Clef-flash）に回せるようにする
   const near = all.find((c) => (!c.venue_id || !ev.venue_id || c.venue_id === ev.venue_id) && nameSimilarity(c.normalized_name, ev.normalized_name) >= 0.4);
@@ -360,7 +407,9 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
 
     // 集約サイトの参照URL は広報誌の PDF など、1 つの URL に多くの催しが載っていることが多いので、URL の一致だけでは同じとみなさない
     const urlDecides = raw.extractor !== "aggregator:jsonld" && (!ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
-    const dup = await findDuplicate(db, ev, urlDecides);
+    const found = await findDuplicate(db, ev, urlDecides);
+    if (found?.extras.length) await absorbDuplicates(db, found.hit, found.extras, now);
+    const dup = found?.hit ?? null;
     let eventId: string;
     if (!dup) {
       // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
