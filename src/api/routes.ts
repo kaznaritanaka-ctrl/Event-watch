@@ -568,6 +568,9 @@ route("GET", "/.well-known/openai-apps-challenge", async (_req, env) =>
 
 // 一覧ページの絞り込みはブラウザの中で行うので、条件だけを軽く送ってもらう（navigator.sendBeacon）
 route("POST", "/v1/usage", async (req, env) => {
+  const day = nowIso().slice(0, 10);
+  const sender = await senderHash(req, env, day);
+  if (!(await takeDailyQuota(env, day, "usage", sender, 1000))) return new Response(null, { status: 204, headers: CORS_HEADERS });
   let b: any = null;
   try {
     const t = await req.text();
