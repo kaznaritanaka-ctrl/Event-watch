@@ -379,7 +379,7 @@ async function watchByToken(env: Env, token: string) {
 }
 
 route("GET", "/v1/watches/{id}/changes", async (req, env, p, url) => {
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token") || "";
+  const token = (req.headers.get("Authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
   const w = token ? await watchByToken(env, token) : null;
   if (!w || w.id !== p.id) return error(401, "token が必要です（Authorization: Bearer <token>）");
   const since = url.searchParams.get("since") ?? w.created_at;
