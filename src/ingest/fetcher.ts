@@ -36,6 +36,8 @@ export interface FetchResult {
 
 /** 転送をたどる上限 */
 const MAX_REDIRECTS = 3;
+/** robots.txt の転送は 5 回までたどる（RFC 9309 は少なくとも 5 回を求める） */
+export const ROBOTS_MAX_REDIRECTS = 5;
 
 /** Last-Modified が応答時刻とほぼ同じなら、変更日時ではなく生成時刻なので使わない（条件付き取得が効かず、毎回取り直すだけになる） */
 export function trustedLastModified(lastModified: string | null, date: string | null, now = Date.now()): string | null {
@@ -145,8 +147,14 @@ export class Fetcher {
           const res = await this.fetchFn(current, { headers: { "User-Agent": this.userAgent }, redirect: "manual" });
           if (res.status >= 300 && res.status < 400 && res.status !== 304) {
             const loc = res.headers.get("location");
-            await res.body?.cancel();
-            if (!loc || hop >= MAX_REDIRECTS) throw new Error(`転送をたどれない: ${current}`);
+            await res.body?.cancel().catch(() => {});
+            // 転送先が無い・多すぎるときは robots.txt が「無い」とみなして制限なしにする（RFC 9309 2.3.1.2）。
+            // 状態は受けた 3xx のまま本文なしで残すので、下の判定で制限なし・キャッシュ 24 時間になる
+            if (!loc || hop >= ROBOTS_MAX_REDIRECTS) {
+              status = res.status;
+              body = null;
+              break;
+            }
             current = new URL(loc, current).toString();
             continue;
           }
