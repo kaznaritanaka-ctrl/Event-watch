@@ -289,12 +289,7 @@ route("POST", "/v1/watches", async (req, env) => {
   const now = nowIso();
   const day = now.slice(0, 10);
   const sender = await senderHash(req, env, day);
-  const counts = await env.DB.prepare(
-    "SELECT COUNT(*) AS total, SUM(CASE WHEN sender_hash = ?2 THEN 1 ELSE 0 END) AS mine FROM watches WHERE created_at >= ?1",
-  )
-    .bind(`${day}T00:00:00`, sender)
-    .first<{ total: number; mine: number | null }>();
-  if ((counts?.mine ?? 0) >= WATCH_PER_SENDER_PER_DAY || (counts?.total ?? 0) >= WATCH_PER_DAY) return error(429, "本日のウォッチ作成数の上限に達しました。明日もう一度お試しください");
+  if (!(await takeDailyQuota(env, day, "watches", sender, WATCH_PER_SENDER_PER_DAY, WATCH_PER_DAY))) return error(429, "本日のウォッチ作成数の上限に達しました。明日もう一度お試しください");
   const id = ulid();
   const token = randomToken();
   const name = String(body?.name ?? "ExpoGraph ウォッチ").slice(0, 100);
@@ -322,13 +317,34 @@ route("POST", "/v1/watches", async (req, env) => {
 export const FEEDBACK_KINDS = ["add_venue", "add_source", "fix_event", "remove_event", "feature", "bug", "other"] as const;
 const FEEDBACK_PER_SENDER_PER_DAY = 20;
 const FEEDBACK_PER_DAY = 500;
+/** 一覧ページの絞り込みビーコンを記録する上限（送信元ごと・1 日） */
+export const USAGE_PER_SENDER_PER_DAY = 1000;
 
 async function senderHash(req: Request, env: Env, day: string): Promise<string> {
   // 生の IP は保存しない。日ごとに変わる塩つきハッシュにして、連投の制限にだけ使う
-  const ip = req.headers.get("CF-Connecting-IP") ?? req.headers.get("X-Forwarded-For") ?? "unknown";
+  const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
   const data = new TextEncoder().encode(`${day}|${env.PUBLIC_BASE_URL}|${ip}`);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
   return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function takeDailyQuota(env: Env, day: string, scope: "feedback" | "watches" | "usage", sender: string, senderCap: number, totalCap?: number): Promise<boolean> {
+  // D1 の batch は同一トランザクション。全体の空きを確認してから送信元の枠を確保する
+  const statements = [
+    env.DB.prepare(
+      "INSERT INTO daily_counters (day, scope, sender_hash, n) SELECT ?1, ?2, ?3, 1 WHERE ?5 IS NULL OR COALESCE((SELECT n FROM daily_counters WHERE day = ?1 AND scope = ?2 AND sender_hash = ''), 0) < ?5 ON CONFLICT(day, scope, sender_hash) DO UPDATE SET n = n + 1 WHERE n < ?4",
+    ).bind(day, scope, sender, senderCap, totalCap ?? null),
+  ];
+  if (totalCap !== undefined) {
+    // 直前の送信元カウンターが増えた場合だけ、全体の枠も確保する
+    statements.push(
+      env.DB.prepare(
+        "INSERT INTO daily_counters (day, scope, sender_hash, n) SELECT ?1, ?2, '', 1 WHERE changes() = 1 ON CONFLICT(day, scope, sender_hash) DO UPDATE SET n = n + 1 WHERE n < ?3",
+      ).bind(day, scope, totalCap),
+    );
+  }
+  const results = await env.DB.batch(statements);
+  return results.every((r) => r.meta.changes === 1);
 }
 
 route("POST", "/v1/feedback", async (req, env) => {
@@ -357,12 +373,7 @@ route("POST", "/v1/feedback", async (req, env) => {
   const now = nowIso();
   const day = now.slice(0, 10);
   const sender = await senderHash(req, env, day);
-  const counts = await env.DB.prepare(
-    "SELECT COUNT(*) AS total, SUM(CASE WHEN sender_hash = ?2 THEN 1 ELSE 0 END) AS mine FROM feedback WHERE created_at >= ?1",
-  )
-    .bind(`${day}T00:00:00`, sender)
-    .first<{ total: number; mine: number | null }>();
-  if ((counts?.mine ?? 0) >= FEEDBACK_PER_SENDER_PER_DAY || (counts?.total ?? 0) >= FEEDBACK_PER_DAY) return error(429, "本日の受付数の上限に達しました。明日もう一度送ってください");
+  if (!(await takeDailyQuota(env, day, "feedback", sender, FEEDBACK_PER_SENDER_PER_DAY, FEEDBACK_PER_DAY))) return error(429, "本日の受付数の上限に達しました。明日もう一度送ってください");
   const via = req.headers.get("X-ExpoGraph-Via") === "mcp" ? "mcp" : "rest";
   const client = (req.headers.get("User-Agent") ?? "").slice(0, 120) || null;
   const id = ulid();
@@ -379,7 +390,7 @@ async function watchByToken(env: Env, token: string) {
 }
 
 route("GET", "/v1/watches/{id}/changes", async (req, env, p, url) => {
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token") || "";
+  const token = (req.headers.get("Authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
   const w = token ? await watchByToken(env, token) : null;
   if (!w || w.id !== p.id) return error(401, "token が必要です（Authorization: Bearer <token>）");
   const since = url.searchParams.get("since") ?? w.created_at;
@@ -452,10 +463,9 @@ async function sourcesReport(env: Env) {
       robots_status: s.robots_status,
       last_fetched_at: s.last_fetched_at,
       last_count: s.last_count,
-      last_error: s.last_error,
+      last_error: s.last_error === null ? null : /robots/i.test(s.last_error) ? "robots" : /\bhttp(?:\/[\d.]+)?[\s:_-]*[1-5]\d{2}\b|\bstatus(?:\s+code)?[\s:=_-]*[1-5]\d{2}\b/i.test(s.last_error) ? "http" : /timeout|timed out/i.test(s.last_error) ? "timeout" : "error",
       moved_to: s.moved_to ?? null,
       events_observed: byId.get(s.id) ?? 0,
-      notes: s.notes,
     })),
   };
 }
@@ -571,6 +581,10 @@ route("POST", "/v1/usage", async (req, env) => {
   const pref = str(b?.pref);
   const count = Number.isFinite(Number(b?.count)) ? Math.max(0, Math.min(1_000_000, Number(b.count))) : 0;
   if (b?.kind === "search" && (str(b.q) || str(b.genre) || pref)) {
+    // 記録するビーコンだけを数える（壊れた本文や記録しない種類で D1 に書かない）。超過しても無言で 204
+    const day = nowIso().slice(0, 10);
+    const sender = await senderHash(req, env, day);
+    if (!(await takeDailyQuota(env, day, "usage", sender, USAGE_PER_SENDER_PER_DAY))) return new Response(null, { status: 204, headers: CORS_HEADERS });
     recordUsage(env, req, [{ kind: "search", channel: "web", q: str(b.q), genre: str(b.genre), place: pref ? (pref.startsWith("r-") ? `region:${pref.slice(2)}` : `pref:${pref}`) : "", count }]);
   }
   return new Response(null, { status: 204, headers: CORS_HEADERS });
