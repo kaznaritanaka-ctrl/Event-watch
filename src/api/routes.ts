@@ -317,6 +317,8 @@ route("POST", "/v1/watches", async (req, env) => {
 export const FEEDBACK_KINDS = ["add_venue", "add_source", "fix_event", "remove_event", "feature", "bug", "other"] as const;
 const FEEDBACK_PER_SENDER_PER_DAY = 20;
 const FEEDBACK_PER_DAY = 500;
+/** 一覧ページの絞り込みビーコンを記録する上限（送信元ごと・1 日） */
+export const USAGE_PER_SENDER_PER_DAY = 1000;
 
 async function senderHash(req: Request, env: Env, day: string): Promise<string> {
   // 生の IP は保存しない。日ごとに変わる塩つきハッシュにして、連投の制限にだけ使う
@@ -567,9 +569,6 @@ route("GET", "/.well-known/openai-apps-challenge", async (_req, env) =>
 
 // 一覧ページの絞り込みはブラウザの中で行うので、条件だけを軽く送ってもらう（navigator.sendBeacon）
 route("POST", "/v1/usage", async (req, env) => {
-  const day = nowIso().slice(0, 10);
-  const sender = await senderHash(req, env, day);
-  if (!(await takeDailyQuota(env, day, "usage", sender, 1000))) return new Response(null, { status: 204, headers: CORS_HEADERS });
   let b: any = null;
   try {
     const t = await req.text();
@@ -582,6 +581,10 @@ route("POST", "/v1/usage", async (req, env) => {
   const pref = str(b?.pref);
   const count = Number.isFinite(Number(b?.count)) ? Math.max(0, Math.min(1_000_000, Number(b.count))) : 0;
   if (b?.kind === "search" && (str(b.q) || str(b.genre) || pref)) {
+    // 記録するビーコンだけを数える（壊れた本文や記録しない種類で D1 に書かない）。超過しても無言で 204
+    const day = nowIso().slice(0, 10);
+    const sender = await senderHash(req, env, day);
+    if (!(await takeDailyQuota(env, day, "usage", sender, USAGE_PER_SENDER_PER_DAY))) return new Response(null, { status: 204, headers: CORS_HEADERS });
     recordUsage(env, req, [{ kind: "search", channel: "web", q: str(b.q), genre: str(b.genre), place: pref ? (pref.startsWith("r-") ? `region:${pref.slice(2)}` : `pref:${pref}`) : "", count }]);
   }
   return new Response(null, { status: 204, headers: CORS_HEADERS });

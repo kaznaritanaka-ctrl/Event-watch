@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { createTestDb } from "../scripts/sqlite-d1";
 import worker from "../src/index";
+import { USAGE_PER_SENDER_PER_DAY } from "../src/api/routes";
 import { crawlSource, runScheduledCrawl } from "../src/ingest/crawl";
 import type { Env } from "../src/env";
 import type { SourceRow } from "../src/db";
@@ -362,6 +363,26 @@ describe("利用統計（個人を特定しない集計）", () => {
     expect(r.status).toBe(204);
     expect(points[0].blobs!.slice(0, 6)).toEqual(["search", "web", "other", "ai", "", "region:kanto"]);
     expect((await call("/v1/usage", { method: "POST", body: "not json" })).status).toBe(204);
+  });
+
+  it("ビーコンの上限は記録するものだけを数え、超えたら記録せず 204", async () => {
+    const ip = { "CF-Connecting-IP": "198.51.100.44" };
+    const rows = async () => (await env.DB.prepare("SELECT sender_hash, n FROM daily_counters WHERE scope = 'usage'").all<{ sender_hash: string; n: number }>()).results;
+    const before = new Map((await rows()).map((r) => [r.sender_hash, r.n]));
+    // 壊れた本文・記録しない種類では D1 に書かない
+    expect((await call("/v1/usage", { method: "POST", headers: ip, body: "not json" })).status).toBe(204);
+    expect((await call("/v1/usage", { method: "POST", headers: ip, body: JSON.stringify({ kind: "view" }) })).status).toBe(204);
+    expect(new Map((await rows()).map((r) => [r.sender_hash, r.n]))).toEqual(before);
+    points.length = 0;
+    expect((await call("/v1/usage", { method: "POST", headers: ip, body: JSON.stringify({ kind: "search", q: "AI" }) })).status).toBe(204);
+    expect(points).toHaveLength(1);
+    const mine = (await rows()).filter((r) => !before.has(r.sender_hash));
+    expect(mine).toEqual([{ sender_hash: mine[0]?.sender_hash, n: 1 }]);
+    // 上限に達したら記録しない
+    await env.DB.prepare("UPDATE daily_counters SET n = ?1 WHERE scope = 'usage' AND sender_hash = ?2").bind(USAGE_PER_SENDER_PER_DAY, mine[0].sender_hash).run();
+    points.length = 0;
+    expect((await call("/v1/usage", { method: "POST", headers: ip, body: JSON.stringify({ kind: "search", q: "AI" }) })).status).toBe(204);
+    expect(points).toHaveLength(0);
   });
 
   it("一覧ページはビーコンを送り、フッターからプライバシーポリシーに行ける", async () => {
