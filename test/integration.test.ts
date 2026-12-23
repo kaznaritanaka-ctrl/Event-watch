@@ -305,7 +305,8 @@ describe("要望の受付と接続手順", () => {
 
 describe("選んだイベントをカレンダーに登録", () => {
   it("一覧にチェックボックスと「カレンダーに登録」があり、一括購読のリンクは無い", async () => {
-    const body = await (await call("/")).text();
+    // 開始日を固定して呼ぶ（既定は当日になるため、フィクスチャの会期を過ぎると一覧が空になり日付依存で落ちる）
+    const body = await (await call("/?from=2026-12-01")).text();
     expect(body).toContain('class="pick-box"');
     expect(body).toContain("カレンダーに登録");
     expect(body).not.toContain("iCal で購読");
