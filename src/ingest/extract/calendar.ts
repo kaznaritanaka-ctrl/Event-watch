@@ -117,6 +117,22 @@ function headerCells(table: HTMLElement): { cells: HTMLElement[]; headerRow: HTM
   return null;
 }
 
+/** 文字が無く、画像（会場のアイコンなど）だけのセルは alt を読む */
+function cellTextOrAlt(cell: HTMLElement | undefined): string | undefined {
+  if (!cell) return undefined;
+  const t = txt(cell);
+  if (t) return t;
+  const alts = cell.querySelectorAll("img").map((i) => cleanText(i.getAttribute("alt") ?? "")).filter(Boolean);
+  return alts.length ? [...new Set(alts)].join("、") : undefined;
+}
+
+/** 「主催・お問い合わせ先」の列から、電話番号などの連絡先を除いて主催者名だけを残す */
+function organizerText(cell: HTMLElement | undefined): string | undefined {
+  const t = txt(cell);
+  const name = t.split(/\s*(?:TEL|ＴＥＬ|Tel|電話|FAX|ＦＡＸ)\s*[:：]/)[0].trim();
+  return name || undefined;
+}
+
 export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[] {
   const out: RawEvent[] = [];
   const dctx = dateCtx(ctx);
@@ -154,8 +170,8 @@ export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[
         startTime: range.startTime,
         endTime: range.endTime,
         url: absUrl(link?.getAttribute("href"), ctx.url),
-        organizerName: col.organizer !== undefined ? txt(cells[col.organizer]) || undefined : undefined,
-        hall: col.hall !== undefined ? txt(cells[col.hall]) || undefined : undefined,
+        organizerName: col.organizer !== undefined ? organizerText(cells[col.organizer]) : undefined,
+        hall: col.hall !== undefined ? cellTextOrAlt(cells[col.hall]) : undefined,
         hints: col.category !== undefined ? [txt(cells[col.category])].filter(Boolean) : undefined,
         extractor: "html:table",
       });
@@ -435,8 +451,16 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
   return out;
 }
 
+/**
+ * 中身を持たない列定義（<colgroup> <col>）を除く。閉じタグを省いた <colgroup> を node-html-parser は
+ * 開いたままの要素として扱い、続く <thead> や <tr> を取り込んで <table> そのものを壊す（京都パルスプラザ）
+ */
+export function stripColumnTags(html: string): string {
+  return html.replace(/<\/?(?:colgroup|col)\b[^>]*>/gi, "");
+}
+
 export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractContext): RawEvent[] {
-  const root = parse(html, { blockTextElements: { script: false, style: false, noscript: false } });
+  const root = parse(stripColumnTags(html), { blockTextElements: { script: false, style: false, noscript: false } });
   const mode = cfg.mode ?? "auto";
   let events: RawEvent[] = [];
   if (mode === "daylist") events = extractDayList(html, ctx);
