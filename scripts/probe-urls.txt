@@ -1,3 +1,5 @@
-#quiet
-src:s-shinkabukiza
-src:s-nmao
+raw:https://event.ai-investment-research.net/v1/sources@@"s-pulse-plaza"
+raw:https://event.ai-investment-research.net/v1/sources@@"s-miyakomesse"
+raw:https://event.ai-investment-research.net/v1/events?venue_id=v-pulse-plaza&from=2026-12-25&limit=50
+raw:https://event.ai-investment-research.net/v1/events?venue_id=v-miyakomesse&from=2026-12-25&limit=50
+raw:https://event.ai-investment-research.net/v1/events?venue_id=v-pulse-plaza&from=2027-03-01&limit=50
