@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { extractCalendar, findNextPage, mergeDailyRepeats } from "../src/ingest/extract/calendar";
+import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
 
@@ -182,5 +183,78 @@ describe("インテックス大阪の催事カード", () => {
     expect(ev[0].organizerName).toBe("AI World 実行委員会");
     expect(ev[0].url).toBe("https://www.bizcrew.jp/expo/ai-osaka");
     expect(ev[1].hints).toEqual(["イベント・コンサート"]);
+  });
+});
+
+describe("京都パルスプラザの月別の表", () => {
+  const url = "https://www.pulseplaza.jp/event/index.php?y=2027&m=1";
+  const opts = { url, refDate: "2026-12-25" };
+
+  it("閉じタグの無い <colgroup> があっても表として読み、催事名にリンクの無い行も取る", () => {
+    const ev = extractCalendar(fx("pulseplaza-2027-01.html"), { mode: "table" }, opts);
+    expect(ev.map((e) => e.name)).toEqual([
+      "ウィッグユキ展示会",
+      "府民リフォーム祭",
+      "第27回20歳と新年を祝う集い",
+      "第110回 大原ビックフェスティバル 記念大会",
+      "鳥フェス京都2027",
+      "INTERIOR FESTA 2027 in Kyoto",
+    ]);
+    const interior = ev.find((e) => e.name.startsWith("INTERIOR"))!;
+    expect(interior).toMatchObject({ start: "2027-01-29", end: "2027-01-30", hall: "第2展示場", organizerName: "(株)ツカサ" });
+    expect(interior.url).toBeUndefined();
+    expect(ev.find((e) => e.name.startsWith("府民"))).toMatchObject({ start: "2027-01-09", end: "2027-01-11" });
+  });
+
+  it("会場の列は画像の alt を読み、主催の列から電話番号を除く", () => {
+    const ev = extractCalendar(fx("pulseplaza-2027-01.html"), { mode: "table" }, opts);
+    const ohara = ev.find((e) => e.name.includes("大原"))!;
+    expect(ohara.hall).toBe("大展示場、第1展示場、第2展示場");
+    expect(ohara.organizerName).toBe("大原種苗(株)");
+    expect(ohara.url).toBe("http://www.m-ohara.co.jp/");
+    for (const e of ev) expect(e.organizerName ?? "").not.toMatch(/TEL/);
+  });
+});
+
+describe("みやこめっせの一覧（POST の窓口が返す HTML）", () => {
+  it("開催予定の全件を読み、休館のお知らせは除く", () => {
+    const ev = extractCalendar(fx("miyakomesse-list.html"), { mode: "blocks", excludePattern: "休館" }, { url: "https://www.miyakomesse.jp/event/js/apiRequest.php", refDate: "2026-12-25" });
+    const names = ev.map((e) => e.name);
+    expect(names).toContain("第7回「掌の会」展");
+    expect(names).toContain("dancyu祭2027 in 京都");
+    expect(names.some((n) => n.includes("休館"))).toBe(false);
+    expect(ev).toHaveLength(7);
+    expect(ev.find((e) => e.name.includes("TRADITION for TOMORROW"))).toMatchObject({ start: "2027-01-23", end: "2027-03-22", url: "https://www.miyakomesse.jp/event/2027/03/005938.html" });
+  });
+});
+
+describe("月別ページの月", () => {
+  const cfg = { months: { template: "https://www.pulseplaza.jp/event/index.php?y={yyyy}&m={m}", count: 4 } };
+
+  it("年をまたぐ月別ページの URL と月を作る", () => {
+    expect([...templateMonthPages(cfg, "2026-12-25")]).toEqual([
+      ["https://www.pulseplaza.jp/event/index.php?y=2027&m=1", "2027-01"],
+      ["https://www.pulseplaza.jp/event/index.php?y=2027&m=2", "2027-02"],
+      ["https://www.pulseplaza.jp/event/index.php?y=2027&m=3", "2027-03"],
+    ]);
+    expect(monthPages(cfg, "https://www.pulseplaza.jp/event/index.php", "2026-12-25")).toHaveLength(4);
+  });
+
+  it("催事の無い先の月を開くと別の月の一覧が返るサイトでは、その月にかからない催事を除く", () => {
+    // ?y=2027&m=3 を開いたのに 1 月の一覧が返った場合（年の無い日付は URL の年で読まれる）
+    const ev = extractCalendar(fx("pulseplaza-2027-01.html"), { mode: "table" }, { url: "https://www.pulseplaza.jp/event/index.php?y=2027&m=3", refDate: "2026-12-25" });
+    expect(ev.length).toBe(6);
+    expect(keepEventsInMonth(ev, "2027-03")).toEqual([]);
+    expect(keepEventsInMonth(ev, "2027-01")).toHaveLength(6);
+  });
+
+  it("月をまたぐ会期は、その月にかかれば残す", () => {
+    const ev = [
+      { name: "a", start: "2027-01-23", end: "2027-03-22" },
+      { name: "b", start: "2027-03-01", end: "2027-03-01" },
+      { name: "c", start: "2027-04-01", end: "2027-04-02" },
+    ] as any;
+    expect(keepEventsInMonth(ev, "2027-02").map((e) => e.name)).toEqual(["a"]);
+    expect(keepEventsInMonth(ev, "2027-03").map((e) => e.name)).toEqual(["a", "b"]);
   });
 });

@@ -460,6 +460,34 @@ describe("描画が必要なソース（Browser Rendering）", () => {
   });
 });
 
+describe("一覧を POST で読み込むソース（config.listRequest）", () => {
+  it("みやこめっせは窓口へ件数を指定して POST し、描画せずに全件を保存する", async () => {
+    const src = await env.DB.prepare("SELECT * FROM sources WHERE id = 's-miyakomesse'").first<SourceRow>();
+    const calls: { url: string; method: string; body?: string; type?: string }[] = [];
+    const fetchFn = async (input: Request | string, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined, type: headers["Content-Type"] });
+      if (url.endsWith("/robots.txt")) return new Response("not found", { status: 404 });
+      if (url === "https://www.miyakomesse.jp/event/js/apiRequest.php" && init?.method === "POST") {
+        return new Response(fx("miyakomesse-list.html"), { status: 200, headers: { "content-type": "text/html; charset=UTF-8" } });
+      }
+      return new Response("", { status: 200 });
+    };
+    const r = await crawlSource(env, { ...src!, content_hash: null }, { fetchFn, budget: { remaining: 45 }, sleep: noSleep });
+    expect(r.outcome).toBe("ok");
+    const page = calls.filter((c) => !c.url.endsWith("/robots.txt"));
+    expect(page).toEqual([{ url: "https://www.miyakomesse.jp/event/js/apiRequest.php", method: "POST", body: "limit=100&start=0", type: "application/x-www-form-urlencoded; charset=UTF-8" }]);
+    const body: any = await (await call("/v1/events?venue_id=v-miyakomesse&from=2027-01-01&limit=50")).json();
+    const names = body.items.map((e: any) => e.name);
+    expect(names).toContain("第7回「掌の会」展");
+    expect(names).toContain("第2回 京の甘いもん市 ~可愛いもんもあるよ~");
+    expect(names.some((n: string) => n.includes("休館"))).toBe(false);
+    // 出典は人が見る一覧のページ
+    expect(body.items.find((e: any) => e.name === "第7回「掌の会」展").source_url).toBe("https://www.miyakomesse.jp/event/");
+  });
+});
+
 describe("中継取得（NAS など国内の端末から）", () => {
   const auth = { Authorization: "Bearer relay-secret" };
   beforeAll(() => {

@@ -4,6 +4,7 @@ import { parse, HTMLElement } from "node-html-parser";
 import { extractCalendar } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
+import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 import { readFileSync } from "node:fs";
 
 const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
@@ -34,9 +35,12 @@ async function renderHtml(url: string, waitFor?: string): Promise<{ status: numb
   }
 }
 
-async function getHtml(url: string, render = false, waitFor?: string): Promise<{ status: number; html: string; type: string }> {
+async function getHtml(url: string, render = false, waitFor?: string, form?: string): Promise<{ status: number; html: string; type: string }> {
   if (render) return renderHtml(url, waitFor);
-  const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA } });
+  // form: 一覧を JavaScript が POST で読み込むページの窓口（config.listRequest）
+  const res = form !== undefined
+    ? await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" } })
+    : await fetch(url, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": UA } });
   const type = res.headers.get("content-type") ?? "";
   return { status: res.status, html: decodeBody(new Uint8Array(await res.arrayBuffer()), type), type };
 }
@@ -47,15 +51,20 @@ async function probeSource(id: string) {
   if (!src) return console.log(`===== src:${id} が見つからない`);
   const cfg = src.config ?? {};
   const now = new Date();
-  const urls = [src.url];
-  if (cfg.months) {
-    const d = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    urls.push(cfg.months.template.replace("{yyyy}", String(d.getFullYear())).replace("{mm}", String(d.getMonth() + 1).padStart(2, "0")).replace("{m}", String(d.getMonth() + 1)));
-  }
-  for (const url of urls) {
+  // 本番の巡回と同じく、月別ページは設定の月数分すべて読む
+  const today = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+  const urls = monthPages(cfg, src.url, today);
+  const monthOf = templateMonthPages(cfg, today);
+  for (const pageUrl of urls) {
+    // 1 ページ目を POST の窓口で読むソースは、本番と同じくその窓口を読む
+    const post = cfg.listRequest && pageUrl === src.url ? cfg.listRequest : undefined;
+    const url = post ? post.url : pageUrl;
     try {
-      const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
-      const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: now.toISOString().slice(0, 10) });
+      const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor, post?.form);
+      const all = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: today });
+      const month = monthOf.get(pageUrl);
+      const ev = month ? keepEventsInMonth(all, month) : all;
+      if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
       for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {

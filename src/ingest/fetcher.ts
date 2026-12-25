@@ -179,7 +179,7 @@ export class Fetcher {
     return rules;
   }
 
-  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean; minIntervalSec?: number } = {}): Promise<FetchResult> {
+  async get(url: string, cond?: { etag?: string | null; lastModified?: string | null }, accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", extraHeaders: Record<string, string> = {}, opts: { render?: boolean; waitFor?: string; officialApi?: boolean; minIntervalSec?: number; form?: string } = {}): Promise<FetchResult> {
     const base: FetchResult = { status: 0, body: null, etag: null, lastModified: null, notModified: false, disallowed: false, url, finalUrl: url, permanentRedirect: false };
     let current = url;
     let permanent = false;
@@ -202,7 +202,10 @@ export class Fetcher {
       // 条件付き取得は元の URL に対してだけ（転送先では前回の値が意味を持たない）
       if (hop === 0 && cond?.etag) headers["If-None-Match"] = cond.etag;
       if (hop === 0 && cond?.lastModified) headers["If-Modified-Since"] = cond.lastModified;
-      const res = await this.fetchFn(current, { headers, redirect: "manual" });
+      // form: 一覧を JavaScript が POST で読み込むページの窓口（config.listRequest）。転送された先は GET で読む
+      const post = opts.form !== undefined && hop === 0;
+      if (post) headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
+      const res = await this.fetchFn(current, post ? { method: "POST", body: opts.form, headers, redirect: "manual" } : { headers, redirect: "manual" });
       const loc = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && res.status !== 304 && loc) {
         if (hop >= MAX_REDIRECTS) throw new Error(`転送が多すぎる: ${url}`);

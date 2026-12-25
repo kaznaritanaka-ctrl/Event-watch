@@ -42,6 +42,11 @@ export interface SourceConfig {
   render?: boolean;
   /** 描画後、この CSS セレクタの要素が現れるまで待つ（一覧を後から読み込むページ用） */
   renderWaitFor?: string;
+  /**
+   * 一覧を JavaScript が POST で読み込むページ（みやこめっせ）。1 ページ目（source.url）の代わりにこの窓口へ
+   * form を POST して返ってきた HTML を読む。画面の 1 ページ分（9 件など）より多くを 1 回で取れるように件数を指定する
+   */
+  listRequest?: { url: string; form: string };
   /** 1 ページ目のほかに読むページ（同じサイトの一覧の続きや、構造を調べるための候補ページ） */
   extraPages?: string[];
   /** "relay": 海外から読めないサイト。利用者の NAS など国内の端末が取得して /relay/ingest に送る（Cron では取りに行かない） */
@@ -67,8 +72,13 @@ export function dropLongPast(events: RawEvent[], refDate: string, days = 60): Ra
 }
 
 export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
-  const urls = [baseUrl, ...(cfg.extraPages ?? [])];
-  if (!cfg.months) return urls;
+  return [baseUrl, ...(cfg.extraPages ?? []), ...templateMonthPages(cfg, today).keys()];
+}
+
+/** 月別ページの URL と、その月（YYYY-MM）。今月は 1 ページ目（source.url）なので含まない */
+export function templateMonthPages(cfg: SourceConfig, today: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!cfg.months) return out;
   let y = Number(today.slice(0, 4));
   let m = Number(today.slice(5, 7));
   for (let i = 1; i < cfg.months.count; i++) {
@@ -77,9 +87,21 @@ export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): s
       m = 1;
       y++;
     }
-    urls.push(cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m)));
+    const url = cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m));
+    out.set(url, `${y}-${String(m).padStart(2, "0")}`);
   }
-  return urls;
+  return out;
+}
+
+/**
+ * 月別ページの催事のうち、その月にかからないものを除く。
+ * 京都パルスプラザは催事の無い先の月（?y=2027&m=3 など）を開くと今月の一覧を返すので、
+ * 年の無い「12月4日」が URL の年（2027 年）で読まれて、1 年先の架空の催事になる
+ */
+export function keepEventsInMonth(events: RawEvent[], month: string): RawEvent[] {
+  const first = `${month}-01`;
+  const last = `${month}-31`;
+  return events.filter((e) => !e.start || (e.start <= last && (e.end ?? e.start) >= first));
 }
 
 /** 取得の結果、相手のサーバーが返した状態（間隔の決め方を変える） */
@@ -188,6 +210,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   // ページごとに ETag / Last-Modified と抽出結果を page_cache に残し、次回は条件付きで取る。
   // 304 のページは前回の抽出結果をそのまま使う（月別ページなど複数ページのソースも、変わったページだけ読む）
   const pages = [...new Set(source.kind === "html" ? monthPages(cfg, source.url, refDate) : [source.url])];
+  const monthOf = source.kind === "html" ? templateMonthPages(cfg, refDate) : new Map<string, string>();
   const parseKey = await sha256Hex(`${PARSE_VERSION}\n${source.config || ""}`);
   let first = true;
   let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean; movedTo?: string } = {};
@@ -198,14 +221,19 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
     for (let p = 0; url && p < (cfg.maxPagesPerMonth ?? 1) && !seen.has(url); p++) {
       seen.add(url);
       if (fetcher.budget.remaining <= 1) break;
+      // 1 ページ目を POST の窓口で読むソース。応答に ETag などが無いので page_cache は使わない
+      const post = cfg.listRequest && startUrl === source.url && p === 0 ? cfg.listRequest : undefined;
+      if (post) url = post.url;
       const cached: PageCacheRow | null =
-        !cfg.render && !force
+        !cfg.render && !post && !force
           ? await env.DB.prepare("SELECT url, etag, last_modified, body_hash, events, next_url, parse_key FROM page_cache WHERE url = ?1 AND source_id = ?2").bind(url, source.id).first<PageCacheRow>()
           : null;
       const valid: PageCacheRow | null = cached && cached.parse_key === parseKey ? cached : null;
-      const r: FetchResult = cfg.render
-        ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
-        : await fetcher.get(url, valid ? { etag: valid.etag, lastModified: valid.last_modified } : undefined);
+      const r: FetchResult = post
+        ? await fetcher.get(post.url, undefined, undefined, {}, { form: post.form })
+        : cfg.render
+          ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
+          : await fetcher.get(url, valid ? { etag: valid.etag, lastModified: valid.last_modified } : undefined);
       if (first) {
         // 304 でもソース全体が変わっていないとは限らない（他のページが変わり得る）。変化の有無は内容ハッシュで決める
         meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, movedTo: r.permanentRedirect && r.finalUrl !== url ? r.finalUrl : undefined };
@@ -233,11 +261,17 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         const ld = extractJsonLd(r.body, ctx);
         pageEvents.push(...(ld.length ? ld : extractCalendar(r.body, cfg.calendar ?? {}, ctx)));
       }
+      const month = monthOf.get(startUrl);
+      if (month) {
+        const kept = keepEventsInMonth(pageEvents, month);
+        pageEvents.length = 0;
+        pageEvents.push(...kept);
+      }
       events.push(...pageEvents);
       const nextUrl = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
       // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
       const eventsJson = JSON.stringify(pageEvents);
-      if (!cfg.render && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
+      if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
         await env.DB.prepare(
           `INSERT INTO page_cache (url, source_id, etag, last_modified, body_hash, events, next_url, parse_key, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
            ON CONFLICT(url) DO UPDATE SET source_id = excluded.source_id, etag = excluded.etag, last_modified = excluded.last_modified, body_hash = excluded.body_hash, events = excluded.events, next_url = excluded.next_url, parse_key = excluded.parse_key, fetched_at = excluded.fetched_at`,
@@ -457,8 +491,8 @@ function isRenderSource(s: SourceRow): boolean {
   }
 }
 
-/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証） */
-export const PARSE_VERSION = 3;
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す） */
+export const PARSE_VERSION = 4;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";

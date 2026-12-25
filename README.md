@@ -137,10 +137,11 @@ GitHub Pages は静的ホスティングなので、検索 API・MCP・ウォッ
 
 | 状態 | ソース |
 | --- | --- |
-| 巡回中（構造を確認済み） | グランキューブ大阪（`blocks`、月別 4 か月）、神戸コンベンションセンター（`table`、神戸国際会議場と神戸国際展示場）、国立京都国際会館（`selectors`、月別 6 か月）、京都パルスプラザ（`blocks`、月別 6 か月）、奈良県コンベンションセンター（`selectors`）、ナレッジキャピタル（`selectors`、場所で絞る）、マイドームおおさか（`selectors`、トップページの直近分のみ）、ATC（`blocks`、/event/ へのリンクで絞る）、京セラドーム大阪（`blocks`、アリーナとスカイホール）、大阪城ホール（`blocks`）、京都リサーチパーク（`selectors`）、KIITO（`blocks`）、エル・おおさか（`blocks`）、神戸国際会館（`blocks`、貸切を除く） |
+| 巡回中（構造を確認済み） | グランキューブ大阪（`blocks`、月別 4 か月）、神戸コンベンションセンター（`table`、神戸国際会議場と神戸国際展示場）、国立京都国際会館（`selectors`、月別 6 か月）、京都パルスプラザ（`table`、月別 6 か月）、奈良県コンベンションセンター（`selectors`）、ナレッジキャピタル（`selectors`、場所で絞る）、マイドームおおさか（`selectors`、トップページの直近分のみ）、ATC（`blocks`、/event/ へのリンクで絞る）、京セラドーム大阪（`blocks`、アリーナとスカイホール）、大阪城ホール（`blocks`）、京都リサーチパーク（`selectors`）、KIITO（`blocks`）、エル・おおさか（`blocks`）、神戸国際会館（`blocks`、貸切を除く） |
 | 巡回中（近畿の外） | 東京ビッグサイト（`blocks`、4 ページまで）、幕張メッセ（`selectors`）、東京国際フォーラム（`blocks`）、夢メッセみやぎ（`blocks`）、Aichi Sky Expo（`blocks`、月別 6 か月）、ポートメッセなごや（`blocks`）、朱鷺メッセ（`blocks`、月別 4 か月） |
 | 巡回中（関東・中部の追加分） | さいたまスーパーアリーナ（`blocks`）、東京都立産業貿易センター 浜松町館・台東館（`blocks`、月別 4 か月）、長良川国際会議場（`blocks`）、吹上ホール（`selectors`、月別 4 か月）、名古屋工業大学（`selectors`、入試・授業日程を除く）、慶應義塾大学（`selectors`、入試・説明会を除く）、なごのキャンパス（名古屋のスタートアップ拠点） |
-| 巡回中（描画して読む） | `config.render: true` のソースは、一覧を JavaScript で描くため Cloudflare Browser Rendering で描画してから読む。無料枠（1 日 10 分）に収めるため、1 回の Cron で描画するのは 1 ソースまで、巡回は 1 日 1 回。対象: みやこめっせ（`renderWaitFor` で一覧の要素が出るまで待つ）、QUINTBRIDGE、日本科学未来館、名古屋大学、東京大学 |
+| 巡回中（描画して読む） | `config.render: true` のソースは、一覧を JavaScript で描くため Cloudflare Browser Rendering で描画してから読む。無料枠（1 日 10 分）に収めるため、1 回の Cron で描画するのは 1 ソースまで、巡回は 1 日 1 回。対象: QUINTBRIDGE、日本科学未来館、名古屋大学、東京大学 |
+| 巡回中（POST の窓口を読む） | `config.listRequest` のソースは、一覧を JavaScript が POST で読み込むので、その窓口へ件数を指定して POST した応答を読む（描画は不要）。対象: みやこめっせ（`/event/js/apiRequest.php` に `limit=100&start=0`） |
 | 巡回中（2026-12-15 の追加分） | 東京ドーム、横浜アリーナ、グランシップ、コンベックス岡山、札幌コンベンションセンター、富山国際会議場、札幌ドーム（`excludeLinkPattern` でお知らせ記事を除く）、早稲田大学、九州大学（`selectors`）、日本セラミックス協会（バナーの「会期・会場」を `venuePattern` で読む）、大阪観光局 MICE カレンダー（`yearSelector` で見出しの年を使う。会場は書かれていないため大阪府として扱う） |
 | 中継取得（国内の NAS から） | インテックス大阪（海外からの接続に応答しないため、利用者の NAS が取得して `/relay/ingest` に送る。`relay/` 参照） |
 | 巡回中（会場を持たない機関） | 大阪イノベーションハブ、MOBIO、神戸医療産業都市推進機構、神戸大学、京都大学（`selectors`、キャンパス開催のみ）、NAIST（式典などを除く）。題名に「〇〇県」や「日本橋」「幕張」などの地名があればその府県、無ければ `config.defaultPref` の府県で開くものとみなす。`config.organizer` を主催者として補う |
