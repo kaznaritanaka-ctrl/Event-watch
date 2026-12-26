@@ -10,6 +10,7 @@ const SERVER_INFO = { name: "expograph", title: "ExpoGraph – Events in Japan",
 
 const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会・テックイベントを返します（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしている）。
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
+旅行・出張の滞在日程で探すときは、プロンプト plan_trip_events の手順（滞在中に開催しているもの＝from/to、滞在中に始まるもの＝starts_from/starts_to の2通りの検索）を使う。
 載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
 日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）を利用者に示してください。照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。`;
 
@@ -226,7 +227,36 @@ const PROMPTS = [
     description: "利用者の好み（地域・分野・時期）を ExpoGraph の検索条件に変換する手順",
     arguments: [{ name: "preferences", description: "利用者の言葉での好み（例: 来月、関西で製造業系の展示会と情報系の学会）", required: true }],
   },
+  {
+    name: "plan_trip_events",
+    title: "滞在日程から旅行先のイベントを探す",
+    description: "旅行・出張の滞在日程（到着日〜出発日）と行き先から、その期間に行けるイベントを探す手順。滞在中に開催しているものと、滞在中に始まるものを分けて提示する",
+    arguments: [
+      { name: "destination", description: "行き先（例: 関西、京都、東京）", required: true },
+      { name: "stay_from", description: "到着日（YYYY-MM-DD）", required: true },
+      { name: "stay_to", description: "出発日（YYYY-MM-DD）", required: true },
+      { name: "interests", description: "興味のある分野（任意。例: 美術、技術、音楽）", required: false },
+    ],
+  },
 ];
+
+function tripPromptText(a: { destination: string; stay_from: string; stay_to: string; interests: string }): string {
+  return `次の滞在日程で ${a.destination} を訪れる利用者に、その期間に行けるイベントを提案してください。
+
+行き先: ${a.destination}
+滞在: ${a.stay_from} 〜 ${a.stay_to}（日付は Asia/Tokyo）
+${a.interests ? `興味: ${a.interests}\n` : ""}
+手順:
+1. list_areas で行き先をエリア ID にする（「関西」は jp-kansai）。都市名なら、その都市を含むエリアか都道府県にする。
+2. 興味があれば list_genres でジャンル ID にする（複数可）。
+3. 検索を2通り行い、結果を分けて提示する。
+   a. 滞在中に開催しているもの: search_events(area=エリアID, from=${a.stay_from}, to=${a.stay_to}) — from/to は期間の重なりで見るので、滞在前から始まっている長期の展示・特別展も含まれる。
+   b. 滞在中に始まるもの: search_events(area=エリアID, starts_from=${a.stay_from}, starts_to=${a.stay_to}) — 開始日が滞在期間内にあるものだけ。初日や会期の短い催しを拾う。
+   両方に同じイベントがあれば b を優先し、重複させない。
+4. 提示は「滞在中いつでも行けるもの（開催中）」と「滞在中に始まるもの」に分ける。各イベントに日程・会場・公式リンク（url）を付け、滞在日程の何日目に行けるかが分かるようにする。
+5. 照合度（confidence）が低いもの（0.6 未満）は日時・会場の読み取りに自信がないので、source_url で確かめるよう伝える。会場の場所や開場時間など、判断に必要な詳細は get_event で取る。
+6. 利用者がカレンダーへの登録を望んだら get_ics で iCal を作る。`;
+}
 
 function promptText(preferences: string): string {
   return `次の好みを ExpoGraph の検索条件に変換し、候補を探してください。
@@ -291,9 +321,21 @@ async function handleRpc(msg: any, ctx: Ctx): Promise<any | null> {
     case "prompts/list":
       return ok({ prompts: PROMPTS });
     case "prompts/get": {
-      if (msg.params?.name !== "plan_search_from_preferences") return err(-32602, "Unknown prompt");
-      const pref = String(msg.params?.arguments?.preferences ?? "");
-      return ok({ description: PROMPTS[0].description, messages: [{ role: "user", content: { type: "text", text: promptText(pref) } }] });
+      const args = msg.params?.arguments ?? {};
+      if (msg.params?.name === "plan_search_from_preferences") {
+        const pref = String(args.preferences ?? "");
+        return ok({ description: PROMPTS[0].description, messages: [{ role: "user", content: { type: "text", text: promptText(pref) } }] });
+      }
+      if (msg.params?.name === "plan_trip_events") {
+        const text = tripPromptText({
+          destination: String(args.destination ?? ""),
+          stay_from: String(args.stay_from ?? ""),
+          stay_to: String(args.stay_to ?? ""),
+          interests: String(args.interests ?? ""),
+        });
+        return ok({ description: PROMPTS[1].description, messages: [{ role: "user", content: { type: "text", text } }] });
+      }
+      return err(-32602, "Unknown prompt");
     }
     default:
       return isNotification ? null : err(-32601, `Method not found: ${msg.method}`);
