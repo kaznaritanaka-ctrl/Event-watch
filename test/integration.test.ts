@@ -252,6 +252,17 @@ describe("MCP", () => {
     const p: any = await (await rpc({ jsonrpc: "2.0", id: 8, method: "prompts/get", params: { name: "plan_search_from_preferences", arguments: { preferences: "来月の関西の製造業の展示会" } } })).json();
     expect(p.result.messages[0].content.text).toContain("来月の関西の製造業の展示会");
   });
+
+  it("滞在日程のプロンプト（plan_trip_events）は2通りの検索手順を返す", async () => {
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 9, method: "prompts/list" })).json();
+    expect(list.result.prompts.map((x: any) => x.name)).toContain("plan_trip_events");
+    const p: any = await (await rpc({ jsonrpc: "2.0", id: 10, method: "prompts/get", params: { name: "plan_trip_events", arguments: { destination: "関西", stay_from: "2027-01-10", stay_to: "2027-01-20" } } })).json();
+    const text = p.result.messages[0].content.text;
+    expect(text).toContain("関西");
+    expect(text).toContain("from=2027-01-10");
+    expect(text).toContain("starts_from=2027-01-10");
+    expect(text).toContain("starts_to=2027-01-20");
+  });
 });
 
 describe("要望の受付と接続手順", () => {
