@@ -1,3 +1,3 @@
-#quiet
-src:s-miyakomesse
-src:s-mydome
+raw:https://event.ai-investment-research.net/v1/events?q=防災ウィーク
+raw:https://event.ai-investment-research.net/v1/events?q=社会連携展
+raw:https://event.ai-investment-research.net/v1/events?q=アールビバン
