@@ -87,6 +87,7 @@ export function openApiSpec(base: string) {
         },
       },
       "/v1/events/{id}.ics": { get: { operationId: "getEventIcal", summary: "1 件を iCalendar で返す", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "text/calendar" } } } },
+      "/v1/events/{id}/share.txt": { get: { operationId: "getEventSharePacket", summary: "おすすめパケット（他の人に勧めるための、事実だけの紹介文テキスト）", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "text/plain" }, "404": { description: "見つからない" } } } },
       "/v1/venues": { get: { operationId: "listVenues", summary: "会場を探す", parameters: [{ name: "q", in: "query", schema: { type: "string" } }, { name: "pref", in: "query", schema: { type: "string" } }], responses: { "200": { description: "会場の一覧" } } } },
       "/v1/venues/{id}/events": { get: { operationId: "venueEvents", summary: "会場の予定", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...searchParams], responses: { "200": { description: "イベントの一覧" } } } },
       "/v1/organizers": { get: { operationId: "listOrganizers", summary: "主催者を探す", parameters: [{ name: "q", in: "query", schema: { type: "string" } }], responses: { "200": { description: "主催者の一覧" } } } },

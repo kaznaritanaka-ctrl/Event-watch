@@ -11,6 +11,7 @@ import { nowIso, jstDate } from "../lib/time";
 import { PREFS } from "../lib/prefs";
 import { openApiSpec } from "./openapi";
 import { llmsTxt } from "./llms";
+import { buildSharePacket } from "./share";
 import { llmsTxtEn, llmsTxtKo, llmsTxtZhHant, llmsTxtZhHans } from "./llms_i18n";
 import { renderListPage } from "../web/list";
 import { renderEventPage } from "../web/event";
@@ -196,6 +197,15 @@ route("GET", "/v1/events/{id}", async (req, env, p, url) => {
     fields: parseJsonArray(c.fields),
   }));
   return json({ ...toEventJson(e, base), sources, changes });
+});
+
+// おすすめパケット（他の人に勧めるための、事実だけの紹介文テキスト）
+route("GET", "/v1/events/{id}/share.txt", async (req, env, p) => {
+  const e = await getEvent(env.DB, p.id);
+  if (!e) return error(404, "event not found");
+  const base = baseUrl(env, req);
+  recordUsage(env, req, [{ kind: "event_share", channel: channelOf(req, "api"), eventId: e.id }]);
+  return new Response(buildSharePacket(e, base), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } });
 });
 
 // ---------- 会場・主催者 ----------
@@ -411,6 +421,25 @@ route("GET", "/v1/watches/{id}/changes", async (req, env, p, url) => {
     items.push({ change, changed_fields: [...new Set(ch.results.flatMap((c) => parseJsonArray(c.fields)))], event: toEventJson(e, base) });
   }
   return json({ watch_id: w.id, since, checked_at: nowIso(), items, next_cursor: r.next_cursor });
+});
+
+// ウォッチの token 再発行（共有した相手に渡した token が漏れたとき用。旧 token は即時に無効になる）
+route("POST", "/v1/watches/{id}/rotate-token", async (req, env, p) => {
+  const token = (req.headers.get("Authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
+  const w = token ? await watchByToken(env, token) : null;
+  if (!w || w.id !== p.id) return error(401, "token が必要です（Authorization: Bearer <token>）");
+  const next = randomToken();
+  await env.DB.prepare("UPDATE watches SET token = ?1 WHERE id = ?2").bind(next, w.id).run();
+  const base = baseUrl(env, req);
+  return json({
+    id: w.id,
+    name: w.name,
+    token: next,
+    ical_url: `${base}/w/${next}.ics`,
+    webcal_url: `${base.replace(/^https?:/, "webcal:")}/w/${next}.ics`,
+    changes_url: `${base}/v1/watches/${w.id}/changes`,
+    note: "旧 token は無効になりました。共有している相手には新しい token を渡し直してください。",
+  });
 });
 
 route("GET", "/w/{token}.ics", async (req, env, p) => {

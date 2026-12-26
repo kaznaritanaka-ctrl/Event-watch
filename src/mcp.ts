@@ -11,6 +11,8 @@ const SERVER_INFO = { name: "expograph", title: "ExpoGraph – Events in Japan",
 const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会・テックイベントを返します（いまは近畿・名古屋・関東が厚く、ほかの地域を順に増やしている）。
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
 旅行・出張の滞在日程で探すときは、プロンプト plan_trip_events の手順（滞在中に開催しているもの＝from/to、滞在中に始まるもの＝starts_from/starts_to の2通りの検索）を使う。
+イベントを他の人に勧めるときは、プロンプト recommend_event の手順で、事実は get_share_packet（おすすめパケット）で取り、「なぜ相手に合うか」の理由は相手を知る立場から自分の言葉で添える。理由を ExpoGraph のデータから作らない。
+誰かと一緒に行くイベントを探すときは、プロンプト plan_joint_events の手順を使う。互いの空き日の確認はエージェント同士の側（接続の共有ルールの範囲）で行い、ExpoGraph は候補を返すだけにする。
 載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
 日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）を利用者に示してください。照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。
 English: ExpoGraph returns trade shows, academic conferences and tech events across Japan. Map the user's words to IDs with list_areas / list_genres (area names work in Japanese and English), search with search_events, fetch details with get_event only when needed, and use get_ics to hand events to the user's calendar. For a trip with fixed dates, combine two searches: from/to (events overlapping the stay) and starts_from/starts_to (events starting during the stay) — see the plan_trip_events prompt. Dates/times are Asia/Tokyo; always show each event's source_url. Guides in other languages: /llms.en.txt (English), /llms.ko.txt (한국어), /llms.zh-Hant.txt (繁體中文), /llms.zh-Hans.txt (简体中文) on this origin.`;
@@ -103,6 +105,18 @@ const TOOLS: Tool[] = [
       if (r.status !== 200) return apiError(r);
       const ld = await ctx.api(`/v1/events/${encodeURIComponent(args.id)}?format=jsonld`);
       return { text: JSON.stringify(r.body, null, 2), structured: { event: r.body, jsonld: ld.body } };
+    },
+  },
+  {
+    name: "get_share_packet",
+    title: "おすすめパケット",
+    description: "イベントを他の人に勧めるための、事実だけの紹介文（日時・会場・公式リンク・出典・照合度・iCal リンク）をテキストで返す。理由づけは含まれないので、「なぜ相手に合うか」は相手のことを知る側が自分の言葉で添える。",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (args, ctx) => {
+      const r = await ctx.api(`/v1/events/${encodeURIComponent(args.id)}/share.txt`);
+      if (r.status !== 200) return apiError(r);
+      return { text: r.text };
     },
   },
   {
@@ -240,6 +254,28 @@ const PROMPTS = [
       { name: "interests", description: "興味のある分野（任意。例: 美術、技術、音楽）", required: false },
     ],
   },
+  {
+    name: "recommend_event",
+    title: "イベントを他の人に勧める",
+    description: "知っている人に合いそうなイベントを、事実（おすすめパケット）と、相手を知る立場からの理由を分けて渡す手順",
+    arguments: [
+      { name: "event_id", description: "勧めるイベントの ID", required: true },
+      { name: "recipient", description: "相手の呼び方や関係（任意。例: 同僚の A さん）", required: false },
+      { name: "reason_hint", description: "相手に合いそうだと思う理由の手がかり（任意。相手の関心など）", required: false },
+    ],
+  },
+  {
+    name: "plan_joint_events",
+    title: "一緒に行くイベントを2人で探す",
+    description: "2人の空き日と拠点から、一緒に行けるイベントの候補を探す手順。空き日の確認はエージェント同士で行い、ExpoGraph は共通の条件で候補を返す",
+    arguments: [
+      { name: "base_a", description: "1人目の拠点（都市名、または緯度,経度）", required: true },
+      { name: "base_b", description: "2人目の拠点（都市名、または緯度,経度）", required: true },
+      { name: "window_from", description: "候補日の範囲の開始（YYYY-MM-DD）", required: true },
+      { name: "window_to", description: "候補日の範囲の終了（YYYY-MM-DD）", required: true },
+      { name: "interests", description: "2人に共通する興味（任意。関心カードのジャンル ID があればそれを使う）", required: false },
+    ],
+  },
 ];
 
 function tripPromptText(a: { destination: string; stay_from: string; stay_to: string; interests: string }): string {
@@ -258,6 +294,31 @@ ${a.interests ? `興味: ${a.interests}\n` : ""}
 4. 提示は「滞在中いつでも行けるもの（開催中）」と「滞在中に始まるもの」に分ける。各イベントに日程・会場・公式リンク（url）を付け、滞在日程の何日目に行けるかが分かるようにする。
 5. 照合度（confidence）が低いもの（0.6 未満）は日時・会場の読み取りに自信がないので、source_url で確かめるよう伝える。会場の場所や開場時間など、判断に必要な詳細は get_event で取る。
 6. 利用者がカレンダーへの登録を望んだら get_ics で iCal を作る。`;
+}
+
+function recommendPromptText(a: { event_id: string; recipient: string; reason_hint: string }): string {
+  return `イベント（ID: ${a.event_id}）を${a.recipient ? ` ${a.recipient} ` : "知っている人"}に勧める文を用意してください。
+
+手順:
+1. get_share_packet（event_id = ${a.event_id}）で「おすすめパケット」を取る。パケットは事実だけ（日時・会場・公式リンク・出典・照合度・iCal リンク）で、理由づけは含まれていない。
+2. 「なぜ相手に合うか」の理由は、相手の関心を知る立場から自分の言葉で書く。${a.reason_hint ? `手がかり: ${a.reason_hint}` : "相手の関心が分からなければ、理由は無理に作らず、事実と「合いそうだと思った」ことだけを伝える。"}ExpoGraph のデータ（ジャンル名や照合度）から理由をでっち上げない。
+3. 渡す文は「理由（自分の言葉）」と「パケットの事実」を分けて書く。事実の側はパケットの出典リンクをそのまま残し、日時・会場を書き換えない。
+4. 照合度が 0.6 未満なら、断定せず「日時は公式ページで確認してほしい」と添える。中止・延期の状態がパケットに出ている場合は、その旨を最初に伝える。
+5. 相手が関心を示したら、パケットの iCal リンクで予定に入れられるよう案内する。`;
+}
+
+function jointPromptText(a: { base_a: string; base_b: string; window_from: string; window_to: string; interests: string }): string {
+  return `2人（拠点: ${a.base_a} と ${a.base_b}）が一緒に行けるイベントを、${a.window_from} 〜 ${a.window_to} の範囲で探してください。
+
+手順:
+1. 空き日の確認は、相手のエージェントとの間で、接続の共有ルールが許す範囲で行う（ExpoGraph は関与しない）。共通の空き日が決まってから次へ進む。空き日そのものを ExpoGraph に送らない。
+2. 探す範囲を決める。
+   a. 2人の拠点が同じエリアなら、そのエリアで search_events(area=エリアID, ...) とする。
+   b. 拠点が離れている場合は中点で探す。2拠点の緯度・経度の平均を中点とし、search_events(near="中点の緯度,経度", radius_km=2拠点間の距離の半分＋10km 程度, ...) とする。緯度・経度が分からなければ、両者に近い地方・都道府県のエリア検索に切り替える。
+3. 日付は共通の空き日に合わせる。1日だけなら from=to=その日（期間の重なりで見る）。複数候補日があるなら日ごとに検索し、日付別に候補を並べる。
+${a.interests ? `4. 興味（${a.interests}）は list_genres でジャンル ID にして genre に渡す。関心カード（ジャンル ID の列）が相手から渡されている場合は、その ID をそのまま使う。\n` : "4. 興味があれば list_genres でジャンル ID にして genre に渡す。関心カード（ジャンル ID の列）が相手から渡されている場合は、その ID をそのまま使う。\n"}5. 候補は両方の利用者に同じものを提示する。各候補に日程・会場・公式リンク（url）を付け、どちらの拠点からも行きやすいかが分かるようにする。
+6. 決まったら、両方の利用者に get_ics で iCal を渡す。片方だけが行く結果になっても構わない（共同で探すこと自体が目的に含まれる）。
+7. 照合度（confidence）が 0.6 未満のものは、source_url で確かめるよう両方に伝える。`;
 }
 
 function promptText(preferences: string): string {
@@ -336,6 +397,24 @@ async function handleRpc(msg: any, ctx: Ctx): Promise<any | null> {
           interests: String(args.interests ?? ""),
         });
         return ok({ description: PROMPTS[1].description, messages: [{ role: "user", content: { type: "text", text } }] });
+      }
+      if (msg.params?.name === "recommend_event") {
+        const text = recommendPromptText({
+          event_id: String(args.event_id ?? ""),
+          recipient: String(args.recipient ?? ""),
+          reason_hint: String(args.reason_hint ?? ""),
+        });
+        return ok({ description: PROMPTS[2].description, messages: [{ role: "user", content: { type: "text", text } }] });
+      }
+      if (msg.params?.name === "plan_joint_events") {
+        const text = jointPromptText({
+          base_a: String(args.base_a ?? ""),
+          base_b: String(args.base_b ?? ""),
+          window_from: String(args.window_from ?? ""),
+          window_to: String(args.window_to ?? ""),
+          interests: String(args.interests ?? ""),
+        });
+        return ok({ description: PROMPTS[3].description, messages: [{ role: "user", content: { type: "text", text } }] });
       }
       return err(-32602, "Unknown prompt");
     }

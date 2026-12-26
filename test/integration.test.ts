@@ -228,7 +228,7 @@ describe("MCP", () => {
     const note = await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
     expect(note.status).toBe(202);
     const list: any = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
-    expect(list.result.tools.map((t: any) => t.name)).toEqual(["search_events", "get_event", "list_areas", "list_genres", "find_venues", "get_ics", "create_watch", "get_watch_changes", "send_feedback"]);
+    expect(list.result.tools.map((t: any) => t.name)).toEqual(["search_events", "get_event", "get_share_packet", "list_areas", "list_genres", "find_venues", "get_ics", "create_watch", "get_watch_changes", "send_feedback"]);
   });
 
   it("search_events は 1 件 1 行の要約を返し、get_ics で iCal にできる", async () => {
