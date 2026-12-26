@@ -66,6 +66,29 @@ describe("おすすめパケット", () => {
   });
 });
 
+describe("共同検索のプロンプトと案内（llms）", () => {
+  it("plan_joint_events が中点検索と空き日の扱いを含む手順を返す", async () => {
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 4, method: "prompts/list" })).json();
+    expect(list.result.prompts.map((x: any) => x.name)).toContain("plan_joint_events");
+    const p: any = await (await rpc({ jsonrpc: "2.0", id: 5, method: "prompts/get", params: { name: "plan_joint_events", arguments: { base_a: "大阪", base_b: "神戸", window_from: "2099-05-01", window_to: "2099-05-31" } } })).json();
+    const text = p.result.messages[0].content.text;
+    expect(text).toContain("中点");
+    expect(text).toContain("near=");
+    expect(text).toContain("ExpoGraph は関与しない");
+  });
+
+  it("llms.txt に関心カードの形式とウォッチ共有・再発行の作法が載る", async () => {
+    const body = await (await call("/llms.txt")).text();
+    expect(body).toContain("関心カード");
+    expect(body).toContain('"genres"');
+    expect(body).toContain("rotate-token");
+    expect(body).toContain("get_share_packet");
+    const en = await (await call("/llms.en.txt")).text();
+    expect(en).toContain("Interest card");
+    expect(en).toContain("rotate-token");
+  });
+});
+
 describe("ウォッチ token の再発行", () => {
   it("再発行すると旧 token が無効になり、新 token で変更が読める", async () => {
     const created: any = await (
