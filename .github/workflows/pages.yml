@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
       - run: npm test
       # 変更履歴（updated_since とウォッチの差分）を引き継ぐため、DB を実行をまたいで保存する
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           # 抽出・分類の規則を変えたら v の番号を上げ、古い誤データを持ち越さない
           path: .cache/expograph.sqlite
