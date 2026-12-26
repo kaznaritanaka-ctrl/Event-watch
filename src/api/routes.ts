@@ -541,8 +541,10 @@ function withCursor(url: URL, cursor: string | null): string {
   return u.pathname + u.search;
 }
 
-async function listPage(env: Env, url: URL, pageSize: number): Promise<{ items: EventWithVenue[]; total: number | null; next: string | null; first: string | null; message: string | null }> {
+/** defaultSort: ?sort が無いときの並び（公開サイトの一覧は終了が近い順。埋め込みは開始日順のまま） */
+async function listPage(env: Env, url: URL, pageSize: number, defaultSort?: string): Promise<{ items: EventWithVenue[]; total: number | null; next: string | null; first: string | null; message: string | null }> {
   const p = listSearchParams(url);
+  if (!p.sort && defaultSort) p.sort = defaultSort;
   const cursor = url.searchParams.get("cursor") ?? undefined;
   try {
     const [r, total] = await Promise.all([searchEvents(env.DB, { ...p, limit: String(pageSize), cursor }, { maxLimit: pageSize }), countEvents(env.DB, p)]);
@@ -552,9 +554,12 @@ async function listPage(env: Env, url: URL, pageSize: number): Promise<{ items: 
   }
 }
 
+const LIST_DEFAULT_SORT = "ending";
+
 route("GET", "/", async (req, env, _p, url) => {
-  const r = await listPage(env, url, LIST_PAGE_SIZE);
-  return html(renderListPage(r.items, baseUrl(env, req), { params: Object.fromEntries(url.searchParams), message: r.message, paging: { total: r.total, next: r.next, first: r.first } }));
+  // 一覧の既定の並びは終了が近い順（2026-12-26 利用者の指定）。API（/v1/events）の既定は互換のため開始日順のまま
+  const r = await listPage(env, url, LIST_PAGE_SIZE, LIST_DEFAULT_SORT);
+  return html(renderListPage(r.items, baseUrl(env, req), { params: Object.fromEntries(url.searchParams), message: r.message, paging: { total: r.total, next: r.next, first: r.first }, defaultSort: LIST_DEFAULT_SORT }));
 });
 
 const eventPage: Handler = async (req, env, { id }, url) => {
@@ -575,6 +580,8 @@ route("GET", "/embed/", async (req, env, _p, url) => {
   // 続きは本体の一覧で見てもらう（埋め込みの中ではページを送らない）
   const more = new URL(baseUrl(env, req) + "/");
   for (const k of ["pref", "genre", "q", "venue", "online", "starts_from", "starts_to", "sort"]) if (url.searchParams.get(k)) more.searchParams.set(k, url.searchParams.get(k)!);
+  // 埋め込みは開始日順が既定なので、本体の一覧（既定は終了が近い順）へも同じ並びで渡す
+  if (!url.searchParams.get("sort")) more.searchParams.set("sort", "start");
   return html(renderEmbedPage(r.items, baseUrl(env, req), { total: r.total, more: r.next ? more.toString() : null, sort: url.searchParams.get("sort") ?? undefined }), 1800, { "Content-Security-Policy": "frame-ancestors *" });
 });
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));

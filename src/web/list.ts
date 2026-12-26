@@ -9,6 +9,8 @@ export interface ListPageOptions {
   message?: string | null;
   /** サーバーで絞り込み、ページに分けて出すとき（公開サイト）。total: 条件に合う件数、next/first: 次のページ・最初のページの URL */
   paging?: { total: number | null; next: string | null; first: string | null };
+  /** ?sort が無いときの並び（既定 start） */
+  defaultSort?: string;
 }
 
 export function monthKey(ymd: string): string {
@@ -217,6 +219,7 @@ export function renderListPage(items: EventWithVenue[], base: string, opts: List
   const p = opts.params ?? {};
   const st = opts.staticPreview;
   const pg = opts.paging;
+  const sort = p.sort || opts.defaultSort || "start";
   return `<!doctype html>
 <html lang="ja"><head>
 ${head({ title: `${SITE_NAME} | ${SITE_TAGLINE}`, description: "全国の展示会・学会・技術イベントを、会場・主催者の公式情報から毎日自動で集めています。カレンダー登録、埋め込み、AI エージェントからの利用に対応。", url: `${base}/`, image: `${base}/og.png` }, base, LIST_CSS)}
@@ -230,7 +233,7 @@ ${sel("f-pref", PREF_OPTIONS, p.pref ?? "")}
 ${p.venue ? `<input type="hidden" name="venue" value="${h(p.venue)}">` : ""}${pg ? '<button type="submit" class="linkbtn">検索</button>' : ""}
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-online" name="online" value="1"${p.online === "1" ? " checked" : ""}> オンライン開催を含む</label>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center">始まる日 <input type="date" id="f-starts-from" name="starts_from" value="${h(p.starts_from ?? "")}"> 〜 <input type="date" id="f-starts-to" name="starts_to" value="${h(p.starts_to ?? "")}"></label>
-<label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center">並び ${sel("f-sort", [["start", "開始日順"], ["ending", "終了が近い順"]], p.sort ?? "start")}</label>
+<label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center">並び ${sel("f-sort", [["start", "開始日順"], ["ending", "終了が近い順"]], sort)}</label>
 <span id="count" class="muted">${pg && pg.total !== null ? `${pg.total} 件` : ""}</span>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
 <button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>
@@ -238,7 +241,7 @@ ${genreChips(p.genre ?? "")}
 </form>
 <p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
-${groupedList(items, base, "", true, p.sort)}
+${groupedList(items, base, "", true, sort)}
 <p id="empty" class="muted"${pg && !items.length ? "" : " hidden"}>条件に合う催事はありません。</p>
 ${pg && (pg.next || pg.first) ? `<nav class="pager">${pg.first ? `<a href="${h(pg.first)}">← 最初から</a>` : "<span></span>"}${pg.next ? `<a href="${h(pg.next)}">次の ${items.length} 件 →</a>` : ""}</nav>` : ""}
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>

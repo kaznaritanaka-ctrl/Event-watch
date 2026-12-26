@@ -84,9 +84,28 @@ describe("一覧画面の見出し（終了が近い順）", () => {
     expect(html).not.toContain("2099年1月");
   });
 
-  it("既定（開始日順）では今までどおり開始月でまとめる", async () => {
-    const html = await (await worker.fetch(new Request("http://test.local/"), env)).text();
+  it("sort=start では今までどおり開始月でまとめる", async () => {
+    const html = await (await worker.fetch(new Request("http://test.local/?sort=start"), env)).text();
     expect(html).toContain("<h2>2099年1月</h2>");
     expect(html).not.toContain("月に終了</h2>");
+    expect(html).toContain('value="start" selected');
+  });
+
+  it("一覧の既定（?sort なし）は終了が近い順", async () => {
+    const html = await (await worker.fetch(new Request("http://test.local/"), env)).text();
+    expect(html).toContain('value="ending" selected');
+    expect(html).toContain("2099年2月に終了");
+    expect(html.indexOf("2月の展示会")).toBeLessThan(html.indexOf("長期展示会"));
+  });
+
+  it("API の既定は開始日順のまま", async () => {
+    const r = await (await worker.fetch(new Request("http://test.local/v1/events?attendance_mode=all"), env)).json<any>();
+    expect(r.items.map((e: any) => e.name)).toEqual(["長期展示会", "2月の展示会", "4月の展示会"]);
+  });
+
+  it("埋め込みの「すべて見る」は開始日順を引き継ぐ", async () => {
+    const html = await (await worker.fetch(new Request("http://test.local/embed/?limit=1"), env)).text();
+    expect(html).toMatch(/すべて見る/);
+    expect(html).toContain("sort=start");
   });
 });
