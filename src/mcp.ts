@@ -12,7 +12,8 @@ const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会
 手順: 1) 利用者の言葉を list_areas / list_genres で ID にする（エリアは「関西」「大阪」など名称でも可） 2) search_events で要約を取る 3) 必要なものだけ get_event で詳細を見る 4) get_ics で iCal にして利用者のカレンダーへ、継続して受け取るなら create_watch。
 旅行・出張の滞在日程で探すときは、プロンプト plan_trip_events の手順（滞在中に開催しているもの＝from/to、滞在中に始まるもの＝starts_from/starts_to の2通りの検索）を使う。
 載っていない会場の追加や誤りの訂正を利用者が望んだら、内容を確認してから send_feedback で送る。
-日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）を利用者に示してください。照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。`;
+日時は Asia/Tokyo。start_time が無いものは終日（会期）です。各イベントの source_url（一次情報）を利用者に示してください。照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。
+English: ExpoGraph returns trade shows, academic conferences and tech events across Japan. Map the user's words to IDs with list_areas / list_genres (area names work in Japanese and English), search with search_events, fetch details with get_event only when needed, and use get_ics to hand events to the user's calendar. For a trip with fixed dates, combine two searches: from/to (events overlapping the stay) and starts_from/starts_to (events starting during the stay) — see the plan_trip_events prompt. Dates/times are Asia/Tokyo; always show each event's source_url. Guides in other languages: /llms.en.txt (English), /llms.ko.txt (한국어), /llms.zh-Hant.txt (繁體中文), /llms.zh-Hans.txt (简体中文) on this origin.`;
 
 interface Tool {
   name: string;

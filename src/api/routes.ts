@@ -11,6 +11,7 @@ import { nowIso, jstDate } from "../lib/time";
 import { PREFS } from "../lib/prefs";
 import { openApiSpec } from "./openapi";
 import { llmsTxt } from "./llms";
+import { llmsTxtEn, llmsTxtKo, llmsTxtZhHant, llmsTxtZhHans } from "./llms_i18n";
 import { renderListPage } from "../web/list";
 import { renderEventPage } from "../web/event";
 import { renderEmbedPage, renderEmbedHelp } from "../web/embed";
@@ -478,6 +479,10 @@ route("GET", "/v1/sources.json", async (_req, env) => json(await sourcesReport(e
 
 route("GET", "/openapi.json", async (req, env) => json(openApiSpec(baseUrl(env, req))));
 route("GET", "/llms.txt", async (req, env) => new Response(llmsTxt(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.en.txt", async (req, env) => new Response(llmsTxtEn(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.ko.txt", async (req, env) => new Response(llmsTxtKo(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.zh-Hant.txt", async (req, env) => new Response(llmsTxtZhHant(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.zh-Hans.txt", async (req, env) => new Response(llmsTxtZhHans(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
 route("GET", "/robots.txt", async (req, env) => new Response(`User-agent: *\nAllow: /\nDisallow: /embed/\nSitemap: ${baseUrl(env, req)}/sitemap.xml\n`, { headers: { "Content-Type": "text/plain" } }));
 // ---------- 人向けのページ ----------
 

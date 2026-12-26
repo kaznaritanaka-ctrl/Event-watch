@@ -6,6 +6,8 @@ export function llmsTxt(base: string): string {
 
 ExpoGraph は利用者のカレンダーには書き込まない。イベントを探して渡すところまでを担い、登録は利用者のエージェントが行う（iCal の購読 URL も発行できる）。情報の正確性は保証しないので、参加前に source_url / url の公式ページで確認すること。
 
+他の言語の案内: [English](${base}/llms.en.txt) · [한국어](${base}/llms.ko.txt) · [繁體中文](${base}/llms.zh-Hant.txt) · [简体中文](${base}/llms.zh-Hans.txt)
+
 ## Web 閲覧だけで探す場合
 
 MCP や REST API を使えなければ、地域・月別の TXT を直接開く。例は関西の2027年1月。
