@@ -14,6 +14,7 @@ import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate } from "../lib/time";
+import { parseDateRange } from "./dates";
 
 export interface SourceConfig {
   /** 一覧を JSON で配るサイト: 項目の場所とキー（extract/jsonlist.ts） */
@@ -139,6 +140,10 @@ interface ExtractResult {
   backlog?: number;
   /** この回の枠が尽きて、読む予定のページを読み切れなかった */
   truncated?: boolean;
+  /** 読んだページ数（304 を含む） */
+  pagesRead?: number;
+  /** ページ送りの上限で止めたが、次のページがあった（最初の 1 つ） */
+  unreadNextPage?: string;
 }
 
 async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
@@ -219,11 +224,15 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean; movedTo?: string } = {};
   let allNotModified = true;
   let truncated = false;
+  let pagesRead = 0;
+  let unreadNextPage: string | undefined;
+  const pageSet = new Set(pages);
+  const maxPages = cfg.maxPagesPerMonth ?? 1;
   for (const startUrl of pages) {
     if (truncated) break;
     let url: string | undefined = startUrl;
     const seen = new Set<string>();
-    for (let p = 0; url && p < (cfg.maxPagesPerMonth ?? 1) && !seen.has(url); p++) {
+    for (let p = 0; url && p < maxPages && !seen.has(url); p++) {
       seen.add(url);
       if (fetcher.budget.remaining <= 1) {
         truncated = true;
@@ -249,10 +258,11 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
         if (!r.notModified && !r.body) throw new HttpStatusError(r.status, r.retryAfterSec);
       }
+      pagesRead++;
       if (r.notModified && valid) {
         events.push(...(JSON.parse(valid.events) as RawEvent[]));
         hashInput += valid.body_hash;
-        url = (cfg.maxPagesPerMonth ?? 1) > 1 ? (valid.next_url ?? undefined) : undefined;
+        url = valid.next_url ?? undefined;
         continue;
       }
       allNotModified = false;
@@ -276,7 +286,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         pageEvents.push(...kept);
       }
       events.push(...pageEvents);
-      const nextUrl = (cfg.maxPagesPerMonth ?? 1) > 1 ? findNextPage(r.body, url) : undefined;
+      // 次のページは、たどらない設定（maxPagesPerMonth が 1）でも探して残す。上限で止めたのに続きがあったことを記録するため
+      const foundNext = findNextPage(r.body, url);
+      const nextUrl = foundNext && foundNext !== url ? foundNext : undefined;
       // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
       const eventsJson = JSON.stringify(pageEvents);
       if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
@@ -291,12 +303,14 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       }
       url = nextUrl;
     }
+    // ページ送りの上限で止めたのに続きがあった（月別ページとして別に読む URL は除く）
+    if (!truncated && url && !seen.has(url) && !pageSet.has(url) && !unreadNextPage) unreadNextPage = url;
   }
   if (allNotModified && !first) meta = { ...meta, httpStatus: 304 };
   // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
   // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
-  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated };
-  return { events, hashInput, ...meta, pageUrl: source.url, truncated };
+  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
+  return { events, hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
 }
 
 interface SitemapCacheRow {
@@ -404,6 +418,7 @@ export async function crawlSource(
   let movedTo: string | null = null;
   let httpError: HttpStatusError | null = null;
   let backlog: number | undefined;
+  let health: SourceHealth | null = null;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
     if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
@@ -433,6 +448,12 @@ export async function crawlSource(
           .run();
       }
       await env.DB.prepare("UPDATE sources SET etag = ?2, last_modified = ?3 WHERE id = ?1").bind(source.id, r.etag ?? null, r.lastModified ?? null).run();
+      // 取りこぼしの兆候（sitemap は少しずつ読むので対象外）
+      if (source.kind !== "sitemap") {
+        health = await measureHealth(env.DB, source, cfg, r, jstDate());
+        if (health.flags.length) console.warn(JSON.stringify({ alert: "source_health", source: source.id, flags: health.flags }));
+        await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
+      }
     }
   } catch (e) {
     // 枠切れはソースの失敗ではない。保存も失敗の回数も次回の予定も変えず、次の回にもう一度読む（finally で描画は閉じる）
@@ -457,11 +478,77 @@ export async function crawlSource(
   await env.DB.prepare("UPDATE sources SET last_fetched_at = ?2, next_fetch_at = ?3, last_error = ?4, consecutive_failures = ?5, unchanged_streak = ?6, moved_to = ?7 WHERE id = ?1")
     .bind(source.id, started, next, failed ? outcome.message ?? null : null, failures, streak, failed ? source.moved_to ?? null : movedTo)
     .run();
-  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
-    .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null)
+  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message, health) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
+    .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null, health ? JSON.stringify(health) : null)
     .run();
   console.log(JSON.stringify({ crawl: outcome }));
   return outcome;
+}
+
+/**
+ * 取りこぼしの兆候。どれも「壊れている」とは限らないが、手で網羅率を測るまで気づけなかった不具合の多くがこの形をしていた
+ * （幕張メッセの 20 件だけ・東京国際フォーラムの今月分だけ・ポートメッセなごやの全件「会場未定」など）。
+ *   page_capped   : ページ送りの上限で止めたのに、次のページがあった
+ *   horizon_short : 月別ページを読む設定なのに、最も先の催しが最後の月に届かない
+ *   mostly_held   : これからの催しの半分以上が保留（会場未定・会期 1 年超）で公開されていない
+ *   count_dropped : 取れた件数が前回の半分未満に減った
+ */
+export interface SourceHealth {
+  checked_at: string;
+  pages_read: number;
+  count: number;
+  prev_count: number | null;
+  furthest_date: string | null;
+  expected_until: string | null;
+  unread_next_page: string | null;
+  upcoming: number;
+  held: number;
+  flags: ("page_capped" | "horizon_short" | "mostly_held" | "count_dropped")[];
+}
+
+/** 月別ページの最後の月の 1 日（その月にかかる催しがあれば、先の月まで読めているとみなす） */
+export function expectedUntil(cfg: SourceConfig, today: string): string | null {
+  if (!cfg.months || cfg.months.count < 2) return null;
+  const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + cfg.months.count - 1, 1));
+  return d.toISOString().slice(0, 10);
+}
+
+async function measureHealth(db: D1Database, source: SourceRow, cfg: SourceConfig, r: ExtractResult, today: string): Promise<SourceHealth> {
+  // 抽出の段階では日付が文字列（dateText）のままのものが多いので、保存のときと同じ読み方で会期の終わりを出す
+  let furthest: string | null = null;
+  for (const e of r.events) {
+    const d = e.end ?? e.start ?? (e.dateText ? (parseDateRange(e.dateText, { refDate: today })?.end ?? null) : null);
+    if (d && (!furthest || d > furthest)) furthest = d;
+  }
+  const until = expectedUntil(cfg, today);
+  // このソースで観測した、これからの催しのうち保留のもの（公開の検索に出ない）
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS upcoming, SUM(CASE WHEN (e.pref_code IS NULL AND e.attendance_mode != 'online') OR e.hold_reason IS NOT NULL THEN 1 ELSE 0 END) AS held
+       FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1 AND e.end_date >= ?2`,
+    )
+    .bind(source.id, today)
+    .first<{ upcoming: number; held: number | null }>();
+  const upcoming = row?.upcoming ?? 0;
+  const held = row?.held ?? 0;
+  const flags: SourceHealth["flags"] = [];
+  if (r.unreadNextPage) flags.push("page_capped");
+  // 読めた日付が 1 つも無いときは判定しない（件数 0 は count_dropped で拾う）
+  if (until && furthest && furthest < until) flags.push("horizon_short");
+  if (upcoming >= 3 && held * 2 >= upcoming) flags.push("mostly_held");
+  if (source.last_count !== null && source.last_count >= 5 && r.events.length < source.last_count / 2) flags.push("count_dropped");
+  return {
+    checked_at: nowIso(),
+    pages_read: r.pagesRead ?? 0,
+    count: r.events.length,
+    prev_count: source.last_count,
+    furthest_date: furthest,
+    expected_until: until,
+    unread_next_page: r.unreadNextPage ?? null,
+    upcoming,
+    held,
+    flags,
+  };
 }
 
 /** 枠切れで読み切れなかった回の記録。sources の状態は変えないので、期限が来たままになり次の回に選ばれる */

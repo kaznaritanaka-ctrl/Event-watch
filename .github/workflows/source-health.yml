@@ -1,0 +1,49 @@
+# 取りこぼしの兆候（D1 の sources.health）を、週に 1 回 1 つの Issue（ラベル source-health）にまとめる。
+# 使うのは要望の転記（feedback.yml）と同じ Cloudflare のトークン（CF_FEEDBACK_TOKEN があればそれ、無ければデプロイ用）と GITHUB_TOKEN だけ。
+name: Source health
+
+on:
+  schedule:
+    - cron: "0 0 * * 1" # 毎週月曜 9 時（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: source-health
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_FEEDBACK_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Cloudflare のトークンが未設定のため、まとめを飛ばします"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.check.outputs.skip != 'true'
+        name: 兆候を Issue にまとめる
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ensure-d1.mjs expograph
+          node scripts/health/to-issue.mjs
