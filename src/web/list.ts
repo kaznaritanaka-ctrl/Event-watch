@@ -27,18 +27,23 @@ ${selectable && !cancelled ? `<label class="pick" title="カレンダーに登�
 </li>`;
 }
 
-export function groupedList(items: EventWithVenue[], base: string, target = "", selectable = false): string {
+/**
+ * 月ごとにまとめた一覧。sort=ending（終了が近い順）のときは終了月でまとめる。
+ * 開始月でまとめると、終了日順に並べた結果が開始月の見出しの下に組み直され、
+ * 開始日順と同じ見た目に戻ってしまう（2026-12-26 利用者「並びが変わっていない」）。
+ */
+export function groupedList(items: EventWithVenue[], base: string, target = "", selectable = false, sort: string = "start"): string {
+  const byEnd = sort === "ending";
   const groups = new Map<string, EventWithVenue[]>();
   for (const e of items) {
-    // 開催中のものは今月に入れる
-    const k = monthKey(e.start_date);
+    const k = monthKey(byEnd ? (e.end_date ?? e.start_date) : e.start_date);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(e);
   }
   return [...groups]
     .map(([k, list]) => {
       const [y, m] = k.split("-").map(Number);
-      return `<section class="month" data-month="${k}"><h2>${y}年${m}月</h2><ul class="cards">${list.map((e) => eventCard(e, base, target, selectable)).join("\n")}</ul></section>`;
+      return `<section class="month" data-month="${k}"><h2>${y}年${m}月${byEnd ? "に終了" : ""}</h2><ul class="cards">${list.map((e) => eventCard(e, base, target, selectable)).join("\n")}</ul></section>`;
     })
     .join("\n");
 }
@@ -62,12 +67,29 @@ export const FILTER_SCRIPT = `
     const p = val("f-pref", "pref"), g = val("f-genre", "genre"), q = (val("f-q", "q") || "").trim().toLowerCase(), v = qs.get("venue") || "";
     const sf = val("f-starts-from", "starts_from"), st = val("f-starts-to", "starts_to");
     const so = val("f-sort", "sort");
-    // 並び替え（月ごとのグループ内）。ending = 終了日が近い順、start = 開始日順
-    for (const s of document.querySelectorAll("section.month")) {
-      const lis = [...s.querySelectorAll("li.card")];
-      const key = so === "ending" ? "end" : "start";
-      lis.sort((a, b) => (a.dataset[key] < b.dataset[key] ? -1 : a.dataset[key] > b.dataset[key] ? 1 : 0));
-      for (const li of lis) li.parentNode.appendChild(li);
+    // 並び替え。ending = 終了日が近い順（終了月でまとめる）、start = 開始日順（開始月でまとめる）
+    const key = so === "ending" ? "end" : "start", sub = key === "end" ? "start" : "end";
+    const cards = [...document.querySelectorAll("section.month li.card")];
+    if (cards.length) {
+      const first = document.querySelector("section.month");
+      const host = first.parentNode, anchor = document.createComment("months");
+      host.insertBefore(anchor, first);
+      for (const s of [...document.querySelectorAll("section.month")]) s.remove();
+      cards.sort((a, b) => (a.dataset[key] < b.dataset[key] ? -1 : a.dataset[key] > b.dataset[key] ? 1 : a.dataset[sub] < b.dataset[sub] ? -1 : a.dataset[sub] > b.dataset[sub] ? 1 : 0));
+      let cur = null, curKey = "";
+      for (const li of cards) {
+        const mk = (li.dataset[key] || "").slice(0, 7);
+        if (!cur || mk !== curKey) {
+          curKey = mk;
+          const [y, m] = mk.split("-").map(Number);
+          cur = document.createElement("section"); cur.className = "month"; cur.dataset.month = mk;
+          const h2 = document.createElement("h2"); h2.textContent = y + "年" + m + "月" + (key === "end" ? "に終了" : "");
+          const ul = document.createElement("ul"); ul.className = "cards";
+          cur.append(h2, ul); host.insertBefore(cur, anchor);
+        }
+        cur.lastChild.appendChild(li);
+      }
+      anchor.remove();
     }
     const onEl = document.getElementById("f-online");
     if (onEl && qs.get("online") === "1") onEl.checked = true;
@@ -216,7 +238,7 @@ ${genreChips(p.genre ?? "")}
 </form>
 <p class="muted" style="font-size:.85rem;margin:4px 0 0">登録したいイベントにチェックを入れて「カレンダーに登録」を押すと、選んだものだけをカレンダーに追加できます。</p>
 ${opts.message ? `<p class="chip warn">${h(opts.message)}</p>` : ""}
-${groupedList(items, base, "", true)}
+${groupedList(items, base, "", true, p.sort)}
 <p id="empty" class="muted"${pg && !items.length ? "" : " hidden"}>条件に合う催事はありません。</p>
 ${pg && (pg.next || pg.first) ? `<nav class="pager">${pg.first ? `<a href="${h(pg.first)}">← 最初から</a>` : "<span></span>"}${pg.next ? `<a href="${h(pg.next)}">次の ${items.length} 件 →</a>` : ""}</nav>` : ""}
 <div class="calbar"><div class="inner"><button type="button" id="cal-add" disabled>カレンダーに登録（<span id="cal-n">0</span> 件）</button><button type="button" class="clear" id="cal-clear" hidden>選択を外す</button><span class="muted" style="font-size:.8rem">.ics ファイルを開くと、お使いのカレンダーに追加されます</span></div></div>

@@ -575,7 +575,7 @@ route("GET", "/embed/", async (req, env, _p, url) => {
   // 続きは本体の一覧で見てもらう（埋め込みの中ではページを送らない）
   const more = new URL(baseUrl(env, req) + "/");
   for (const k of ["pref", "genre", "q", "venue", "online", "starts_from", "starts_to", "sort"]) if (url.searchParams.get(k)) more.searchParams.set(k, url.searchParams.get(k)!);
-  return html(renderEmbedPage(r.items, baseUrl(env, req), { total: r.total, more: r.next ? more.toString() : null }), 1800, { "Content-Security-Policy": "frame-ancestors *" });
+  return html(renderEmbedPage(r.items, baseUrl(env, req), { total: r.total, more: r.next ? more.toString() : null, sort: url.searchParams.get("sort") ?? undefined }), 1800, { "Content-Security-Policy": "frame-ancestors *" });
 });
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));
 route("GET", "/embed/help/", async (req, env) => html(renderEmbedHelp(baseUrl(env, req), (await allVenues(env.DB)).map((v) => ({ id: v.id, name: v.name })))));

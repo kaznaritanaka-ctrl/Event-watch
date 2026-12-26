@@ -4,7 +4,7 @@ import { h, BASE_CSS, SITE_NAME, PREF_OPTIONS, genreSelect } from "./common";
 import { groupedList, FILTER_SCRIPT, LIST_CSS } from "./list";
 
 /** opts を渡したときはサーバーで絞り込み済み（total: 条件に合う件数、more: 続きを本体の一覧で見る URL） */
-export function renderEmbedPage(items: EventWithVenue[], base: string, opts?: { total: number | null; more: string | null }): string {
+export function renderEmbedPage(items: EventWithVenue[], base: string, opts?: { total: number | null; more: string | null; sort?: string }): string {
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${SITE_NAME} 埋め込み一覧</title><meta name="robots" content="noindex">
@@ -14,7 +14,7 @@ body{background:transparent}.wrap{padding:0}.month h2{margin:8px 0 4px;font-size
 .embed-foot{font-size:.75rem;color:var(--sub);text-align:right;margin-top:6px}
 </style></head><body${opts ? ' data-paged="1"' : ""}>
 <div class="wrap">
-${groupedList(items, base)}
+${groupedList(items, base, "", false, opts?.sort)}
 <p id="empty" class="muted"${opts && !items.length ? "" : " hidden"}>予定されている催事はありません。</p>
 ${opts?.more ? `<p class="embed-foot"><a href="${h(opts.more)}">すべて見る（${opts.total ?? ""} 件）</a></p>` : ""}
 <p class="embed-foot">情報: <a href="${base}/">${SITE_NAME}</a>（会場の公式情報から自動で収集）</p>
