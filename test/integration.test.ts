@@ -168,6 +168,13 @@ describe("REST API", () => {
 
   it("llms.txt・OpenAPI・ソース一覧・一覧ページを返す", async () => {
     expect(await (await call("/llms.txt")).text()).toContain("https://expograph.example/mcp");
+    // 多言語版の案内（英語・韓国語・繁体字・簡体字）も同じ案内を返す
+    for (const [path, marker] of [["/llms.en.txt", "Events running during the stay"], ["/llms.ko.txt", "체류 중에 열리고 있는 것"], ["/llms.zh-Hant.txt", "停留期間正在舉辦的"], ["/llms.zh-Hans.txt", "停留期间正在举办的"]] as const) {
+      const body = await (await call(path)).text();
+      expect(body).toContain("https://expograph.example/mcp");
+      expect(body).toContain("starts_from");
+      expect(body).toContain(marker);
+    }
     const spec: any = await (await call("/openapi.json")).json();
     expect(spec.paths["/v1/events"].get.operationId).toBe("searchEvents");
     const src: any = await (await call("/v1/sources")).json();
