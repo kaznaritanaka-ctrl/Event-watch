@@ -91,8 +91,12 @@ route("GET", "/events/{region}/{file}", async (req, env, p) => {
     : `# ExpoGraph ${region.name} ${year}年${month}月（日本時間・オンライン含む）\n参加前に公式情報をご確認ください。`];
   let cursor: string | undefined;
   let count = 0;
+  // 上限は安全弁として置く自前の値（プラットフォーム側の制限ではない）。地域×月の一覧が
+  // 2,000 件を超えた関西・関東で 503 になっていたため 2^16 まで広げた（2026-12-26）。
+  // 1 ページ 1,000 件で読むので、最悪でも D1 への問い合わせは 66 回程度に収まる。
+  const MONTHLY_LIST_LIMIT = 65536;
   do {
-    const page = await searchEvents(env.DB, { area: region.id, attendance_mode: "all", from, to, limit: "100", cursor });
+    const page = await searchEvents(env.DB, { area: region.id, attendance_mode: "all", from, to, limit: "1000", cursor }, { maxLimit: 1000 });
     for (const e of page.items) {
       const venue = [venueLabel(e), hallLabel(e)].filter(Boolean).join(" ");
       const fields = [e.name, e.start_date, e.end_date, e.start_time, e.end_time, venue,
@@ -104,7 +108,7 @@ route("GET", "/events/{region}/{file}", async (req, env, p) => {
       count++;
     }
     cursor = page.next_cursor ?? undefined;
-    if (cursor && count >= 2000) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
+    if (cursor && count >= MONTHLY_LIST_LIMIT) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
   } while (cursor);
   if (!csv) lines[0] += "\n掲載件数: " + count;
   const newline = csv ? "\r\n" : "\n";
