@@ -20,7 +20,9 @@
     // 公開 URL（llms.txt、OpenAPI、iCal の URL 生成に使う）。デプロイ先が決まったら変更する
     "PUBLIC_BASE_URL": "http://localhost:8787",
     "CONTACT_URL": "https://github.com/kaznaritanaka-ctrl/event-watch",
-    "SOURCES_PER_RUN": "10"
+    "SOURCES_PER_RUN": "10",
+    // 1 回の Cron で使うサブリクエストの枠。有料プランの上限（1 回 10,000）より十分小さく、会場サイトへの間隔（同じホストへ 3 秒以上）で 1 回の実行が長くなりすぎない値
+    "CRAWL_BUDGET": "200"
   },
   // OGP 画像などの静的ファイル。ファイルに当たらないリクエストは Worker が処理する
   "assets": { "directory": "./public" },

@@ -14,7 +14,9 @@ export function mask(text) {
 export function issueFor(f) {
   const message = mask(f.message);
   const first = (message.split(/\r?\n/).find((l) => l.trim()) ?? "").trim();
-  const title = `[要望] ${f.kind}: ${first.slice(0, 60)}${first.length > 60 ? "…" : ""}`;
+  // 題名はコードブロックに入らないので、@ を全角にして GitHub の利用者への通知（メンション）にならないようにする
+  const head = first.slice(0, 60).replace(/@/g, "＠");
+  const title = `[要望] ${f.kind}: ${head}${first.length > 60 ? "…" : ""}`;
   const fence = "````";
   const lines = [
     "ExpoGraph の `send_feedback`（MCP）または `POST /v1/feedback` に届いた要望を自動で転記しました。",
@@ -55,13 +57,21 @@ async function main() {
   if ((await fetch(`https://api.github.com/repos/${repo}/labels/feedback`, { headers })).status === 404) {
     await fetch(`https://api.github.com/repos/${repo}/labels`, { method: "POST", headers, body: JSON.stringify({ name: "feedback", color: "0e8a16", description: "ExpoGraph の send_feedback から転記した要望" }) });
   }
+  // 前回、Issue を作った後で D1 を更新できなかったもの。同じ Issue をもう 1 件作らないよう自動では作り直さない（手で確かめる）
+  const stuck = d1(`SELECT id FROM feedback WHERE status = 'issuing'`);
+  if (stuck.length) console.log(`::warning::転記の途中で止まった要望が ${stuck.length} 件あります（status = 'issuing'）: ${stuck.map((r) => r.id).join(", ")}`);
   const items = d1(`SELECT id, kind, message, event_id, url, via, created_at FROM feedback WHERE status = 'new' ORDER BY created_at LIMIT ${limit}`);
   console.log(`未処理の要望: ${items.length} 件`);
   for (const f of items) {
+    // 先に「転記中」にしてから Issue を作る。作った後の更新に失敗しても、次の回に同じ Issue を作らない
+    d1(`UPDATE feedback SET status = 'issuing' WHERE id = ${q(f.id)} AND status = 'new'`);
     const res = await fetch(`https://api.github.com/repos/${repo}/issues`, { method: "POST", headers, body: JSON.stringify({ ...issueFor(f), labels: ["feedback"] }) });
-    if (!res.ok) throw new Error(`Issue を作れませんでした（${res.status}）: ${await res.text()}`);
+    if (!res.ok) {
+      d1(`UPDATE feedback SET status = 'new' WHERE id = ${q(f.id)} AND status = 'issuing'`);
+      throw new Error(`Issue を作れませんでした（${res.status}）: ${await res.text()}`);
+    }
     const issue = await res.json();
-    d1(`UPDATE feedback SET status = 'issued', resolution = ${q(issue.html_url)}, resolved_at = ${q(new Date().toISOString())} WHERE id = ${q(f.id)} AND status = 'new'`);
+    d1(`UPDATE feedback SET status = 'issued', resolution = ${q(issue.html_url)}, resolved_at = ${q(new Date().toISOString())} WHERE id = ${q(f.id)} AND status = 'issuing'`);
     console.log(`${f.id} → ${issue.html_url}`);
   }
 }

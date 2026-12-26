@@ -93,6 +93,13 @@ async function readBody(res: Response, limit: number, truncate = false): Promise
   return bytes;
 }
 
+/** この回のサブリクエストの枠を使い切った。ソースの失敗ではないので、次の回に読み直す */
+export class BudgetExhaustedError extends Error {
+  constructor() {
+    super("budget exhausted");
+  }
+}
+
 export class Fetcher {
   private lastHit = new Map<string, number>();
   private robotsMem = new Map<string, ReturnType<typeof parseRobots> | null>();
@@ -134,13 +141,13 @@ export class Fetcher {
       body = cached.body;
       status = cached.status;
     } else {
-      if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
+      if (this.opts.budget.remaining <= 0) throw new BudgetExhaustedError();
       this.opts.budget.remaining--;
       try {
         let current = origin + "/robots.txt";
         for (let hop = 0; ; hop++) {
           if (hop > 0) {
-            if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
+            if (this.opts.budget.remaining <= 0) throw new BudgetExhaustedError();
             this.opts.budget.remaining--;
           }
           await this.politeWait(new URL(current).host);
@@ -162,7 +169,9 @@ export class Fetcher {
           body = res.ok ? new TextDecoder().decode(await readBody(res, 500_000, true)).slice(0, 500_000) : null;
           break;
         }
-      } catch {
+      } catch (e) {
+        // 枠切れはサイトの障害ではない。「全面禁止」として 1 時間キャッシュしないよう、そのまま上に投げる
+        if (e instanceof BudgetExhaustedError) throw e;
         status = 0;
       }
       await this.opts.db
@@ -190,7 +199,7 @@ export class Fetcher {
       // 検索エンジン向けに全体を拒否していることがあるので適用しない（2026-12-15 利用者の判断。会場・主催者のページには使わない）
       const rules = opts.officialApi ? null : await this.robotsFor(u.origin);
       if (rules && !isAllowed(rules, u.pathname + u.search)) return { ...base, finalUrl: current, permanentRedirect: permanent, disallowed: true };
-      if (this.opts.budget.remaining <= 0) throw new Error("budget exhausted");
+      if (this.opts.budget.remaining <= 0) throw new BudgetExhaustedError();
       this.opts.budget.remaining--;
       await this.politeWait(u.host, Math.max(rules?.crawlDelay ?? 0, opts.minIntervalSec ?? 0) || undefined);
       if (opts.render) {

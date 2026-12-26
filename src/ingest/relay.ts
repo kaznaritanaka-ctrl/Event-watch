@@ -31,7 +31,15 @@ export async function relayPlan(env: Env, opts: { all?: boolean } = {}): Promise
   });
 }
 
-const MAX_PAGE_CHARS = 3_000_000;
+/** D1 の 1 行の上限（2 MB）に収まるよう、本文は UTF-8 のバイト数で切る（日本語は 1 文字 3 バイトなので、文字数で切ると上限を超える） */
+export const MAX_PAGE_BYTES = 1_900_000;
+
+export function truncateUtf8(text: string, maxBytes: number): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= maxBytes) return text;
+  // 切れ目で文字が割れたら、その文字は落とす
+  return new TextDecoder("utf-8").decode(bytes.slice(0, maxBytes)).replace(/\uFFFD$/, "");
+}
 const MAX_PAGES = 20;
 
 export interface RelayPage {
@@ -69,7 +77,7 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
     }
     // ソースのサイト以外のページは受け取らない（中継を別の目的に使わせない）
     if (!allowedOrigins.has(origin)) throw new RelayError(400, `ソースのサイト以外の URL です: ${raw.url}`);
-    const page = { url: raw.url, status: raw.status, body: raw.body.slice(0, MAX_PAGE_CHARS) };
+    const page = { url: raw.url, status: raw.status, body: truncateUtf8(raw.body, MAX_PAGE_BYTES) };
     pages.set(page.url, page);
     await env.DB.prepare(
       "INSERT INTO relay_pages (source_id, url, status, body, received_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(source_id, url) DO UPDATE SET status = excluded.status, body = excluded.body, received_at = excluded.received_at",
@@ -96,7 +104,7 @@ export async function relayIngest(env: Env, payload: unknown): Promise<CrawlOutc
     if (!page) return new Response("not relayed", { status: 404 });
     return new Response(page.body, { status: page.status, headers: { "content-type": "text/html; charset=utf-8" } });
   };
-  return crawlSource(env, { ...source, etag: null, last_modified: null }, { fetchFn, budget: { remaining: 45 }, sleep: async () => {} });
+  return crawlSource(env, { ...source, etag: null, last_modified: null }, { fetchFn, budget: { remaining: 1000 }, sleep: async () => {}, allowPartial: true });
 }
 
 const DATA_URL_RE = /["'`]((?:https?:)?\/?[\w\-./]*(?:\.json|\.xml|\.php|\.ics|\.csv|\/api\/|ajax|feed|calendar|calender|event)[^"'`\s]*)["'`]/gi;

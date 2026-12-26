@@ -6,6 +6,8 @@ export interface Env {
   CONTACT_URL: string;
   /** 1 回の Cron で処理するソース数の上限 */
   SOURCES_PER_RUN?: string;
+  /** 1 回の Cron で使うサブリクエストの枠（既定 200。src/ingest/crawl.ts の crawlBudget） */
+  CRAWL_BUDGET?: string;
   /** connpass API v2 のキー（任意） */
   CONNPASS_API_KEY?: string;
   /** Doorkeeper API の Public API Access トークン（任意。未設定なら Doorkeeper のソースは取得しない） */

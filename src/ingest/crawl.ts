@@ -2,7 +2,7 @@
 import type { Env } from "../env";
 import type { SourceRow } from "../db";
 import type { RawEvent } from "./types";
-import { Fetcher, type FetchFn, type FetchResult } from "./fetcher";
+import { Fetcher, BudgetExhaustedError, type FetchFn, type FetchResult } from "./fetcher";
 import { browserRenderer, type Renderer } from "./render";
 import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
@@ -137,6 +137,8 @@ interface ExtractResult {
   movedTo?: string;
   pageUrl: string;
   backlog?: number;
+  /** この回の枠が尽きて、読む予定のページを読み切れなかった */
+  truncated?: boolean;
 }
 
 async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
@@ -216,12 +218,17 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   let first = true;
   let meta: { httpStatus?: number; etag?: string | null; lastModified?: string | null; notModified?: boolean; movedTo?: string } = {};
   let allNotModified = true;
+  let truncated = false;
   for (const startUrl of pages) {
+    if (truncated) break;
     let url: string | undefined = startUrl;
     const seen = new Set<string>();
     for (let p = 0; url && p < (cfg.maxPagesPerMonth ?? 1) && !seen.has(url); p++) {
       seen.add(url);
-      if (fetcher.budget.remaining <= 1) break;
+      if (fetcher.budget.remaining <= 1) {
+        truncated = true;
+        break;
+      }
       // 1 ページ目を POST の窓口で読むソース。応答に ETag などが無いので page_cache は使わない
       const post = cfg.listRequest && startUrl === source.url && p === 0 ? cfg.listRequest : undefined;
       if (post) url = post.url;
@@ -288,8 +295,8 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   if (allNotModified && !first) meta = { ...meta, httpStatus: 304 };
   // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
   // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
-  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url };
-  return { events, hashInput, ...meta, pageUrl: source.url };
+  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated };
+  return { events, hashInput, ...meta, pageUrl: source.url, truncated };
 }
 
 interface SitemapCacheRow {
@@ -372,7 +379,22 @@ async function extractSitemapSource(source: SourceRow, cfg: SourceConfig, fetche
   };
 }
 
-export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?: FetchFn; budget: { remaining: number }; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; force?: boolean }): Promise<CrawlOutcome> {
+export async function crawlSource(
+  env: Env,
+  source: SourceRow,
+  opts: {
+    fetchFn?: FetchFn;
+    budget: { remaining: number };
+    sleep?: (ms: number) => Promise<void>;
+    renderer?: Renderer;
+    force?: boolean;
+    /**
+     * 枠が尽きて読み切れなかったときも、読めた分を保存する。既定は保存せず、次の回に読み直す
+     * （以前は読めた月だけを保存し、残りの月は次の巡回日まで読まれず、件数の急減の警告も出ていた）
+     */
+    allowPartial?: boolean;
+  },
+): Promise<CrawlOutcome> {
   const started = nowIso();
   const cfg: SourceConfig = JSON.parse(source.config || "{}");
   // 描画は config.render のソースだけ。テストでは opts.renderer を差し込む
@@ -384,6 +406,8 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
   let backlog: number | undefined;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
+    if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
+    if (r.truncated) console.warn(JSON.stringify({ alert: "crawl_truncated", source: source.id, extracted: r.events.length }));
     movedTo = r.movedTo ?? null;
     backlog = r.backlog;
     if (r.disallowed) {
@@ -411,6 +435,8 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
       await env.DB.prepare("UPDATE sources SET etag = ?2, last_modified = ?3 WHERE id = ?1").bind(source.id, r.etag ?? null, r.lastModified ?? null).run();
     }
   } catch (e) {
+    // 枠切れはソースの失敗ではない。保存も失敗の回数も次回の予定も変えず、次の回にもう一度読む（finally で描画は閉じる）
+    if (e instanceof BudgetExhaustedError) return recordBudgetSkip(env, source, started);
     if (e instanceof HttpStatusError) httpError = e;
     outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: describeError(e), httpStatus: httpError?.status };
   } finally {
@@ -433,6 +459,16 @@ export async function crawlSource(env: Env, source: SourceRow, opts: { fetchFn?:
     .run();
   await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
     .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null)
+    .run();
+  console.log(JSON.stringify({ crawl: outcome }));
+  return outcome;
+}
+
+/** 枠切れで読み切れなかった回の記録。sources の状態は変えないので、期限が来たままになり次の回に選ばれる */
+async function recordBudgetSkip(env: Env, source: SourceRow, started: string): Promise<CrawlOutcome> {
+  const outcome: CrawlOutcome = { sourceId: source.id, outcome: "skipped", extracted: 0, message: "この回の取得の枠を使い切ったため、次の回に読み直す" };
+  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message) VALUES (?1, ?2, ?3, ?4, NULL, 0, 0, 0, ?5)")
+    .bind(ulid(), source.id, started, outcome.outcome, outcome.message)
     .run();
   console.log(JSON.stringify({ crawl: outcome }));
   return outcome;
@@ -537,6 +573,62 @@ export async function purgeExpired(db: D1Database, today: string): Promise<numbe
   return removed;
 }
 
+/**
+ * 1 回の Cron で使うサブリクエストの枠。以前は Workers 無料プランの上限（50）に合わせて 45 にしていたが、
+ * 有料プランの上限は 1 回 10,000（D1 の問い合わせも 10,000）なので、設定（CRAWL_BUDGET）で決める
+ */
+export const DEFAULT_CRAWL_BUDGET = 200;
+export function crawlBudget(env: Pick<Env, "CRAWL_BUDGET">): number {
+  const n = Number(env.CRAWL_BUDGET);
+  return Number.isFinite(n) && n >= 10 ? Math.floor(n) : DEFAULT_CRAWL_BUDGET;
+}
+
+/**
+ * 1 回の巡回で使うサブリクエストの見込み（多めに見積もる）。robots.txt はホストごとに 1 回と数える。
+ * 実際は 304 やページ送りの終わりで少なく済むことが多い
+ */
+export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config">, today: string): number {
+  let cfg: SourceConfig = {};
+  try {
+    cfg = JSON.parse(source.config || "{}");
+  } catch {
+    /* 壊れた設定は 1 ページとみなす */
+  }
+  if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
+  if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
+  if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
+  const origins = new Set<string>();
+  for (const u of pages) {
+    try {
+      origins.add(new URL(u).origin);
+    } catch {
+      /* 無視 */
+    }
+  }
+  if (cfg.listRequest) {
+    try {
+      origins.add(new URL(cfg.listRequest.url).origin);
+    } catch {
+      /* 無視 */
+    }
+  }
+  return pages.length * (cfg.maxPagesPerMonth ?? 1) + origins.size;
+}
+
+/**
+ * 増え続ける記録のうち、古いものを消す（crawl_runs は 90 日、日ごとの回数の上限の記録は 7 日）。
+ * 変更履歴（updated_since・ウォッチの差分に使う）と要望は消さない
+ */
+export async function purgeOldRecords(db: D1Database, now = Date.now()): Promise<void> {
+  const runsBefore = new Date(now - 90 * 86400_000).toISOString();
+  const counterBefore = new Date(now - 7 * 86400_000).toISOString().slice(0, 10);
+  await db.batch([
+    db.prepare("DELETE FROM crawl_runs WHERE started_at < ?1").bind(runsBefore),
+    db.prepare("DELETE FROM daily_counters WHERE day < ?1").bind(counterBefore),
+  ]);
+}
+
 export async function runScheduledCrawl(
   env: Env,
   opts: { fetchFn?: FetchFn; sleep?: (ms: number) => Promise<void>; renderer?: Renderer; only?: "sitemap" | "regular" } = {},
@@ -558,20 +650,30 @@ export async function runScheduledCrawl(
   // sitemap のソースの記録は lastmod で管理し、sitemap から消えたときに消す（古いだけで消すと読み直しになる）
   await env.DB.prepare("DELETE FROM page_cache WHERE fetched_at < ?1 AND source_id NOT IN (SELECT id FROM sources WHERE kind = 'sitemap')").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run();
   // 申請条件などで保持期限のあるソース（connpass: 終了後 30 日）の古い観測を消す
-  if (opts.only !== "sitemap") await purgeExpired(env.DB, jstDate());
-  // Workers 無料プランのサブリクエスト上限（50）を超えないよう、1 回の実行全体で予算を共有する
-  const budget = { remaining: 45 };
+  if (opts.only !== "sitemap") {
+    await purgeExpired(env.DB, jstDate());
+    await purgeOldRecords(env.DB);
+  }
+  // 1 回の実行全体で枠を共有する
+  const total = crawlBudget(env);
+  const budget = { remaining: total };
+  const today = jstDate();
   const out: CrawlOutcome[] = [];
   // 描画（Browser Rendering）は無料枠が 1 日 10 分なので、1 回の実行で 1 ソースまで。残りは次の回に回る
   let rendered = 0;
   for (const s of due) {
     if (budget.remaining <= 2) break;
     if (isRelaySource(s)) continue;
+    // 読み切れる見込みの無いソースは途中まで読まず、次の回に回す（小さいソースは先に進める）。
+    // 見込みが枠全体より大きいソースは、枠を丸ごと使える回に読み、読めた分を保存する
+    const need = Math.min(plannedRequests(s, today), total);
+    if (budget.remaining < need) continue;
+    const fullBudget = budget.remaining === total;
     if (isRenderSource(s)) {
       if (rendered >= 1) continue;
       rendered++;
     }
-    out.push(await crawlSource(env, s, { ...opts, budget }));
+    out.push(await crawlSource(env, s, { ...opts, budget, allowPartial: fullBudget }));
   }
   return out;
 }
