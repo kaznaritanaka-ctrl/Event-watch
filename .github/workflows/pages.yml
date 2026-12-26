@@ -1,13 +1,11 @@
-# GitHub Pages の静的プレビュー。
-# 毎日（日本時間 3 時）巡回して、一覧ページ・イベントごとのページ・JSON・iCal のスナップショットを公開する。
-# claude/ で始まるブランチでは公開せず、作ったファイルを成果物（site-preview）として残す（見た目の確認用）。
+# GitHub Pages の静的プレビュー（本番 event.ai-investment-research.net ができる前の仕組み）。
+# 巡回して、一覧ページ・イベントごとのページ・JSON・iCal のスナップショットを作る。
+# 以前は毎日と main・claude/ への push のたびに全ソースを GitHub Actions から巡回していたが、本番の巡回と二重に
+# 会場サイトへアクセスするので、手動実行（workflow_dispatch）だけにした（2026-12-26）。
+# main で実行すると公開し、それ以外のブランチでは作ったファイルを成果物（site-preview）として残す。
 name: Pages preview
 
 on:
-  push:
-    branches: [main, "claude/**"]
-  schedule:
-    - cron: "0 18 * * *"
   workflow_dispatch:
 
 permissions:

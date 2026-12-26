@@ -4,6 +4,7 @@
 // 巡回の状態（etag や次回の巡回時刻など）の列は種データに含めないので、上書きされない。
 // 実行: npm run seed:gen
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const read = (p: string) => JSON.parse(readFileSync(new URL(`../data/${p}`, import.meta.url), "utf8"));
 const q = (v: unknown): string => {
@@ -12,7 +13,6 @@ const q = (v: unknown): string => {
   return `'${String(v).replace(/'/g, "''")}'`;
 };
 const now = "2026-12-13T00:00:00Z";
-const lines: string[] = ["-- 自動生成: scripts/gen-seed.ts（data/*.json を編集して npm run seed:gen で作り直す）", ""];
 
 /** INSERT ... ON CONFLICT(id) DO UPDATE。created_at は最初の値を残す */
 function upsert(table: string, cols: string[], values: unknown[]): string {
@@ -26,31 +26,40 @@ function upsert(table: string, cols: string[], values: unknown[]): string {
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }
 
-for (const a of read("areas.json").areas) {
-  lines.push(upsert("areas", ["id", "name", "name_en", "level", "parent_id", "code"], [a.id, a.name, a.name_en, a.level, a.parent_id, a.code]));
+/** data/*.json から seed.sql の中身を作る（テストで、コミット済みの seed.sql と同じかを確かめる） */
+export function buildSeedSql(): string {
+  const lines: string[] = ["-- 自動生成: scripts/gen-seed.ts（data/*.json を編集して npm run seed:gen で作り直す）", ""];
+  for (const a of read("areas.json").areas) {
+    lines.push(upsert("areas", ["id", "name", "name_en", "level", "parent_id", "code"], [a.id, a.name, a.name_en, a.level, a.parent_id, a.code]));
+  }
+  for (const g of read("genres.json").genres) {
+    lines.push(upsert("genres", ["id", "name", "name_en", "parent_id", "schema_type"], [g.id, g.name, g.name_en, g.parent_id, g.schema_type]));
+  }
+  const areaIds = new Set(read("areas.json").areas.map((a: any) => a.id));
+  for (const v of read("venues.json").venues) {
+    const area = areaIds.has(`jp-${v.city_code}`) ? `jp-${v.city_code}` : `jp-${v.pref_code}`;
+    lines.push(upsert("venues", ["id", "name", "aliases", "address", "lat", "lng", "geo_precision", "pref_code", "city_code", "area_id", "venue_type", "default_genres", "url", "calendar_urls", "created_at", "updated_at"], [
+        v.id, v.name, JSON.stringify(v.aliases ?? []), v.address, v.lat, v.lng, v.geo_precision ?? "approx", v.pref_code, v.city_code, area, v.venue_type,
+        JSON.stringify(v.default_genres ?? []), v.url, JSON.stringify(v.calendar_urls ?? []), now, now,
+      ]));
+  }
+  for (const o of read("organizers.json").organizers) {
+    lines.push(upsert("organizers", ["id", "name", "aliases", "org_type", "default_genres", "url", "schedule_urls", "created_at", "updated_at"], [
+        o.id, o.name, JSON.stringify(o.aliases ?? []), o.org_type, JSON.stringify(o.default_genres ?? []), o.url, JSON.stringify(o.schedule_urls ?? []), now, now,
+      ]));
+  }
+  for (const s of read("sources.json").sources) {
+    lines.push(upsert("sources", ["id", "name", "kind", "url", "venue_id", "organizer_id", "config", "status", "tos_status", "frequency_hours", "priority", "notes"], [
+        s.id, s.name, s.kind, s.url, s.venue_id, s.organizer_id, JSON.stringify(s.config ?? {}), s.status ?? "active", s.tos_status ?? "unchecked",
+        s.frequency_hours ?? 24, s.priority ?? 1, s.notes,
+      ]));
+  }
+  return lines.join("\n") + "\n";
 }
-for (const g of read("genres.json").genres) {
-  lines.push(upsert("genres", ["id", "name", "name_en", "parent_id", "schema_type"], [g.id, g.name, g.name_en, g.parent_id, g.schema_type]));
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const sql = buildSeedSql();
+  mkdirSync(new URL("../seed/", import.meta.url), { recursive: true });
+  writeFileSync(new URL("../seed/seed.sql", import.meta.url), sql);
+  console.log(`wrote ${sql.split("\n").filter((l) => l.startsWith("INSERT")).length} statements`);
 }
-const areaIds = new Set(read("areas.json").areas.map((a: any) => a.id));
-for (const v of read("venues.json").venues) {
-  const area = areaIds.has(`jp-${v.city_code}`) ? `jp-${v.city_code}` : `jp-${v.pref_code}`;
-  lines.push(upsert("venues", ["id", "name", "aliases", "address", "lat", "lng", "geo_precision", "pref_code", "city_code", "area_id", "venue_type", "default_genres", "url", "calendar_urls", "created_at", "updated_at"], [
-      v.id, v.name, JSON.stringify(v.aliases ?? []), v.address, v.lat, v.lng, v.geo_precision ?? "approx", v.pref_code, v.city_code, area, v.venue_type,
-      JSON.stringify(v.default_genres ?? []), v.url, JSON.stringify(v.calendar_urls ?? []), now, now,
-    ]));
-}
-for (const o of read("organizers.json").organizers) {
-  lines.push(upsert("organizers", ["id", "name", "aliases", "org_type", "default_genres", "url", "schedule_urls", "created_at", "updated_at"], [
-      o.id, o.name, JSON.stringify(o.aliases ?? []), o.org_type, JSON.stringify(o.default_genres ?? []), o.url, JSON.stringify(o.schedule_urls ?? []), now, now,
-    ]));
-}
-for (const s of read("sources.json").sources) {
-  lines.push(upsert("sources", ["id", "name", "kind", "url", "venue_id", "organizer_id", "config", "status", "tos_status", "frequency_hours", "priority", "notes"], [
-      s.id, s.name, s.kind, s.url, s.venue_id, s.organizer_id, JSON.stringify(s.config ?? {}), s.status ?? "active", s.tos_status ?? "unchecked",
-      s.frequency_hours ?? 24, s.priority ?? 1, s.notes,
-    ]));
-}
-mkdirSync(new URL("../seed/", import.meta.url), { recursive: true });
-writeFileSync(new URL("../seed/seed.sql", import.meta.url), lines.join("\n") + "\n");
-console.log(`wrote ${lines.length - 2} statements`);
