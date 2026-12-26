@@ -20,7 +20,7 @@
 //   double2: 1（数え上げ用）
 import type { Env } from "../env";
 
-export type UsageKind = "search" | "hit" | "event_view" | "calendar_add" | "ical_feed" | "mcp_tool";
+export type UsageKind = "search" | "hit" | "event_view" | "event_share" | "calendar_add" | "ical_feed" | "mcp_tool";
 export type Channel = "api" | "mcp" | "web" | "ical";
 
 export interface UsagePoint {
