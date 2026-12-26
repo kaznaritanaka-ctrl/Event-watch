@@ -1,0 +1,23 @@
+{
+ "note": "2026-12-26 に Probe（text:URL@@さらに10件を読み込む）で描画した文字。正解は同じ文字から手で作った（曜日で年を確かめた。ページの誤記 2 件は note に記す）",
+ "cases": [
+  {
+   "id": "marinemesse-a",
+   "venueName": "マリンメッセ福岡A館",
+   "venueId": "v-marinemesse-fukuoka",
+   "sourceUrl": "https://www.marinemesse.or.jp/messe/event/",
+   "refDate": "2026-12-26",
+   "text": "marinemesse-a-2026-12-26.txt",
+   "gold": "marinemesse-a-2026-12-26.gold.json"
+  },
+  {
+   "id": "fukuoka-icc",
+   "venueName": "福岡国際会議場",
+   "venueId": "v-fukuoka-icc",
+   "sourceUrl": "https://www.marinemesse.or.jp/congress/event/",
+   "refDate": "2026-12-26",
+   "text": "fukuoka-icc-2026-12-26.txt",
+   "gold": "fukuoka-icc-2026-12-26.gold.json"
+  }
+ ]
+}

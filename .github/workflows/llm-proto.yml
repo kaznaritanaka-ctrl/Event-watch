@@ -1,0 +1,43 @@
+# LLM 抽出（Workers AI）の試作を測る。手動実行（workflow_dispatch）で、test/fixtures/llm の各ページを読ませて採点する。
+# Secrets の CF_ACCOUNT_ID と CF_AI_TOKEN（Workers AI - Read / Edit だけを持つトークン）が無いときは、採点の流れだけを確かめる（--dry-run）。
+# claude/** のブランチで試作のファイルを変えたときも、トークン無しの確認だけ走る。
+name: LLM extraction prototype
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "試すモデル（カンマ区切り。空なら 8B 2 つと Qwen3 30B）"
+        required: false
+        default: ""
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/llm-proto/**", "src/ingest/llm/**", "test/fixtures/llm/**"]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          MODELS: ${{ inputs.models }}
+        run: |
+          if [ -z "$CF_AI_TOKEN" ] || [ "${{ github.event_name }}" = "push" ]; then
+            npx tsx scripts/llm-proto/run.ts --dry-run --out llm-results.json
+          elif [ -n "$MODELS" ]; then
+            npx tsx scripts/llm-proto/run.ts --models "$MODELS" --out llm-results.json
+          else
+            npx tsx scripts/llm-proto/run.ts --out llm-results.json
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llm-results
+          path: llm-results.json
