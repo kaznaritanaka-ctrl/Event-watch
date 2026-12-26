@@ -32,6 +32,7 @@ Cloudflare Workers の 1 つの Worker と D1 だけで動きます。
 5. 重複を除く。同じ会場で期間が重なり、正規化名の文字 bigram の類似度が 0.6 以上なら同一とみなす。公式 URL が同じなら確定。誤統合は誤分割より害が大きいので閾値は高めです。会場と主催者・学会など別々のサイトで同じイベントを確認できたら、照合度（`confidence`）を 0.9 以上にします。規則では言い切れないが似ているもの（会期が重なり名前の類似度が 0.4 以上）は `dedup_uncertain` としてログに残し、規則を直す材料にします（将来、この境界の事例だけを判定用の LLM に回す余地を残しています）。
 6. 変更があれば `sequence` を上げ、`event_changes` に記録する（`updated_since` とウォッチの差分に使う）。中止・延期は照合度にかかわらず反映する。
 7. 取得件数が前回の半分未満に減ったソースは `extracted_count_drop` の警告をログに出す（パーサーが壊れた可能性）。
+8. 取りこぼしの兆候をソースごとに記録する（`sources.health` と `crawl_runs.health`）。ページ送りの上限で止めたのに続きがあった（`page_capped`）、月別ページの最後の月まで催しが届かない（`horizon_short`）、これからの催しの半分以上が保留で非公開（`mostly_held`）、件数が前回の半分未満（`count_dropped`）。`GET /v1/sources` の各ソースの `health` と `summary.health_flags` で見られ、GitHub Actions の「Source health」（`.github/workflows/source-health.yml`、毎週月曜）が兆候のあるソースを 1 つの Issue（ラベル `source-health`）にまとめる。兆候は不具合とは限らない
 
 ## API
 

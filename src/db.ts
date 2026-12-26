@@ -52,6 +52,8 @@ export interface SourceRow {
   consecutive_failures: number;
   unchanged_streak?: number;
   moved_to?: string | null;
+  /** 最新の巡回での取りこぼしの兆候（JSON。src/ingest/crawl.ts の SourceHealth） */
+  health?: string | null;
   notes: string | null;
 }
 

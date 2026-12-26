@@ -450,12 +450,23 @@ async function sourcesReport(env: Env) {
   // 会場マスタのうち、巡回中の一覧がある会場の数
   const activeVenueIds = new Set(rows.filter((r) => r.venue_id && r.status === "active").map((r) => r.venue_id));
   const venues = { total: prefOfVenue.size, crawled: [...prefOfVenue.keys()].filter((id) => activeVenueIds.has(id)).length };
+  // 取りこぼしの兆候（巡回中のソースの最新の回）。種類ごとの件数
+  const healthOf = (s: SourceRow): { flags?: string[] } | null => {
+    if (!s.health) return null;
+    try {
+      return JSON.parse(s.health);
+    } catch {
+      return null;
+    }
+  };
+  const health_flags: Record<string, number> = { page_capped: 0, horizon_short: 0, mostly_held: 0, count_dropped: 0 };
+  for (const s of rows) if (s.status === "active") for (const f of healthOf(s)?.flags ?? []) health_flags[f] = (health_flags[f] ?? 0) + 1;
   return {
-    summary: { ...summary, upcoming_events: events ?? 0, pending_events: pendingEvents ?? 0 },
+    summary: { ...summary, upcoming_events: events ?? 0, pending_events: pendingEvents ?? 0, health_flags },
     venues,
     by_category,
     venues_by_region: by_region,
-    notes: "status: active=巡回中 / unsupported=読み取り未対応（網羅の分母に含める）/ paused=利用規約などで巡回しない、または確認待ち。category: venue=会場 / organizer=主催者・学会 / institution=大学・支援機関 / aggregator=複数の主催者の催しを集めた一覧 / platform=申込・チケットのプラットフォーム（connpass など）",
+    notes: "status: active=巡回中 / unsupported=読み取り未対応（網羅の分母に含める）/ paused=利用規約などで巡回しない、または確認待ち。category: venue=会場 / organizer=主催者・学会 / institution=大学・支援機関 / aggregator=複数の主催者の催しを集めた一覧 / platform=申込・チケットのプラットフォーム（connpass など）。health: 最新の巡回での取りこぼしの兆候（flags: page_capped=ページ送りの上限で止めたが続きがあった / horizon_short=月別ページの最後の月まで催しが届かない / mostly_held=これからの催しの半分以上が保留で非公開 / count_dropped=件数が前回の半分未満）。兆候は不具合とは限らない",
     items: rows.map((s) => ({
       id: s.id,
       name: s.name,
@@ -471,6 +482,7 @@ async function sourcesReport(env: Env) {
       last_error: s.last_error === null ? null : /robots/i.test(s.last_error) ? "robots" : /\bhttp(?:\/[\d.]+)?[\s:_-]*[1-5]\d{2}\b|\bstatus(?:\s+code)?[\s:=_-]*[1-5]\d{2}\b/i.test(s.last_error) ? "http" : /timeout|timed out/i.test(s.last_error) ? "timeout" : "error",
       moved_to: s.moved_to ?? null,
       events_observed: byId.get(s.id) ?? 0,
+      health: healthOf(s),
     })),
   };
 }
