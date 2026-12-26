@@ -13,4 +13,8 @@ describe("要望の Issue 転記", () => {
     expect(body).toContain("````text\n会場を追加して\n```\n@someone\n````");
     expect(body).toContain("参考 URL: `https://example.com/`");
   });
+  it("題名の @ は全角にして、GitHub の利用者に通知しない", () => {
+    const { title } = issueFor({ id: "01Y", kind: "bug", message: "@octocat さんへ", via: "rest", created_at: "2026-12-26T00:00:00Z", event_id: null, url: null });
+    expect(title).toBe("[要望] bug: ＠octocat さんへ");
+  });
 });

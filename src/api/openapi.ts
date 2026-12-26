@@ -12,6 +12,7 @@ export function openApiSpec(base: string) {
     { name: "to", in: "query", description: "この日までに始まるもの（YYYY-MM-DD）", schema: { type: "string", format: "date" } },
     { name: "starts_from", in: "query", description: "開始日がこの日以降のもの（YYYY-MM-DD）。from/to が期間の重なりで見るのに対し、こちらは開始日そのもので見るので、長期開催の開催中イベントは含まれない", schema: { type: "string", format: "date" } },
     { name: "starts_to", in: "query", description: "開始日がこの日以前のもの（YYYY-MM-DD）", schema: { type: "string", format: "date" } },
+    { name: "sort", in: "query", description: "並び順。start = 開始日順（既定）。ending = 終了日が近い順（会期終了が迫ったものから。長期開催が上位に居座るのを避けたいときに）", schema: { type: "string", enum: ["start", "ending"] } },
     { name: "q", in: "query", description: "名称・会場・主催者のキーワード（空白区切りで AND）", schema: { type: "string" } },
     { name: "min_confidence", in: "query", description: "照合度（confidence）の下限（0〜1）。0.9 以上は会場と主催者など複数のサイトで確認できたもの", schema: { type: "number" } },
     { name: "updated_since", in: "query", description: "この日時より後に追加・変更されたもの（ISO 8601）。差分同期用。中止も含む", schema: { type: "string", format: "date-time" } },

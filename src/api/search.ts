@@ -18,6 +18,8 @@ export interface SearchParams {
   /** 開始日で絞る（from/to と違い、期間の重なりではなく開始日そのものを見る）。一覧画面の「始まる日」はこちら */
   starts_from?: string;
   starts_to?: string;
+  /** 並び順: start（開始日順、既定）/ ending（終了日が近い順） */
+  sort?: string;
   q?: string;
   min_confidence?: string;
   updated_since?: string;
@@ -33,7 +35,7 @@ export interface SearchParams {
 }
 
 export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
-  "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "starts_from", "starts_to", "q", "min_confidence",
+  "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "starts_from", "starts_to", "sort", "q", "min_confidence",
   "updated_since", "include_cancelled", "venue_id", "organizer_id", "attendance_mode", "pending", "limit", "cursor",
 ];
 
@@ -84,14 +86,29 @@ export function resolveGenres(input: string): string[] {
   return [...out];
 }
 
-function encodeCursor(row: { start_date: string; id: string }): string {
-  return btoa(`${row.start_date}|${row.id}`).replace(/=+$/, "");
+/** 並び順を検証して返す。不正な値は BadRequest */
+export function sortMode(p: SearchParams): "start" | "ending" {
+  if (!p.sort || p.sort === "start") return "start";
+  if (p.sort === "ending") return "ending";
+  throw new BadRequest("sort は start（開始日順）/ ending（終了日が近い順）");
 }
-function decodeCursor(c: string): { start_date: string; id: string } {
+
+function encodeCursor(row: { start_date: string; end_date: string; id: string }, mode: "start" | "ending"): string {
+  const raw = mode === "ending" ? `e:${row.end_date}|${row.start_date}|${row.id}` : `${row.start_date}|${row.id}`;
+  return btoa(raw).replace(/=+$/, "");
+}
+function decodeCursor(c: string, mode: "start" | "ending"): { start_date: string; end_date: string; id: string } {
   try {
-    const [start_date, id] = atob(c).split("|");
+    const raw = atob(c);
+    if (mode === "ending") {
+      if (!raw.startsWith("e:")) throw new Error();
+      const [end_date, start_date, id] = raw.slice(2).split("|");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(end_date) || !/^\d{4}-\d{2}-\d{2}$/.test(start_date) || !id) throw new Error();
+      return { start_date, end_date, id };
+    }
+    const [start_date, id] = raw.split("|");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start_date) || !id) throw new Error();
-    return { start_date, id };
+    return { start_date, end_date: start_date, id };
   } catch {
     throw new BadRequest("invalid cursor");
   }
@@ -137,15 +154,17 @@ export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_addres
 /** opts.maxLimit: 1 回に返す件数の上限（公開 API は 100。サイト内の一覧は多めに取る） */
 export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxLimit?: number } = {}): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
   const { where, binds, applied, near } = buildWhere(p);
+  const mode = sortMode(p);
   const limit = Math.min(opts.maxLimit ?? 100, Math.max(1, Number(p.limit ?? "20") || 20));
-  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.start_date ASC, e.id ASC LIMIT ${limit + 1}`;
+  const order = mode === "ending" ? "e.end_date ASC, e.start_date ASC, e.id ASC" : "e.start_date ASC, e.id ASC";
+  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ${limit + 1}`;
   let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
   if (near) {
     rows = rows.filter((r) => r.v_lat !== null && r.v_lng !== null && haversine(near!.lat, near!.lng, r.v_lat!, r.v_lng!) <= near!.r);
   }
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
-  return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1]) : null, applied };
+  return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1], mode) : null, applied };
 }
 
 /** 条件に合う件数（cursor は無視する）。near は概算（四角の範囲で数える） */
@@ -310,9 +329,15 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     where.push(`v.lat BETWEEN ${bind(lat - dLat)} AND ${bind(lat + dLat)} AND v.lng BETWEEN ${bind(lng - dLng)} AND ${bind(lng + dLng)}`);
     applied.near = { lat, lng, radius_km: r };
   }
+  const mode = sortMode(p);
+  if (p.sort) applied.sort = mode;
   if (p.cursor) {
-    const c = decodeCursor(p.cursor);
-    where.push(`(e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))`);
+    const c = decodeCursor(p.cursor, mode);
+    if (mode === "ending") {
+      where.push(`(e.end_date > ${bind(c.end_date)} OR (e.end_date = ?${binds.length} AND (e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))))`);
+    } else {
+      where.push(`(e.start_date > ${bind(c.start_date)} OR (e.start_date = ?${binds.length} AND e.id > ${bind(c.id)}))`);
+    }
   }
   return { where, binds, applied, near };
 }

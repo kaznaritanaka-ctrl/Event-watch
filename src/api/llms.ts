@@ -27,7 +27,7 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 ## API
 
 - [OpenAPI 定義](${base}/openapi.json): REST API の全仕様
-- [イベント検索](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to（開始日そのもので絞る）, q, attendance_mode（offline / online / mixed / in_person / all。area・pref 指定時の既定は in_person でオンラインのみの催しを除く）, min_confidence, updated_since, pending（会場未定、または会期 1 年超で未確認のため保留中のもの: include / only）, cursor
+- [イベント検索](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to（開始日そのもので絞る）, sort（start = 開始日順が既定 / ending = 終了日が近い順。開催中のものを「もうすぐ終わる」順に並べたいときに）, q, attendance_mode（offline / online / mixed / in_person / all。area・pref 指定時の既定は in_person でオンラインのみの催しを除く）, min_confidence, updated_since, pending（会場未定、または会期 1 年超で未確認のため保留中のもの: include / only）, cursor
 - [iCal で検索結果を取る](${base}/v1/events.ics?area=jp-kansai&genre=academic): カレンダーにそのまま読み込める
 - [エリア一覧](${base}/v1/taxonomy/areas)
 - [ジャンル一覧](${base}/v1/taxonomy/genres)
@@ -56,7 +56,7 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 
 滞在日程の質問には、検索を2通り組み合わせ、結果を分けて提示する。
 
-1. 滞在中に開催しているもの: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20 — from/to は期間の重なりで見るので、滞在前から始まっている長期の展示・特別展も含まれる
+1. 滞在中に開催しているもの: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20&sort=ending — from/to は期間の重なりで見るので、滞在前から始まっている長期の展示・特別展も含まれる。sort=ending で終了日が近い順に返るので、その順のまま「滞在中に終わってしまうもの」として提示する
 2. 滞在中に始まるもの: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 開始日が滞在期間内にあるものだけ。初日や会期の短い催しを拾う
 3. 両方に同じイベントがあれば 2 を優先し、重複させない。提示は「滞在中いつでも行けるもの（開催中）」と「滞在中に始まるもの」に分け、各イベントに日程・会場・公式リンクを付ける
 4. MCP が使える場合は、同じ手順をプロンプト plan_trip_events として用意してある
