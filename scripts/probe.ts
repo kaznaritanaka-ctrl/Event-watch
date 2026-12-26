@@ -142,6 +142,27 @@ for (const arg of args) {
     }
     continue;
   }
+  // 「text:URL」は描画したページの見える文字（innerText）を丸ごと出す。LLM 抽出の試作の入力（test/fixtures/llm/）を作るため
+  if (arg.startsWith("text:")) {
+    const u = arg.slice(5);
+    try {
+      // @ts-ignore 調査用のワークフローでだけ入れる
+      browserP ??= import("playwright").then((m: any) => m.chromium.launch());
+      const browser = await browserP;
+      const page = await browser.newPage({ userAgent: UA, extraHTTPHeaders: { "Accept-Language": "ja,en;q=0.5" } });
+      await page.route("**/*", (r: any) => (["image", "media", "font"].includes(r.request().resourceType()) ? r.abort() : r.continue()));
+      await page.goto(u, { waitUntil: "networkidle", timeout: 25000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const text: string = await page.evaluate(() => document.body.innerText);
+      // ページ内のリンク（題名と URL）も出す。催事ページの URL を正解データに入れるため
+      const links: string[] = await page.evaluate(() => [...document.querySelectorAll("a")].map((a) => `${(a.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)}\t${(a as HTMLAnchorElement).href}`));
+      await page.close();
+      console.log(`===== text ${u} (${text.length} chars)\n<<<TEXT\n${text}\nTEXT>>>\n<<<LINKS\n${links.join("\n")}\nLINKS>>>`);
+    } catch (e) {
+      console.log(`===== text ${u} 取得失敗: ${(e as Error).message}`);
+    }
+    continue;
+  }
   const render = arg.startsWith("render:");
   const [url, find, up] = (render ? arg.slice(7) : arg).split("@@");
   try {

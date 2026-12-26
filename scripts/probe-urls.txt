@@ -1,3 +1,2 @@
-#quiet
-src:s-shinkabukiza
-src:s-nmao
+text:https://www.marinemesse.or.jp/messe/event/
+text:https://www.marinemesse.or.jp/congress/event/
