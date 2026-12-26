@@ -87,7 +87,8 @@ export function templateMonthPages(cfg: SourceConfig, today: string): Map<string
       m = 1;
       y++;
     }
-    const url = cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m));
+    // 同じ置き場所が 2 回出る URL（「from={yyyy}-{mm}-01&to={yyyy}-{mm}-31」）もあるので、すべて置き換える
+    const url = cfg.months.template.replaceAll("{yyyy}", String(y)).replaceAll("{mm}", String(m).padStart(2, "0")).replaceAll("{m}", String(m));
     out.set(url, `${y}-${String(m).padStart(2, "0")}`);
   }
   return out;
@@ -491,8 +492,8 @@ function isRenderSource(s: SourceRow): boolean {
   }
 }
 
-/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す） */
-export const PARSE_VERSION = 4;
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない） */
+export const PARSE_VERSION = 5;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";

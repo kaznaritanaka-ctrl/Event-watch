@@ -6,6 +6,11 @@ import { cleanText } from "../../lib/text";
 export interface JsonListConfig {
   /** 項目の配列の場所（「data」「result.items」など。空なら最上位の配列） */
   itemsPath?: string;
+  /**
+   * 項目が日付ごとの配列に分かれている（{"2027-01-27":[…],"2027-01-28":[…]}）とき true。値の配列をつないで読む。
+   * 複数日の催事は日ごとに同じ項目が出るので、id が同じものは 1 件にまとめる（WordPress の My Calendar の REST API など）
+   */
+  itemsByDate?: boolean;
   name: string;
   /** 開始・終了の日時（ISO 形式）のキー */
   start?: string;
@@ -48,9 +53,13 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
   } catch {
     return [];
   }
-  const items = at(data, cfg.itemsPath);
+  let items = at(data, cfg.itemsPath);
+  if (cfg.itemsByDate && items && typeof items === "object" && !Array.isArray(items)) {
+    items = Object.values(items as Record<string, unknown>).flatMap((v) => (Array.isArray(v) ? v : []));
+  }
   if (!Array.isArray(items)) return [];
   const out: RawEvent[] = [];
+  const seenIds = new Set<string>();
   for (const it of items) {
     const name = str(at(it, cfg.name));
     if (!name) continue;
@@ -81,7 +90,11 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
     const org = cfg.organizer ? str(at(it, cfg.organizer)) : "";
     if (org) ev.organizerName = org;
     const id = cfg.id ? str(at(it, cfg.id)) : "";
-    if (id) ev.externalId = id;
+    if (id) {
+      if (cfg.itemsByDate && seenIds.has(id)) continue;
+      seenIds.add(id);
+      ev.externalId = id;
+    }
     out.push(ev);
   }
   return out;

@@ -73,7 +73,9 @@ export function resolveVenue(raw: RawEvent, source: Pick<SourceRow, "venue_id" |
     const v = matchVenueByText(`${raw.venueName} ${raw.address ?? ""}`, lookup.venues);
     if (v) return v;
   }
-  if (raw.lat !== undefined && raw.lng !== undefined && !Number.isNaN(raw.lat) && !Number.isNaN(raw.lng)) {
+  // 座標で近くの会場に寄せるのは、場所の名前が無いときだけ。名前があってどの会場にも当たらないなら、近くの別の建物とみなす
+  // （西日本総合展示場から数百 m の専門学校で開く勉強会を、西日本総合展示場の催しとしていた）
+  if (!raw.venueName && raw.lat !== undefined && raw.lng !== undefined && !Number.isNaN(raw.lat) && !Number.isNaN(raw.lng)) {
     let best: { v: VenueRow; d: number } | null = null;
     for (const v of lookup.venues) {
       if (v.lat === null || v.lng === null) continue;
@@ -176,6 +178,11 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
   end = end && end >= start ? end : start;
 
   const cfg = safeJson(source.config);
+  // 会場のカレンダーの「会場」の欄が館やホールの名前（「第1展示館」「全館」など）で、どの会場にも当たらないものは、
+  // そのソースの会場の中の場所として読む。以前は会場が決まらず府県も無いため「会場未定」の保留になり、公開されなかった（ポートメッセなごや）
+  if (source.venue_id && raw.venueName && !raw.address && !matchVenueByText(raw.venueName, lookup.venues)) {
+    raw = { ...raw, hall: raw.hall ?? raw.venueName, venueName: undefined };
+  }
   const venue = resolveVenue(raw, source, lookup);
   const organizerName: string | undefined = raw.organizerName ?? (typeof cfg.organizer === "string" ? cfg.organizer : undefined);
   const organizer = resolveOrganizer(organizerName, lookup);
