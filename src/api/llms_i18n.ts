@@ -76,7 +76,7 @@ ExpoGraph holds facts only — never personal interests or schedules. Interests 
 
 ### Interest card
 
-Express interests as taxonomy IDs so they can be used directly as search conditions, as small JSON: { "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "weekends only" }
+Express interests as taxonomy IDs so they can be used directly as search conditions, as small JSON: { "version": 1, "updated": "2026-12-26", "genres": ["business.robotics", "art"], "areas": ["jp-kansai"], "notes": "weekends only" }
 
 - Use IDs from the genres / areas endpoints. Always include updated; treat an old card as possibly stale. Keep personal details out of notes
 - ExpoGraph does not store cards. Each agent keeps them, and sharing is decided between the agents
@@ -171,7 +171,7 @@ ExpoGraph는 사실만 가지며, 개인의 관심이나 일정은 가지지 않
 
 ### 관심 카드
 
-관심을 분류 체계의 ID로 표기하면 그대로 검색 조건으로 쓸 수 있습니다. 작은 JSON으로 표기합니다: { "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "주말만" }
+관심을 분류 체계의 ID로 표기하면 그대로 검색 조건으로 쓸 수 있습니다. 작은 JSON으로 표기합니다: { "version": 1, "updated": "2026-12-26", "genres": ["business.robotics", "art"], "areas": ["jp-kansai"], "notes": "주말만" }
 
 - genres / areas는 장르·지역 목록의 ID를 씁니다. updated(만든·갱신한 날)는 반드시 넣고, 오래된 카드는 지금의 관심과 다를 수 있다고 전제하세요. notes에 개인을 특정하는 정보는 쓰지 마세요
 - ExpoGraph는 카드를 저장하지 않습니다. 카드는 각 에이전트가 보관하고, 공유 여부는 에이전트끼리 정합니다
@@ -266,7 +266,7 @@ ExpoGraph 只保存事實,不保存個人的興趣與行程。興趣與空檔在
 
 ### 興趣卡
 
-把興趣以分類體系的 ID 表示,即可直接用作搜尋條件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "僅週末" }
+把興趣以分類體系的 ID 表示,即可直接用作搜尋條件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["business.robotics", "art"], "areas": ["jp-kansai"], "notes": "僅週末" }
 
 - genres / areas 使用類型・地區一覽的 ID。updated(建立・更新日)必須填寫,舊卡可能不是現在的興趣,請以此為前提。notes 不要寫入可識別個人的資訊
 - ExpoGraph 不保存卡片。卡片由各代理保管,是否分享由代理之間決定
@@ -361,7 +361,7 @@ ExpoGraph 只保存事实,不保存个人的兴趣与日程。兴趣与空档在
 
 ### 兴趣卡
 
-把兴趣以分类体系的 ID 表示,即可直接用作搜索条件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "仅周末" }
+把兴趣以分类体系的 ID 表示,即可直接用作搜索条件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["business.robotics", "art"], "areas": ["jp-kansai"], "notes": "仅周末" }
 
 - genres / areas 使用类型・地区一览的 ID。updated(建立・更新日)必须填写,旧卡可能不是现在的兴趣,请以此为前提。notes 不要写入可识别个人的信息
 - ExpoGraph 不保存卡片。卡片由各代理保管,是否分享由代理之间决定

@@ -77,7 +77,7 @@ ExpoGraph は事実だけを持ち、個人の関心や予定は持たない。�
 関心は文章でなく、分類体系の ID で交換すると、そのまま検索条件に使える。小さな JSON で表す。
 
 \`\`\`json
-{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "週末のみ" }
+{ "version": 1, "updated": "2026-12-26", "genres": ["business.robotics", "art"], "areas": ["jp-kansai"], "notes": "週末のみ" }
 \`\`\`
 
 - genres / areas は GET ${base}/v1/taxonomy/genres と /v1/taxonomy/areas の ID を使う
