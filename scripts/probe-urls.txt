@@ -3,4 +3,5 @@ raw:https://event.ai-investment-research.net/v1/sources@@s-sapporo-dome
 raw:https://event.ai-investment-research.net/v1/sources@@s-makuhari-messe
 raw:https://event.ai-investment-research.net/v1/sources@@s-tokyo-intl-forum
 raw:https://event.ai-investment-research.net/v1/sources@@s-tokyo-bigsight
-raw:https://event.ai-investment-research.net/v1/events/p9bv5d5dtcyrfbm7
+raw:https://event.ai-investment-research.net/v1/sources@@s-yume-messe
+raw:https://event.ai-investment-research.net/v1/sources@@s-convex-okayama
