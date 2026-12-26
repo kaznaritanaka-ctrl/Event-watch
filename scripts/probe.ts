@@ -163,9 +163,10 @@ for (const arg of args) {
         await page.waitForTimeout(1200);
       }
       if (more) console.log(`----- 「${more}」を ${clicks} 回押した（${Date.now() - t0} ms）`);
-      const text: string = await page.evaluate(() => document.body.innerText);
+      // 型検査は DOM の型を持たないので、ページ内で走らせる式は文字列で渡す
+      const text: string = await page.evaluate("document.body.innerText");
       // ページ内のリンク（題名と URL）も出す。催事ページの URL を正解データに入れるため
-      const links: string[] = await page.evaluate(() => [...document.querySelectorAll("a")].map((a) => `${(a.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)}\t${(a as HTMLAnchorElement).href}`));
+      const links: string[] = await page.evaluate(`[...document.querySelectorAll("a")].map((a) => (a.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 80) + "\\t" + a.href)`);
       await page.close();
       console.log(`===== text ${u} (${text.length} chars)\n<<<TEXT\n${text}\nTEXT>>>\n<<<LINKS\n${links.join("\n")}\nLINKS>>>`);
     } catch (e) {
