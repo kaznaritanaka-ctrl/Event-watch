@@ -504,6 +504,8 @@ export function listSearchParams(url: URL): SearchParams {
   if (get("q")) p.q = get("q").slice(0, 100);
   if (get("venue")) p.venue_id = get("venue");
   if (get("from")) p.from = get("from");
+  if (get("starts_from")) p.starts_from = get("starts_from");
+  if (get("starts_to")) p.starts_to = get("starts_to");
   // 「オンライン開催を含む」のチェック（?online=1）。既定はオフで、現地開催とハイブリッドだけを出す（2026-12-18 利用者）
   p.attendance_mode = get("online") === "1" ? "all" : "in_person";
   return p;
@@ -550,7 +552,7 @@ route("GET", "/embed/", async (req, env, _p, url) => {
   const r = await listPage(env, url, n);
   // 続きは本体の一覧で見てもらう（埋め込みの中ではページを送らない）
   const more = new URL(baseUrl(env, req) + "/");
-  for (const k of ["pref", "genre", "q", "venue", "online"]) if (url.searchParams.get(k)) more.searchParams.set(k, url.searchParams.get(k)!);
+  for (const k of ["pref", "genre", "q", "venue", "online", "starts_from", "starts_to"]) if (url.searchParams.get(k)) more.searchParams.set(k, url.searchParams.get(k)!);
   return html(renderEmbedPage(r.items, baseUrl(env, req), { total: r.total, more: r.next ? more.toString() : null }), 1800, { "Content-Security-Policy": "frame-ancestors *" });
 });
 route("GET", "/embed", async (_req, _env, _p, url) => Response.redirect(`${url.origin}/embed/${url.search}`, 301));

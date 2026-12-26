@@ -35,6 +35,8 @@ const searchProps = {
   genre: { type: "string", description: "ジャンル ID または名称（カンマ区切り可。例: business.manufacturing、academic、IT・DX）" },
   from: { type: "string", description: "この日以降に終わるもの（YYYY-MM-DD、既定は今日）" },
   to: { type: "string", description: "この日までに始まるもの（YYYY-MM-DD）" },
+  starts_from: { type: "string", description: "開始日がこの日以降のもの（YYYY-MM-DD）。期間の重なりではなく開始日で見るので、長期開催の開催中イベントは含まれない" },
+  starts_to: { type: "string", description: "開始日がこの日以前のもの（YYYY-MM-DD）" },
   q: { type: "string", description: "名称・会場・主催者のキーワード" },
   audience: { type: "string", enum: ["general", "business", "academic"] },
   free: { type: "boolean", description: "無料のものだけ" },
