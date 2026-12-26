@@ -39,6 +39,7 @@ const searchProps = {
   to: { type: "string", description: "この日までに始まるもの（YYYY-MM-DD）" },
   starts_from: { type: "string", description: "開始日がこの日以降のもの（YYYY-MM-DD）。期間の重なりではなく開始日で見るので、長期開催の開催中イベントは含まれない" },
   starts_to: { type: "string", description: "開始日がこの日以前のもの（YYYY-MM-DD）" },
+  sort: { type: "string", enum: ["start", "ending"], description: "並び順。start = 開始日順（既定）。ending = 終了日が近い順（会期終了が迫ったものから。開催中のものを「もうすぐ終わる」順に提示したいときに）" },
   q: { type: "string", description: "名称・会場・主催者のキーワード" },
   audience: { type: "string", enum: ["general", "business", "academic"] },
   free: { type: "boolean", description: "無料のものだけ" },
@@ -251,7 +252,7 @@ ${a.interests ? `興味: ${a.interests}\n` : ""}
 1. list_areas で行き先をエリア ID にする（「関西」は jp-kansai）。都市名なら、その都市を含むエリアか都道府県にする。
 2. 興味があれば list_genres でジャンル ID にする（複数可）。
 3. 検索を2通り行い、結果を分けて提示する。
-   a. 滞在中に開催しているもの: search_events(area=エリアID, from=${a.stay_from}, to=${a.stay_to}) — from/to は期間の重なりで見るので、滞在前から始まっている長期の展示・特別展も含まれる。
+   a. 滞在中に開催しているもの: search_events(area=エリアID, from=${a.stay_from}, to=${a.stay_to}, sort=ending) — from/to は期間の重なりで見るので、滞在前から始まっている長期の展示・特別展も含まれる。sort=ending で終了日が近い順になるので、滞在中に終わってしまうものから先に提示する。
    b. 滞在中に始まるもの: search_events(area=エリアID, starts_from=${a.stay_from}, starts_to=${a.stay_to}) — 開始日が滞在期間内にあるものだけ。初日や会期の短い催しを拾う。
    両方に同じイベントがあれば b を優先し、重複させない。
 4. 提示は「滞在中いつでも行けるもの（開催中）」と「滞在中に始まるもの」に分ける。各イベントに日程・会場・公式リンク（url）を付け、滞在日程の何日目に行けるかが分かるようにする。

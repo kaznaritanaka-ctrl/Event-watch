@@ -4,7 +4,7 @@
 import type { Env } from "./env";
 import { handleApi, json } from "./api/routes";
 import { handleMcp } from "./mcp";
-import { runScheduledCrawl, crawlSource, SITEMAP_CRON } from "./ingest/crawl";
+import { runScheduledCrawl, crawlSource, crawlBudget, SITEMAP_CRON } from "./ingest/crawl";
 import { relayPlan, relayIngest, relayOutline, RelayError } from "./ingest/relay";
 import type { SourceRow } from "./db";
 import { reclassifyStale } from "./ingest/reclassify";
@@ -18,7 +18,7 @@ async function handleAdmin(req: Request, env: Env, url: URL): Promise<Response> 
       const s = await env.DB.prepare("SELECT * FROM sources WHERE id = ?1").bind(id).first<SourceRow>();
       if (!s) return json({ error: { status: 404, message: "source not found" } }, 404);
       // 手動実行では内容ハッシュの一致による省略も、ページごとの条件付き取得もしない
-      return json(await crawlSource(env, { ...s, content_hash: null, etag: null, last_modified: null }, { budget: { remaining: 45 }, force: true }));
+      return json(await crawlSource(env, { ...s, content_hash: null, etag: null, last_modified: null }, { budget: { remaining: crawlBudget(env) }, force: true, allowPartial: true }));
     }
     return json(await runScheduledCrawl(env));
   }
@@ -125,7 +125,7 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // 自治体のイベント情報集約サイト（sitemap）は別の Cron で回す。Workers 無料プランのサブリクエスト上限は 1 回の実行ごとなので、枠が倍になる
+    // 自治体のイベント情報集約サイト（sitemap）は別の Cron で回し、通常の巡回の枠を使わない（サブリクエストの上限は 1 回の実行ごと）
     const only = controller.cron === SITEMAP_CRON ? "sitemap" : "regular";
     ctx.waitUntil(
       runScheduledCrawl(env, { only })

@@ -15,7 +15,7 @@ Cloudflare Workers の 1 つの Worker と D1 だけで動きます。
 | 部品 | 役割 |
 | --- | --- |
 | `fetch` ハンドラー | REST API、iCal、MCP（`/mcp`）、`llms.txt`、`openapi.json`、簡易一覧ページ（`/`） |
-| `scheduled` ハンドラー（毎時 17 分） | 巡回期限の来たソースを優先度順に処理する。1 回のサブリクエストは 45 回まで（Workers 無料プランの上限 50 に収める） |
+| `scheduled` ハンドラー（毎時 17 分） | 巡回期限の来たソースを優先度順に処理する。1 回のサブリクエストは `CRAWL_BUDGET`（既定 200）回まで。読み切れる見込みの無いソースは途中まで読まずに次の回へ回す |
 | `scheduled` ハンドラー（毎時 47 分） | 自治体のイベント情報集約サイト（kind `sitemap`）だけを回す。sitemap.xml の lastmod を見て、新しいページと更新されたページを 1 ソース 15 件ずつ読む（通常の巡回とは別の枠） |
 | D1 | 会場・主催者・イベント・観測（来歴）・変更履歴・ウォッチ・ソース・robots.txt のキャッシュ |
 
@@ -89,7 +89,7 @@ curl -X POST "https://<公開 URL>/admin/crawl?source=s-kobe-cc-calendar" -H "Au
 
 ## プレビュー（GitHub Pages）
 
-公開ドメインが決まるまでは、GitHub Pages に静的なプレビューを置きます（`.github/workflows/pages.yml`）。GitHub Actions が毎日日本時間 3 時と `main` への push のたびに、巡回して次のファイルを書き出します。
+本番ができる前は、GitHub Pages に静的なプレビューを置いていました（`.github/workflows/pages.yml`）。本番の巡回と二重に会場サイトへアクセスしないよう、今は手動実行（Actions の画面の「Run workflow」）のときだけ巡回して次のファイルを書き出します。
 
 - `index.html`（一覧。ブラウザ内で府県・ジャンル・キーワードで絞り込める）
 - `v1/events.json`、`v1/events.ics`（今後の予定のスナップショット）、`v1/events/{id}.json`、`v1/events/{id}.ics`

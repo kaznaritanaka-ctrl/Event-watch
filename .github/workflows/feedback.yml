@@ -1,6 +1,9 @@
 # 利用者からの要望（D1 の feedback 表）を GitHub の Issue（ラベル feedback）に転記する。
 # Issue の対応は、作業のときに人（と Claude）が手で行う。自動で PR にはしない。
-# 使うのはデプロイと同じ Secrets（CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID）と、Actions 標準の GITHUB_TOKEN だけ。
+# 使うのは Cloudflare のトークンと、Actions 標準の GITHUB_TOKEN だけ。
+# Cloudflare のトークンは、D1 だけの権限（Account > D1 > Edit）のものを Secrets の CF_FEEDBACK_TOKEN に入れると、そちらを使う。
+# 3 時間ごとに npm ci で依存パッケージを入れて動かすので、デプロイ用の強い権限のトークンは渡さない方がよい。
+# CF_FEEDBACK_TOKEN が無い間は、これまでどおりデプロイ用の CLOUDFLARE_API_TOKEN を使う。
 name: Feedback to Issues
 
 on:
@@ -21,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_FEEDBACK_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - id: check
@@ -31,7 +34,9 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.check.outputs.skip != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - if: steps.check.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:

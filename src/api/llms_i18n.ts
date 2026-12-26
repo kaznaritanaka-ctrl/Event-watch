@@ -30,7 +30,7 @@ URLs are ${base}/events/{region}/{YYYY-MM}.txt or .csv. region is one of hokkaid
 ## API
 
 - [OpenAPI definition](${base}/openapi.json): the full REST API spec
-- [Event search](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to (filter by the start date itself), q, attendance_mode (offline / online / mixed / in_person / all; when area or pref is given the default is in_person, excluding online-only events), min_confidence, updated_since, pending (events held back because the venue is undecided, or the period exceeds one year and is unconfirmed: include / only), cursor
+- [Event search](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to (filter by the start date itself), sort (start = by start date, the default / ending = closing soonest first; use ending to present what is on now in "ending soon" order), q, attendance_mode (offline / online / mixed / in_person / all; when area or pref is given the default is in_person, excluding online-only events), min_confidence, updated_since, pending (events held back because the venue is undecided, or the period exceeds one year and is unconfirmed: include / only), cursor
 - [Search results as iCal](${base}/v1/events.ics?area=jp-kansai&genre=academic): ready to import into a calendar
 - [Areas](${base}/v1/taxonomy/areas) — each area has name_en
 - [Genres](${base}/v1/taxonomy/genres) — each genre has name_en
@@ -60,7 +60,7 @@ URLs are ${base}/events/{region}/{YYYY-MM}.txt or .csv. region is one of hokkaid
 
 Answer trip-date questions by combining two searches and presenting the results in two groups.
 
-1. Events running during the stay: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20 — from/to match by period overlap, so long-running exhibitions that started before the trip are included
+1. Events running during the stay: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20&sort=ending — from/to match by period overlap, so long-running exhibitions that started before the trip are included. sort=ending returns them closing-soonest first; present them in that order as the ones that end during the stay
 2. Events starting during the stay: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — only events whose start date falls inside the stay; catches opening days and short events
 3. If an event appears in both, prefer group 2 and do not duplicate. Present the groups as "on at any time during your stay" and "starting during your stay", each with dates, venue and the official link
 4. If MCP is available, the same procedure is provided as the prompt plan_trip_events
@@ -99,7 +99,7 @@ URL은 ${base}/events/{region}/{YYYY-MM}.txt 또는 .csv입니다. region은 hok
 ## API
 
 - [OpenAPI 정의](${base}/openapi.json): REST API 전체 사양
-- [이벤트 검색](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to(시작일 자체로 좁히기), q, attendance_mode(offline / online / mixed / in_person / all. area·pref 지정 시 기본값은 in_person으로 온라인 전용 행사는 제외), min_confidence, updated_since, pending(회장이 정해지지 않았거나, 기간이 1년을 넘어 미확인이라 보류 중인 항목: include / only), cursor
+- [이벤트 검색](${base}/v1/events?area=jp-kansai&genre=business&limit=20): area, pref, genre, from, to, starts_from, starts_to(시작일 자체로 좁히기), sort(start = 시작일순, 기본값 / ending = 종료일이 가까운 순. 개최 중인 것을 "곧 끝나는" 순으로 제시하고 싶을 때), q, attendance_mode(offline / online / mixed / in_person / all. area·pref 지정 시 기본값은 in_person으로 온라인 전용 행사는 제외), min_confidence, updated_since, pending(회장이 정해지지 않았거나, 기간이 1년을 넘어 미확인이라 보류 중인 항목: include / only), cursor
 - [검색 결과를 iCal로](${base}/v1/events.ics?area=jp-kansai&genre=academic): 캘린더에 바로 가져올 수 있습니다
 - [지역 목록](${base}/v1/taxonomy/areas)
 - [장르 목록](${base}/v1/taxonomy/genres)
@@ -129,7 +129,7 @@ URL은 ${base}/events/{region}/{YYYY-MM}.txt 또는 .csv입니다. region은 hok
 
 여행 일정의 질문에는 검색을 두 가지로 조합하고, 결과를 나누어 제시하세요.
 
-1. 체류 중에 열리고 있는 것: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20 — from/to는 기간의 겹침으로 보므로, 여행 전부터 시작된 장기 전시·특별전도 포함됩니다
+1. 체류 중에 열리고 있는 것: GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20&sort=ending — from/to는 기간의 겹침으로 보므로, 여행 전부터 시작된 장기 전시·특별전도 포함됩니다. sort=ending이면 종료일이 가까운 순으로 돌아오므로, 그 순서 그대로 "체류 중에 끝나는 것"으로 제시하세요
 2. 체류 중에 시작하는 것: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 시작일이 체류 기간 안에 있는 것만. 첫날이나 기간이 짧은 행사를拾います
 3. 양쪽에 같은 이벤트가 있으면 2를 우선하고 중복시키지 마세요. 제시는 "체류 중 언제든 갈 수 있는 것(개최 중)"과 "체류 중에 시작하는 것"으로 나누고, 각 이벤트에 일정·회장·공식 링크를 붙이세요
 4. MCP를 쓸 수 있으면, 같은 절차가 프롬프트 plan_trip_events로 준비되어 있습니다
@@ -168,7 +168,7 @@ URL 為 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 為 hokkaido, to
 ## API
 
 - [OpenAPI 定義](${base}/openapi.json):REST API 的完整規格
-- [活動搜尋](${base}/v1/events?area=jp-kansai&genre=business&limit=20):area, pref, genre, from, to, starts_from, starts_to(以開始日本身篩選), q, attendance_mode(offline / online / mixed / in_person / all。指定 area·pref 時預設為 in_person,不含僅線上的活動), min_confidence, updated_since, pending(因會場未定,或會期超過一年且未確認而保留中的項目:include / only), cursor
+- [活動搜尋](${base}/v1/events?area=jp-kansai&genre=business&limit=20):area, pref, genre, from, to, starts_from, starts_to(以開始日本身篩選), sort(start = 開始日順,預設 / ending = 結束日最近優先。想把舉辦中的活動以「即將結束」的順序呈現時使用), q, attendance_mode(offline / online / mixed / in_person / all。指定 area·pref 時預設為 in_person,不含僅線上的活動), min_confidence, updated_since, pending(因會場未定,或會期超過一年且未確認而保留中的項目:include / only), cursor
 - [以 iCal 取得搜尋結果](${base}/v1/events.ics?area=jp-kansai&genre=academic):可直接匯入行事曆
 - [地區一覽](${base}/v1/taxonomy/areas)
 - [類型一覽](${base}/v1/taxonomy/genres)
@@ -198,7 +198,7 @@ URL 為 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 為 hokkaido, to
 
 回答停留日程的問題時,組合兩種搜尋,並把結果分開呈現。
 
-1. 停留期間正在舉辦的:GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20 — from/to 以期間重疊判斷,所以旅行前就開始的長期展覽·特別展也會包含在內
+1. 停留期間正在舉辦的:GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20&sort=ending — from/to 以期間重疊判斷,所以旅行前就開始的長期展覽·特別展也會包含在內。sort=ending 會以結束日最近的順序回傳,請照該順序作為「停留期間內結束的活動」呈現
 2. 停留期間開始的:GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 只取開始日在停留期間內的活動,能拾起開幕日與會期短的活動
 3. 若同一活動兩邊都有,以 2 為優先,不要重複。呈現時分成「停留期間隨時可去的(舉辦中)」與「停留期間開始的」,每個活動附上日期、會場與官方連結
 4. 若可使用 MCP,相同步驟已備有提示 plan_trip_events
@@ -237,7 +237,7 @@ URL 为 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 为 hokkaido, to
 ## API
 
 - [OpenAPI 定义](${base}/openapi.json):REST API 的完整规格
-- [活动搜索](${base}/v1/events?area=jp-kansai&genre=business&limit=20):area, pref, genre, from, to, starts_from, starts_to(按开始日本身筛选), q, attendance_mode(offline / online / mixed / in_person / all。指定 area·pref 时默认为 in_person,不含仅线上的活动), min_confidence, updated_since, pending(因会场未定,或会期超过一年且未确认而保留中的项目:include / only), cursor
+- [活动搜索](${base}/v1/events?area=jp-kansai&genre=business&limit=20):area, pref, genre, from, to, starts_from, starts_to(按开始日本身筛选), sort(start = 开始日顺,默认 / ending = 结束日最近优先。想把举办中的活动以「即将结束」的顺序呈现时使用), q, attendance_mode(offline / online / mixed / in_person / all。指定 area·pref 时默认为 in_person,不含仅线上的活动), min_confidence, updated_since, pending(因会场未定,或会期超过一年且未确认而保留中的项目:include / only), cursor
 - [以 iCal 获取搜索结果](${base}/v1/events.ics?area=jp-kansai&genre=academic):可直接导入日历
 - [地区一览](${base}/v1/taxonomy/areas)
 - [类型一览](${base}/v1/taxonomy/genres)
@@ -267,7 +267,7 @@ URL 为 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 为 hokkaido, to
 
 回答停留日程的问题时,组合两种搜索,并把结果分开呈现。
 
-1. 停留期间正在举办的:GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20 — from/to 按期间重叠判断,所以旅行前就开始的长期展览·特别展也会包含在内
+1. 停留期间正在举办的:GET ${base}/v1/events?area=jp-kansai&from=2027-01-10&to=2027-01-20&sort=ending — from/to 按期间重叠判断,所以旅行前就开始的长期展览·特别展也会包含在内。sort=ending 会以结束日最近的顺序返回,请照该顺序作为「停留期间内结束的活动」呈现
 2. 停留期间开始的:GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 只取开始日在停留期间内的活动,能拾起开幕日与会期短的活动
 3. 若同一活动两边都有,以 2 为优先,不要重复。呈现时分成「停留期间随时可去的(举办中)」与「停留期间开始的」,每个活动附上日期、会场与官方链接
 4. 若可使用 MCP,相同步骤已备有提示 plan_trip_events
