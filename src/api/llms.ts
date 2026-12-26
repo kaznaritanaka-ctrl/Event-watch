@@ -37,7 +37,8 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 ## MCP
 
 - リモート MCP サーバー: ${base}/mcp （Streamable HTTP）
-- ツール: search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- ツール: search_events, get_event, get_share_packet, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- プロンプト: plan_search_from_preferences, plan_trip_events（滞在日程で探す）, recommend_event（他の人に勧める）, plan_joint_events（一緒に行くイベントを2人で探す）
 - 接続の手順（クライアントごと）: ${base}/connect/
 - MCP は REST API の薄いラッパーで、同じ結果を返す。
 
@@ -60,6 +61,40 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 2. 滞在中に始まるもの: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 開始日が滞在期間内にあるものだけ。初日や会期の短い催しを拾う
 3. 両方に同じイベントがあれば 2 を優先し、重複させない。提示は「滞在中いつでも行けるもの（開催中）」と「滞在中に始まるもの」に分け、各イベントに日程・会場・公式リンクを付ける
 4. MCP が使える場合は、同じ手順をプロンプト plan_trip_events として用意してある
+
+## 他のエージェント・他の人に渡すとき
+
+ExpoGraph は事実だけを持ち、個人の関心や予定は持たない。関心や空き日は各エージェントの側にあり、誰と何を共有するかはエージェント同士の取り決め（接続の共有ルール）で決める。ExpoGraph 側は受け渡しの形だけを用意する。
+
+### おすすめパケット（イベントを勧める）
+
+- GET ${base}/v1/events/{id}/share.txt（MCP では get_share_packet）: 日時・会場・公式リンク・出典・照合度・iCal リンクをまとめた、事実だけの紹介文
+- 「なぜ相手に合うか」の理由はパケットに含まれない。相手の関心を知る側が自分の言葉で添える（手順は MCP プロンプト recommend_event）
+- 事実の側はパケットの文面と出典リンクを書き換えずに渡す
+
+### 関心カード（関心をジャンル ID で表す）
+
+関心は文章でなく、分類体系の ID で交換すると、そのまま検索条件に使える。小さな JSON で表す。
+
+\`\`\`json
+{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "週末のみ" }
+\`\`\`
+
+- genres / areas は GET ${base}/v1/taxonomy/genres と /v1/taxonomy/areas の ID を使う
+- updated（作成・更新した日）は必ず入れる。古いカードは現在の関心と限らない前提で扱う
+- notes は自由文。個人を特定する情報は入れない
+- ExpoGraph はカードを保存しない。カードは各エージェントが保持し、共有するかどうかはエージェント同士の取り決めで決める
+
+### ウォッチの共有
+
+- create_watch の応答にある changes_url と token を相手のエージェントに渡すと、相手も変更（新規・変更・中止）を読める。iCal 購読 URL（ical_url）も同じ token を含む
+- token は「持つ者が使える」資格情報として扱い、渡す相手と用途を限る
+- token が漏れたと思ったら POST ${base}/v1/watches/{id}/rotate-token（Authorization: Bearer <現在の token>）で再発行する。旧 token は即時に無効になるので、共有している相手には新しい token を渡し直す
+- 購読をやめる側は、URL と token を捨てるだけでよい（サーバー側の手続きは要らない）
+
+### 一緒に行くイベントを2人で探す
+
+- 手順は MCP プロンプト plan_joint_events にある。要点: 空き日の確認はエージェント同士で行い（ExpoGraph に空き日を送らない）、拠点が離れていれば中点の緯度経度で near 検索し、候補は両方に同じものを提示する
 
 ## Optional
 

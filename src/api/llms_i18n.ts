@@ -40,8 +40,8 @@ URLs are ${base}/events/{region}/{YYYY-MM}.txt or .csv. region is one of hokkaid
 ## MCP
 
 - Remote MCP server: ${base}/mcp (Streamable HTTP)
-- Tools: search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
-- Prompts: plan_search_from_preferences, plan_trip_events (search by trip dates)
+- Tools: search_events, get_event, get_share_packet, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- Prompts: plan_search_from_preferences, plan_trip_events (search by trip dates), recommend_event (recommend an event to someone), plan_joint_events (find an event two people can attend together)
 - Setup per client: ${base}/connect/
 - The MCP server is a thin wrapper over the REST API and returns the same results.
 
@@ -64,6 +64,32 @@ Answer trip-date questions by combining two searches and presenting the results 
 2. Events starting during the stay: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — only events whose start date falls inside the stay; catches opening days and short events
 3. If an event appears in both, prefer group 2 and do not duplicate. Present the groups as "on at any time during your stay" and "starting during your stay", each with dates, venue and the official link
 4. If MCP is available, the same procedure is provided as the prompt plan_trip_events
+
+## Sharing with other agents and people
+
+ExpoGraph holds facts only — never personal interests or schedules. Interests and free days live with each agent, and what is shared is decided between the agents (the connection's sharing rules). ExpoGraph provides only the hand-off formats.
+
+### Recommendation packet
+
+- GET ${base}/v1/events/{id}/share.txt (MCP: get_share_packet): a facts-only introduction — dates, venue, official link, source, confidence, iCal link
+- The packet contains no reasoning. Why it fits the person is written by the side that knows them (see the MCP prompt recommend_event). Pass the facts and the source link unchanged
+
+### Interest card
+
+Express interests as taxonomy IDs so they can be used directly as search conditions, as small JSON: { "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "weekends only" }
+
+- Use IDs from the genres / areas endpoints. Always include updated; treat an old card as possibly stale. Keep personal details out of notes
+- ExpoGraph does not store cards. Each agent keeps them, and sharing is decided between the agents
+
+### Sharing a watch
+
+- Hand the changes_url and token from create_watch to the other agent so it can read changes too. The ical_url contains the same token
+- Treat the token as a credential. If it may have leaked, reissue it: POST ${base}/v1/watches/{id}/rotate-token with the current token as the Bearer token — the old token stops working immediately, so pass the new one to everyone sharing the watch
+- To stop receiving, just discard the URL and the token
+
+### Finding an event to attend together
+
+- See the MCP prompt plan_joint_events: confirm shared free days between the agents (never send free days to ExpoGraph), search around the midpoint of the two bases with near when they are far apart, and present the same candidates to both people
 
 ## Optional
 
@@ -109,8 +135,8 @@ URL은 ${base}/events/{region}/{YYYY-MM}.txt 또는 .csv입니다. region은 hok
 ## MCP
 
 - 원격 MCP 서버: ${base}/mcp (Streamable HTTP)
-- 도구: search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
-- 프롬프트: plan_search_from_preferences, plan_trip_events(여행 일정으로 찾기)
+- 도구: search_events, get_event, get_share_packet, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- 프롬프트: plan_search_from_preferences, plan_trip_events(여행 일정으로 찾기), recommend_event(다른 사람에게 추천), plan_joint_events(함께 갈 이벤트를 두 사람이 찾기)
 - 클라이언트별 연결 방법: ${base}/connect/
 - MCP는 REST API의 얇은 래퍼이며 같은 결과를 돌려줍니다.
 
@@ -133,6 +159,32 @@ URL은 ${base}/events/{region}/{YYYY-MM}.txt 또는 .csv입니다. region은 hok
 2. 체류 중에 시작하는 것: GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 시작일이 체류 기간 안에 있는 것만. 첫날이나 기간이 짧은 행사를拾います
 3. 양쪽에 같은 이벤트가 있으면 2를 우선하고 중복시키지 마세요. 제시는 "체류 중 언제든 갈 수 있는 것(개최 중)"과 "체류 중에 시작하는 것"으로 나누고, 각 이벤트에 일정·회장·공식 링크를 붙이세요
 4. MCP를 쓸 수 있으면, 같은 절차가 프롬프트 plan_trip_events로 준비되어 있습니다
+
+## 다른 에이전트·다른 사람에게 건네기
+
+ExpoGraph는 사실만 가지며, 개인의 관심이나 일정은 가지지 않습니다. 관심과 빈 날짜는 각 에이전트 쪽에 있고, 무엇을 공유할지는 에이전트끼리의 약속(연결의 공유 규칙)으로 정합니다. ExpoGraph는 건네는 형식만 제공합니다.
+
+### 추천 패킷
+
+- GET ${base}/v1/events/{id}/share.txt(MCP에서는 get_share_packet): 일정·회장·공식 링크·출처·대조도·iCal 링크를 모은, 사실만의 소개문
+- 패킷에 이유는 들어 있지 않습니다. 왜 상대에게 맞는지는 상대를 아는 쪽이 자기 말로 덧붙입니다(절차는 MCP 프롬프트 recommend_event). 사실과 출처 링크는 바꾸지 말고 건네세요
+
+### 관심 카드
+
+관심을 분류 체계의 ID로 표기하면 그대로 검색 조건으로 쓸 수 있습니다. 작은 JSON으로 표기합니다: { "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "주말만" }
+
+- genres / areas는 장르·지역 목록의 ID를 씁니다. updated(만든·갱신한 날)는 반드시 넣고, 오래된 카드는 지금의 관심과 다를 수 있다고 전제하세요. notes에 개인을 특정하는 정보는 쓰지 마세요
+- ExpoGraph는 카드를 저장하지 않습니다. 카드는 각 에이전트가 보관하고, 공유 여부는 에이전트끼리 정합니다
+
+### 워치 공유
+
+- create_watch 응답의 changes_url과 token을 상대 에이전트에게 건네면 상대도 변경을 읽을 수 있습니다. ical_url에도 같은 token이 들어 있습니다
+- token은 자격 정보로 취급하세요. 샌 것 같으면 POST ${base}/v1/watches/{id}/rotate-token(현재 token을 Bearer로 제시)으로 재발행하세요. 옛 token은 즉시 무효가 되므로, 공유 중인 상대에게 새 token을 다시 건네세요
+- 받기를 그만둘 때는 URL과 token을 버리면 됩니다
+
+### 함께 갈 이벤트를 두 사람이 찾기
+
+- 절차는 MCP 프롬프트 plan_joint_events에 있습니다. 빈 날짜의 확인은 에이전트끼리 하고(ExpoGraph에 빈 날짜를 보내지 마세요), 거점이 떨어져 있으면 중점의 위도·경도로 near 검색을 하고, 후보는 양쪽에 같은 것을 제시합니다
 
 ## Optional
 
@@ -178,8 +230,8 @@ URL 為 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 為 hokkaido, to
 ## MCP
 
 - 遠端 MCP 伺服器:${base}/mcp(Streamable HTTP)
-- 工具:search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
-- 提示:plan_search_from_preferences, plan_trip_events(依旅行日程搜尋)
+- 工具:search_events, get_event, get_share_packet, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- 提示:plan_search_from_preferences, plan_trip_events(依旅行日程搜尋), recommend_event(向他人推薦活動), plan_joint_events(兩人一起找可共同參加的活動)
 - 各用戶端的連接方式:${base}/connect/
 - MCP 是 REST API 的薄封裝,回傳相同結果。
 
@@ -202,6 +254,32 @@ URL 為 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 為 hokkaido, to
 2. 停留期間開始的:GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 只取開始日在停留期間內的活動,能拾起開幕日與會期短的活動
 3. 若同一活動兩邊都有,以 2 為優先,不要重複。呈現時分成「停留期間隨時可去的(舉辦中)」與「停留期間開始的」,每個活動附上日期、會場與官方連結
 4. 若可使用 MCP,相同步驟已備有提示 plan_trip_events
+
+## 交給其他代理・其他人時
+
+ExpoGraph 只保存事實,不保存個人的興趣與行程。興趣與空檔在各代理一側,與誰分享什麼由代理之間約定(連接的分享規則)決定。ExpoGraph 只提供交付的形式。
+
+### 推薦包
+
+- GET ${base}/v1/events/{id}/share.txt(MCP 為 get_share_packet):彙整日期、會場、官方連結、來源、對照度、iCal 連結的事實介紹文
+- 推薦包不含理由。為何適合對方,由了解對方的一側用自己的話補上(步驟見 MCP 提示 recommend_event)。事實與來源連結請勿改寫,直接交付
+
+### 興趣卡
+
+把興趣以分類體系的 ID 表示,即可直接用作搜尋條件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "僅週末" }
+
+- genres / areas 使用類型・地區一覽的 ID。updated(建立・更新日)必須填寫,舊卡可能不是現在的興趣,請以此為前提。notes 不要寫入可識別個人的資訊
+- ExpoGraph 不保存卡片。卡片由各代理保管,是否分享由代理之間決定
+
+### 分享追蹤(watch)
+
+- 把 create_watch 回應的 changes_url 與 token 交給對方的代理,對方也能讀取變更。ical_url 也包含同一個 token
+- token 視同憑證。若疑似外洩,用 POST ${base}/v1/watches/{id}/rotate-token(以目前 token 作 Bearer)重新發行。舊 token 立即失效,請把新 token 重新交給所有分享者
+- 不再接收時,丟棄 URL 與 token 即可
+
+### 兩人一起找可共同參加的活動
+
+- 步驟見 MCP 提示 plan_joint_events。要點:空檔的確認在代理之間進行(不要把空檔送給 ExpoGraph),兩人據點相距較遠時以中點的經緯度用 near 搜尋,候選向兩人提示同一份
 
 ## Optional
 
@@ -247,8 +325,8 @@ URL 为 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 为 hokkaido, to
 ## MCP
 
 - 远程 MCP 服务器:${base}/mcp(Streamable HTTP)
-- 工具:search_events, get_event, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
-- 提示:plan_search_from_preferences, plan_trip_events(按旅行日程搜索)
+- 工具:search_events, get_event, get_share_packet, list_areas, list_genres, find_venues, get_ics, create_watch, get_watch_changes, send_feedback
+- 提示:plan_search_from_preferences, plan_trip_events(按旅行日程搜索), recommend_event(向他人推荐活动), plan_joint_events(两人一起找可共同参加的活动)
 - 各客户端的连接方式:${base}/connect/
 - MCP 是 REST API 的薄封装,返回相同结果。
 
@@ -271,6 +349,32 @@ URL 为 ${base}/events/{region}/{YYYY-MM}.txt 或 .csv。region 为 hokkaido, to
 2. 停留期间开始的:GET ${base}/v1/events?area=jp-kansai&starts_from=2027-01-10&starts_to=2027-01-20 — 只取开始日在停留期间内的活动,能拾起开幕日与会期短的活动
 3. 若同一活动两边都有,以 2 为优先,不要重复。呈现时分成「停留期间随时可去的(举办中)」与「停留期间开始的」,每个活动附上日期、会场与官方链接
 4. 若可使用 MCP,相同步骤已备有提示 plan_trip_events
+
+## 交给其他代理・其他人时
+
+ExpoGraph 只保存事实,不保存个人的兴趣与日程。兴趣与空档在各代理一侧,与谁分享什么由代理之间约定(连接的分享规则)决定。ExpoGraph 只提供交付的形式。
+
+### 推荐包
+
+- GET ${base}/v1/events/{id}/share.txt(MCP 为 get_share_packet):汇整日期、会场、官方链接、来源、对照度、iCal 链接的事实介绍文
+- 推荐包不含理由。为何适合对方,由了解对方的一侧用自己的话补上(步骤见 MCP 提示 recommend_event)。事实与来源链接请勿改写,直接交付
+
+### 兴趣卡
+
+把兴趣以分类体系的 ID 表示,即可直接用作搜索条件。用小型 JSON 表示:{ "version": 1, "updated": "2026-12-26", "genres": ["tech.robotics", "art"], "areas": ["jp-kansai"], "notes": "仅周末" }
+
+- genres / areas 使用类型・地区一览的 ID。updated(建立・更新日)必须填写,旧卡可能不是现在的兴趣,请以此为前提。notes 不要写入可识别个人的信息
+- ExpoGraph 不保存卡片。卡片由各代理保管,是否分享由代理之间决定
+
+### 分享追踪(watch)
+
+- 把 create_watch 回应的 changes_url 与 token 交给对方的代理,对方也能读取变更。ical_url 也包含同一个 token
+- token 视同凭证。若疑似外泄,用 POST ${base}/v1/watches/{id}/rotate-token(以当前 token 作 Bearer)重新发行。旧 token 立即失效,请把新 token 重新交给所有分享者
+- 不再接收时,丢弃 URL 与 token 即可
+
+### 两人一起找可共同参加的活动
+
+- 步骤见 MCP 提示 plan_joint_events。要点:空档的确认在代理之间进行(不要把空档送给 ExpoGraph),两人据点相距较远时以中点的经纬度用 near 搜索,候选向两人提示同一份
 
 ## Optional
 
