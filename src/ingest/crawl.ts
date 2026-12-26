@@ -87,7 +87,8 @@ export function templateMonthPages(cfg: SourceConfig, today: string): Map<string
       m = 1;
       y++;
     }
-    const url = cfg.months.template.replace("{yyyy}", String(y)).replace("{mm}", String(m).padStart(2, "0")).replace("{m}", String(m));
+    // 同じ置き場所が 2 回出る URL（「from={yyyy}-{mm}-01&to={yyyy}-{mm}-31」）もあるので、すべて置き換える
+    const url = cfg.months.template.replaceAll("{yyyy}", String(y)).replaceAll("{mm}", String(m).padStart(2, "0")).replaceAll("{m}", String(m));
     out.set(url, `${y}-${String(m).padStart(2, "0")}`);
   }
   return out;
