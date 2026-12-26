@@ -108,7 +108,7 @@ route("GET", "/events/{region}/{file}", async (req, env, p) => {
       count++;
     }
     cursor = page.next_cursor ?? undefined;
-    if (cursor && count >= MONTHLY_LIST_LIMIT) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
+    if (count > MONTHLY_LIST_LIMIT || (cursor && count === MONTHLY_LIST_LIMIT)) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
   } while (cursor);
   if (!csv) lines[0] += "\n掲載件数: " + count;
   const newline = csv ? "\r\n" : "\n";
