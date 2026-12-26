@@ -70,3 +70,23 @@ describe("一覧画面の並び替え", () => {
     expect(html).toContain('value="ending" selected');
   });
 });
+
+describe("一覧画面の見出し（終了が近い順）", () => {
+  it("sort=ending では終了月でまとめ、終了日順の並びを開始月で組み直さない", async () => {
+    const html = await (await worker.fetch(new Request("http://test.local/?sort=ending"), env)).text();
+    // 2月の展示会（2/12 終了）→ 長期展示会（3/31 終了）→ 4月の展示会 の順に、終了月の見出しの下に並ぶ
+    const pos = (s: string) => html.indexOf(s);
+    expect(pos("2099年2月に終了")).toBeGreaterThan(-1);
+    expect(pos("2099年3月に終了")).toBeGreaterThan(pos("2099年2月に終了"));
+    expect(pos("2099年4月に終了")).toBeGreaterThan(pos("2099年3月に終了"));
+    expect(pos("2月の展示会")).toBeLessThan(pos("長期展示会"));
+    expect(pos("長期展示会")).toBeLessThan(pos("4月の展示会"));
+    expect(html).not.toContain("2099年1月");
+  });
+
+  it("既定（開始日順）では今までどおり開始月でまとめる", async () => {
+    const html = await (await worker.fetch(new Request("http://test.local/"), env)).text();
+    expect(html).toContain("<h2>2099年1月</h2>");
+    expect(html).not.toContain("月に終了</h2>");
+  });
+});
