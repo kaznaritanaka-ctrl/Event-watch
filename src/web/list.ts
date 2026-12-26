@@ -53,7 +53,7 @@ export const FILTER_SCRIPT = `
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   // サーバーで絞り込んだページ（data-paged）では、条件を変えたらフォームを送り直す
   if (document.body.dataset.paged) {
-    for (const id of ["f-pref", "f-genre", "f-online", "f-starts-from", "f-starts-to"]) { const el = document.getElementById(id); if (el) el.addEventListener("change", () => el.form.submit()); }
+    for (const id of ["f-pref", "f-genre", "f-online", "f-starts-from", "f-starts-to", "f-sort"]) { const el = document.getElementById(id); if (el) el.addEventListener("change", () => el.form.submit()); }
     const send = () => { if (parent !== window) parent.postMessage({ expograph: "height", height: document.documentElement.scrollHeight }, "*"); };
     send(); addEventListener("resize", send);
     return;
@@ -61,6 +61,14 @@ export const FILTER_SCRIPT = `
   const apply = () => {
     const p = val("f-pref", "pref"), g = val("f-genre", "genre"), q = (val("f-q", "q") || "").trim().toLowerCase(), v = qs.get("venue") || "";
     const sf = val("f-starts-from", "starts_from"), st = val("f-starts-to", "starts_to");
+    const so = val("f-sort", "sort");
+    // 並び替え（月ごとのグループ内）。ending = 終了日が近い順、start = 開始日順
+    for (const s of document.querySelectorAll("section.month")) {
+      const lis = [...s.querySelectorAll("li.card")];
+      const key = so === "ending" ? "end" : "start";
+      lis.sort((a, b) => (a.dataset[key] < b.dataset[key] ? -1 : a.dataset[key] > b.dataset[key] ? 1 : 0));
+      for (const li of lis) li.parentNode.appendChild(li);
+    }
     const onEl = document.getElementById("f-online");
     if (onEl && qs.get("online") === "1") onEl.checked = true;
     const online = onEl ? onEl.checked : qs.get("online") === "1";
@@ -77,11 +85,11 @@ export const FILTER_SCRIPT = `
     const count = document.getElementById("count"); if (count) count.textContent = n + " 件";
     if (parent !== window) parent.postMessage({ expograph: "height", height: document.documentElement.scrollHeight }, "*");
   };
-  for (const id of ["f-pref", "f-genre", "f-q", "f-online", "f-starts-from", "f-starts-to"]) { const el = document.getElementById(id); if (el) el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
+  for (const id of ["f-pref", "f-genre", "f-q", "f-online", "f-starts-from", "f-starts-to", "f-sort"]) { const el = document.getElementById(id); if (el) el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
     const u = new URL(location.href);
-    for (const [i, k] of [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"], ["f-starts-from", "starts_from"], ["f-starts-to", "starts_to"]]) { const e2 = document.getElementById(i); if (e2 && e2.value) u.searchParams.set(k, e2.value); else u.searchParams.delete(k); }
+    for (const [i, k] of [["f-pref", "pref"], ["f-genre", "genre"], ["f-q", "q"], ["f-starts-from", "starts_from"], ["f-starts-to", "starts_to"], ["f-sort", "sort"]]) { const e2 = document.getElementById(i); if (e2 && e2.value && !(k === "sort" && e2.value === "start")) u.searchParams.set(k, e2.value); else u.searchParams.delete(k); }
     const o = document.getElementById("f-online"); if (o && o.checked) u.searchParams.set("online", "1"); else u.searchParams.delete("online");
-    history.replaceState(null, "", u); qs.delete("pref"); qs.delete("genre"); qs.delete("q"); qs.delete("online"); qs.delete("starts_from"); qs.delete("starts_to"); apply();
+    history.replaceState(null, "", u); qs.delete("pref"); qs.delete("genre"); qs.delete("q"); qs.delete("online"); qs.delete("starts_from"); qs.delete("starts_to"); qs.delete("sort"); apply();
   }); }
   apply();
   addEventListener("resize", apply);
@@ -200,6 +208,7 @@ ${sel("f-pref", PREF_OPTIONS, p.pref ?? "")}
 ${p.venue ? `<input type="hidden" name="venue" value="${h(p.venue)}">` : ""}${pg ? '<button type="submit" class="linkbtn">検索</button>' : ""}
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-online" name="online" value="1"${p.online === "1" ? " checked" : ""}> オンライン開催を含む</label>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center">始まる日 <input type="date" id="f-starts-from" name="starts_from" value="${h(p.starts_from ?? "")}"> 〜 <input type="date" id="f-starts-to" name="starts_to" value="${h(p.starts_to ?? "")}"></label>
+<label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center">並び ${sel("f-sort", [["start", "開始日順"], ["ending", "終了が近い順"]], p.sort ?? "start")}</label>
 <span id="count" class="muted">${pg && pg.total !== null ? `${pg.total} 件` : ""}</span>
 <label class="muted" style="font-size:.85rem;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="f-save"> この条件を保存</label>
 <button type="button" id="f-save-clear" class="linkbtn" hidden>保存した条件を消す</button>
