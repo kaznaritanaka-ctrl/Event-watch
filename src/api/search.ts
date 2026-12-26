@@ -15,6 +15,9 @@ export interface SearchParams {
   free?: string;
   from?: string;
   to?: string;
+  /** 開始日で絞る（from/to と違い、期間の重なりではなく開始日そのものを見る）。一覧画面の「始まる日」はこちら */
+  starts_from?: string;
+  starts_to?: string;
   q?: string;
   min_confidence?: string;
   updated_since?: string;
@@ -30,7 +33,7 @@ export interface SearchParams {
 }
 
 export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
-  "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "q", "min_confidence",
+  "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "starts_from", "starts_to", "q", "min_confidence",
   "updated_since", "include_cancelled", "venue_id", "organizer_id", "attendance_mode", "pending", "limit", "cursor",
 ];
 
@@ -209,6 +212,18 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     if (!DATE_RE.test(p.to)) throw new BadRequest("to は YYYY-MM-DD");
     where.push(`e.start_date <= ${bind(p.to)}`);
     applied.to = p.to;
+  }
+  // 開始日基準の絞り込み。from/to（期間の重なり）では長期開催の開催中イベントが残り、
+  // 「これから始まるもの」を探す用途に合わないため、開始日そのものを見る条件を別に用意する
+  if (p.starts_from) {
+    if (!DATE_RE.test(p.starts_from)) throw new BadRequest("starts_from は YYYY-MM-DD");
+    where.push(`e.start_date >= ${bind(p.starts_from)}`);
+    applied.starts_from = p.starts_from;
+  }
+  if (p.starts_to) {
+    if (!DATE_RE.test(p.starts_to)) throw new BadRequest("starts_to は YYYY-MM-DD");
+    where.push(`e.start_date <= ${bind(p.starts_to)}`);
+    applied.starts_to = p.starts_to;
   }
   // 開催形態。エリア・府県・地点で絞るときの既定は現地開催（offline / mixed）だけ。
   // 以前はエリア指定でもオンラインの催しを全部混ぜていて、「関西」で探すとウェビナーばかりになっていた（Issue 81）
