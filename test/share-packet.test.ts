@@ -1,0 +1,92 @@
+// おすすめパケット（案1）とウォッチ token の再発行（案4）。
+// 設計メモ「Muse ネットワーク前提の機能 4 案」（2026-12-26）:
+// パケットは事実だけを渡し、理由は勧める側が書く。ウォッチの token は
+// 共有の資格情報なので、漏れたときのために再発行（旧 token の失効）を用意する。
+import { describe, it, expect, beforeEach } from "vitest";
+import { createTestDb } from "../scripts/sqlite-d1";
+import worker from "../src/index";
+import type { Env } from "../src/env";
+
+let db: D1Database;
+let env: Env;
+
+const call = async (path: string, init?: RequestInit) => worker.fetch(new Request("http://test.local" + path, init), env);
+const rpc = async (msg: unknown) =>
+  worker.fetch(
+    new Request("http://test.local/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }),
+    env,
+  );
+
+beforeEach(async () => {
+  db = createTestDb();
+  env = { DB: db, PUBLIC_BASE_URL: "https://expograph.example", CONTACT_URL: "https://expograph.example/about" } as Env;
+  await db
+    .prepare(
+      `INSERT INTO events (id, name, normalized_name, attendance_mode, pref_code, start_date, end_date, start_time, end_time, venue_name, source_url, url, fetched_at, confidence, created_at, updated_at)
+       VALUES ('ev1', 'ロボット展示会 2099', 'ロボット展示会 2099', 'offline', '27', '2099-05-15', '2099-05-16', '10:00', '17:00', 'テスト会場', 'https://example.jp/official', 'https://example.jp/official', '2026-01-01T00:00:00Z', 0.95, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    )
+    .run();
+});
+
+describe("おすすめパケット", () => {
+  it("share.txt が事実の紹介文を返す", async () => {
+    const res = await call("/v1/events/ev1/share.txt");
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("【イベント紹介】ロボット展示会 2099");
+    expect(body).toContain("2099年5月15日");
+    expect(body).toContain("テスト会場");
+    expect(body).toContain("公式: https://example.jp/official");
+    expect(body).toContain("出典: https://example.jp/official");
+    expect(body).toContain("照合度: 0.95");
+    expect(body).toContain("/v1/events/ev1.ics");
+  });
+
+  it("無いイベントは 404", async () => {
+    expect((await call("/v1/events/nope/share.txt")).status).toBe(404);
+  });
+
+  it("詳細 JSON の links に share が入る", async () => {
+    const j: any = await (await call("/v1/events/ev1")).json();
+    expect(j.links.share).toBe("https://expograph.example/v1/events/ev1/share.txt");
+  });
+
+  it("MCP の get_share_packet でも同じ紹介文が取れる", async () => {
+    const r: any = await (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_share_packet", arguments: { id: "ev1" } } })).json();
+    expect(r.result.content[0].text).toContain("【イベント紹介】ロボット展示会 2099");
+  });
+
+  it("MCP の recommend_event プロンプトが、理由は自分の言葉で書く手順を返す", async () => {
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 2, method: "prompts/list" })).json();
+    expect(list.result.prompts.map((x: any) => x.name)).toContain("recommend_event");
+    const p: any = await (await rpc({ jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: "recommend_event", arguments: { event_id: "ev1" } } })).json();
+    const text = p.result.messages[0].content.text;
+    expect(text).toContain("get_share_packet");
+    expect(text).toContain("自分の言葉");
+  });
+});
+
+describe("ウォッチ token の再発行", () => {
+  it("再発行すると旧 token が無効になり、新 token で変更が読める", async () => {
+    const created: any = await (
+      await call("/v1/watches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "共有テスト", query: { genre: "academic" } }) })
+    ).json();
+    expect(created.token).toBeTruthy();
+
+    const wrong = await call(`/v1/watches/${created.id}/rotate-token`, { method: "POST", headers: { Authorization: "Bearer wrong-token" } });
+    expect(wrong.status).toBe(401);
+
+    const rotatedRes = await call(`/v1/watches/${created.id}/rotate-token`, { method: "POST", headers: { Authorization: `Bearer ${created.token}` } });
+    expect(rotatedRes.status).toBe(200);
+    const rotated: any = await rotatedRes.json();
+    expect(rotated.token).not.toBe(created.token);
+    expect(rotated.ical_url).toContain(rotated.token);
+
+    const oldChanges = await call(`/v1/watches/${created.id}/changes`, { headers: { Authorization: `Bearer ${created.token}` } });
+    expect(oldChanges.status).toBe(401);
+    const newChanges = await call(`/v1/watches/${created.id}/changes`, { headers: { Authorization: `Bearer ${rotated.token}` } });
+    expect(newChanges.status).toBe(200);
+    const oldIcs = await call(`/w/${created.token}.ics`);
+    expect(oldIcs.status).toBe(404);
+  });
+});

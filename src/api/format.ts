@@ -56,6 +56,7 @@ export function toEventJson(e: EventWithVenue, base: string) {
       self: `${base}/v1/events/${e.id}`,
       jsonld: `${base}/v1/events/${e.id}?format=jsonld`,
       ics: `${base}/v1/events/${e.id}.ics`,
+      share: `${base}/v1/events/${e.id}/share.txt`,
       google_calendar: googleCalendarUrl(e),
     },
   };
