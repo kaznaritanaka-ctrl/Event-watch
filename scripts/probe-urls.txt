@@ -1,2 +1,2 @@
-text:https://www.marinemesse.or.jp/messe/event/
-text:https://www.marinemesse.or.jp/congress/event/
+text:https://www.marinemesse.or.jp/messe/event/@@さらに10件を読み込む
+text:https://www.marinemesse.or.jp/congress/event/@@さらに10件を読み込む
