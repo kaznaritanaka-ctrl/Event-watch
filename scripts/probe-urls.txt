@@ -1,3 +1,1 @@
-#quiet
-raw:https://www.gco.co.jp/event/page/2/?date=202701@@pagination
-raw:https://www.gco.co.jp/event/?date=202701@@pagination
+health-summary

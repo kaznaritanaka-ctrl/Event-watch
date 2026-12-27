@@ -140,7 +140,7 @@ for (const arg of args) {
       const flags = h?.flags ?? [];
       const bad = s.status === "active" && (flags.length || s.last_error || s.robots_status === "disallowed" || (s.last_fetched_at && (s.last_count === 0 || s.last_count === null)) || !s.last_fetched_at);
       if (!bad) continue;
-      console.log(["H", s.id, s.kind, s.venue_id ?? "", s.last_fetched_at ?? "never", s.last_count, s.last_error ?? "", s.robots_status ?? "", flags.join("+"), h?.pages_read ?? "", h?.furthest_date ?? "", h?.expected_until ?? "", h?.upcoming ?? "", h?.held ?? "", s.events_observed].join("\t"));
+      console.log(["H", s.id, s.kind, s.venue_id ?? "", s.last_fetched_at ?? "never", s.last_count, s.last_error ?? "", s.robots_status ?? "", flags.join("+"), h?.pages_read ?? "", h?.furthest_date ?? "", h?.expected_until ?? "", h?.upcoming ?? "", h?.held ?? "", s.events_observed, h?.unread_next_page ?? ""].join("\t"));
     }
     continue;
   }
