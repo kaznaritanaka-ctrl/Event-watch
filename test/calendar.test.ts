@@ -40,6 +40,25 @@ describe("会場カレンダーの抽出", () => {
   it("ページ送りを見つける", () => {
     expect(findNextPage(fx("gco.html"), "https://www.gco.co.jp/event/")).toBe("https://www.gco.co.jp/event/page/2/");
   });
+
+  it("月別ページでは、head の link rel=next より月の指定を保つ本文のページ送りを選ぶ（グランキューブ大阪）", () => {
+    const html = `<html><head><link rel="next" href="https://www.gco.co.jp/event/page/2/"></head><body>
+      <div class="wp-pagenavi"><span class="current">1</span><a class="page larger" href="https://www.gco.co.jp/event/page/2/?date=202701">2</a>
+      <a class="nextpostslink" rel="next" aria-label="次のページ" href="https://www.gco.co.jp/event/page/2/?date=202701"> </a></div></body></html>`;
+    expect(findNextPage(html, "https://www.gco.co.jp/event/?date=202701")).toBe("https://www.gco.co.jp/event/page/2/?date=202701");
+  });
+
+  it("どのページ送りも月の指定を落とすなら、続きは無いとみなす（愛知県国際展示場）", () => {
+    const html = `<html><body><div class="pager"><a class="next" rel="next" href="https://www.aichiskyexpo.com/ase-event/page/2/">次へ</a></div></body></html>`;
+    expect(findNextPage(html, "https://www.aichiskyexpo.com/ase-event/?ym=202701")).toBeUndefined();
+    expect(findNextPage(html, "https://www.aichiskyexpo.com/ase-event/")).toBe("https://www.aichiskyexpo.com/ase-event/page/2/");
+  });
+
+  it("ページ番号の引数は保たなくてよい", () => {
+    const html = `<html><body><a rel="next" href="/event/index.html?all=all&page=2">次へ</a></body></html>`;
+    expect(findNextPage(html, "https://www.nagoya-u.ac.jp/event/index.html?all=all")).toBe("https://www.nagoya-u.ac.jp/event/index.html?all=all&page=2");
+    expect(findNextPage(html, "https://www.nagoya-u.ac.jp/event/index.html?all=all&page=1")).toBe("https://www.nagoya-u.ac.jp/event/index.html?all=all&page=2");
+  });
 });
 
 describe("日付の部品をつなぐ", () => {
@@ -285,4 +304,26 @@ describe("月別ページの月", () => {
     expect(keepEventsInMonth(ev, "2027-02").map((e) => e.name)).toEqual(["a"]);
     expect(keepEventsInMonth(ev, "2027-03").map((e) => e.name)).toEqual(["a", "b"]);
   });
+});
+
+it("2ページ目が失敗した場合は収集済みの件数とハッシュを維持する", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { crawlSource } = await import("../src/ingest/crawl");
+  const db = createTestDb();
+  const read = () => db.prepare("SELECT * FROM sources WHERE id='s-gco-calendar'").first<import("../src/db").SourceRow>();
+  const src = (await read())!;
+  const result = await crawlSource({ DB: db, CONTACT_URL: "https://example.org" } as import("../src/env").Env,
+    { ...src, url: "https://example.org/events", config: '{"maxPagesPerMonth":2}' }, {
+      budget: { remaining: 12 }, sleep: async () => {}, allowPartial: true,
+      fetchFn: async input => {
+        const url = String(input);
+        if (url.includes("robots.txt")) return new Response("User-agent: *\\nAllow: /");
+        if (url.includes("page=2")) return new Response("", { status: 500 });
+        return new Response('<html><body><a rel="next" href="?page=2">次へ</a></body></html>');
+      },
+    });
+  expect(result.httpStatus).toBe(500);
+  expect(result.outcome).toBe("error");
+  expect((await read())!.content_hash).toBe(src.content_hash);
+  expect((await read())!.last_count).toBe(src.last_count);
 });

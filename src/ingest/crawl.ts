@@ -352,6 +352,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         continue;
       }
       allNotModified = false;
+      // 続きのページが失敗したときは部分的な結果を正常な巡回として保存しない。
+      if (p > 0 && r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (p > 0 && (!r.body || r.status >= 400)) throw new HttpStatusError(r.status, r.retryAfterSec);
       if (!r.body) break;
       const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
       hashInput += bodyHash;
@@ -706,8 +709,8 @@ function isRenderSource(s: SourceRow): boolean {
   }
 }
 
-/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない） */
-export const PARSE_VERSION = 5;
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない。6: ページ送りは本文の a を head の link より先に見て、月の指定を落とすものはたどらない（page_cache の next_url を作り直す）） */
+export const PARSE_VERSION = 6;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";

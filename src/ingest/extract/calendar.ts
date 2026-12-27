@@ -548,11 +548,31 @@ function nextDay(ymd: string): string {
 /** 「次へ」のページ送りリンクを探す */
 export function findNextPage(html: string, baseUrl: string): string | undefined {
   const root = parse(html);
-  const rel = root.querySelector('a[rel="next"], link[rel="next"]');
-  const href = rel?.getAttribute("href");
-  if (href) return absUrl(href, baseUrl);
+  const candidates: string[] = [];
+  const add = (href: string | undefined) => {
+    const u = absUrl(href, baseUrl);
+    if (u && !candidates.includes(u)) candidates.push(u);
+  };
+  // 本文のページ送り（a）を <head> の link rel="next" より先に見る。WordPress は head の link に
+  // 絞り込みの引数（?date=202701 など）を付けないので、月別ページでそれを使うと今月の 2 ページ目を読んでしまう（グランキューブ大阪）
+  for (const el of root.querySelectorAll("a")) if ((el.getAttribute("rel") ?? "").split(/\s+/).includes("next")) add(el.getAttribute("href"));
+  for (const el of root.querySelectorAll("link")) if ((el.getAttribute("rel") ?? "").split(/\s+/).includes("next")) add(el.getAttribute("href"));
   for (const a of root.querySelectorAll("a")) {
-    if (/^(次へ|次のページ|次ページ|next|next page|›|»|>)$/i.test(txt(a))) return absUrl(a.getAttribute("href"), baseUrl);
+    if (/^(次へ|次のページ|次ページ|next|next page|›|»|>)$/i.test(txt(a))) add(a.getAttribute("href"));
   }
-  return undefined;
+  if (!candidates.length) return undefined;
+  // 今のページの絞り込み（ページ番号以外の引数）を保つものを選ぶ。どれも落とすなら、それは別の一覧への
+  // リンク（月の指定を落として今月に戻るページ送り。愛知県国際展示場）なので、続きは無いとみなす
+  let current: URL;
+  try {
+    current = new URL(baseUrl);
+  } catch {
+    return candidates[0];
+  }
+  const filters = [...current.searchParams].filter(([k]) => !/^(page|paged|p|pg|pn|start|offset)$/i.test(k));
+  if (!filters.length) return candidates[0];
+  return candidates.find((c) => {
+    const next = new URL(c);
+    return filters.every(([k, v]) => next.searchParams.get(k) === v);
+  });
 }
