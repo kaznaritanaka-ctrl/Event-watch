@@ -1,4 +1,7 @@
 #quiet
-raw:https://sangyoukaikan.jp/event@@雛博
-raw:https://itemehime.com/event/@@トミカ博
-raw:https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1@@開催日
+raw:https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%BA%83%E5%B3%B6%E7%9C%8C%E5%BA%83%E5%B3%B6%E5%B8%82%E5%8D%97%E5%8C%BA%E6%AF%94%E6%B2%BB%E5%B1%B1%E6%9C%AC%E7%94%BA12-18
+raw:https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%84%9B%E5%AA%9B%E7%9C%8C%E6%9D%BE%E5%B1%B1%E5%B8%82%E5%A4%A7%E5%8F%AF%E8%B3%802%E4%B8%81%E7%9B%AE1-28
+text:https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1@@__none__
+text:https://hello-kitakyushu.or.jp/@@__none__
+raw:https://hello-kitakyushu.or.jp/robots.txt
+raw:https://www.oki-conven.jp/robots.txt
