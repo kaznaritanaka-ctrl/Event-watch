@@ -42,6 +42,30 @@ describe("会場カレンダーの抽出", () => {
   });
 });
 
+describe("題名の末尾の会期", () => {
+  const html = `<html><body><div id="calendar-list"><ul>
+    <li><div class="event-date">2027年08月05日(木)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.jsac.or.jp/~orgmicro/">第44回 合同シンポジウム（2027年8月5日(木)～6日(金)）</a><br>日本大学 理工学部</div></li>
+    <li><div class="event-date">2027年06月04日(金)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.ssocj.jp/event/">第92回有機合成化学協会関東支部シンポジウム（千葉シンポジウム）</a></div></li>
+  </ul></div></body></html>`;
+  const cfg = { mode: "selectors" as const, itemSelector: "#calendar-list li", nameSelector: ".event-title a", dateSelector: ".event-date", categorySelector: ".event-category", rangeFromName: true };
+
+  it("rangeFromName なら題名のかっこから終了日を取り、かっこを題名から除く（日本薬学会）", () => {
+    const ev = extractCalendar(html, cfg, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["第44回 合同シンポジウム", "2027-08-05", "2027-08-06"],
+      ["第92回有機合成化学協会関東支部シンポジウム(千葉シンポジウム)", "2027-06-04", "2027-06-04"],
+    ]);
+  });
+
+  it("rangeFromName が無ければ題名はそのまま", () => {
+    const ev = extractCalendar(html, { ...cfg, rangeFromName: undefined }, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev[0].end).toBe("2027-08-05");
+    expect(ev[0].name).toContain("2027年8月5日");
+  });
+});
+
 describe("月の切り替え", () => {
   it("月のラベルだけのリンクは催事として拾わない", () => {
     const html = `<html><body><main><ul>
