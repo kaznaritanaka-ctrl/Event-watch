@@ -1,2 +1,8 @@
 #quiet
-raw:https://www.nagoya-info.jp/convention/calender/general.html@@TechGALA
+raw:https://sangyoukaikan.jp/robots.txt
+text:https://sangyoukaikan.jp/@@__none__
+raw:http://www.itemehime.com/robots.txt
+text:http://www.itemehime.com/index.php@@__none__
+text:https://www.oki-conven.jp/allevent/@@__none__
+text:https://www.convention-a.jp/@@__none__
+text:https://www.symboltower.com/@@__none__
