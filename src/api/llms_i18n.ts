@@ -5,7 +5,7 @@
 export function llmsTxtEn(base: string): string {
   return `# ExpoGraph
 
-> A public dataset of technology trade shows, academic conferences and tech events across Japan (currently deepest in Kansai, Nagoya and Kanto), collected daily so AI agents can filter by area × genre × date. Every item carries a source URL, a fetched-at timestamp and a confidence score.
+> A public dataset of technology trade shows, academic conferences and tech events across Japan (currently deepest in Kansai, with other regions being added venue by venue), collected daily so AI agents can filter by area × genre × date. Every item carries a source URL, a fetched-at timestamp and a confidence score.
 
 ExpoGraph does not write to the user's calendar. It finds events and hands them over; registration is done by the user's agent (subscription iCal URLs can also be issued). Accuracy is not guaranteed — always confirm on the official page (source_url / url) before attending.
 
@@ -100,7 +100,7 @@ Express interests as taxonomy IDs so they can be used directly as search conditi
 export function llmsTxtKo(base: string): string {
   return `# ExpoGraph
 
-> 일본 전국의 기술계 전시회·학회·테크 이벤트를 매일 수집한 공개 데이터입니다(현재는 긴키·나고야·간토가 가장 두텁습니다). AI 에이전트가 지역 × 장르 × 날짜로 좁힐 수 있도록 정리되어 있으며, 모든 항목에 출처 URL·취득 일시·신뢰도(confidence)가 붙습니다.
+> 일본 전국의 기술계 전시회·학회·테크 이벤트를 매일 수집한 공개 데이터입니다(현재는 긴키가 가장 두텁고, 다른 지역은 회장별로 순차적으로 늘리고 있습니다). AI 에이전트가 지역 × 장르 × 날짜로 좁힐 수 있도록 정리되어 있으며, 모든 항목에 출처 URL·취득 일시·신뢰도(confidence)가 붙습니다.
 
 ExpoGraph는 사용자의 캘린더에 직접 쓰지 않습니다. 이벤트를 찾아 전달하는 것까지가 역할이며, 등록은 사용자의 에이전트가 수행합니다(구독용 iCal URL도 발급할 수 있습니다). 정보의 정확성은 보장하지 않으므로, 참가 전에 source_url / url의 공식 페이지에서 확인해 주세요.
 
@@ -195,7 +195,7 @@ ExpoGraph는 사실만 가지며, 개인의 관심이나 일정은 가지지 않
 export function llmsTxtZhHant(base: string): string {
   return `# ExpoGraph
 
-> 公開資料集:每日收集日本全國的技術類展覽會、學會與科技活動(目前以近畿、名古屋、關東最為充實),整理成 AI 代理可以依「地區 × 類型 × 日期」篩選的形式。每個項目都附有來源 URL、取得時間與對照度(confidence)。
+> 公開資料集:每日收集日本全國的技術類展覽會、學會與科技活動(目前以近畿最為充實，其他地區正依會場逐一增加),整理成 AI 代理可以依「地區 × 類型 × 日期」篩選的形式。每個項目都附有來源 URL、取得時間與對照度(confidence)。
 
 ExpoGraph 不會寫入使用者的行事曆。它只負責尋找活動並交付,登記由使用者的代理完成(也可以發行訂閱用的 iCal URL)。資訊正確性不作保證,參加前請務必在 source_url / url 的官方頁面確認。
 
@@ -290,7 +290,7 @@ ExpoGraph 只保存事實,不保存個人的興趣與行程。興趣與空檔在
 export function llmsTxtZhHans(base: string): string {
   return `# ExpoGraph
 
-> 公开数据集:每日收集日本全国的技术类展览会、学会与科技活动(目前以近畿、名古屋、关东最为充实),整理成 AI 代理可以按「地区 × 类型 × 日期」筛选的形式。每个项目都附有来源 URL、获取时间与对照度(confidence)。
+> 公开数据集:每日收集日本全国的技术类展览会、学会与科技活动(目前以近畿最为充实，其他地区正依会场逐一增加),整理成 AI 代理可以按「地区 × 类型 × 日期」筛选的形式。每个项目都附有来源 URL、获取时间与对照度(confidence)。
 
 ExpoGraph 不会写入用户的日历。它只负责查找活动并交付,登记由用户的代理完成(也可以发行订阅用的 iCal URL)。信息准确性不作保证,参加前请务必在 source_url / url 的官方页面确认。
 
