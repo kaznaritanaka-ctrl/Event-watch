@@ -61,7 +61,7 @@ describe("おすすめパケット", () => {
     expect(list.result.prompts.map((x: any) => x.name)).toContain("recommend_event");
     const p: any = await (await rpc({ jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: "recommend_event", arguments: { event_id: "ev1" } } })).json();
     const text = p.result.messages[0].content.text;
-    expect(text).toContain("get_share_packet");
+    expect(text).toContain("get_share_packet（id = ev1）");
     expect(text).toContain("自分の言葉");
   });
 });
@@ -74,6 +74,8 @@ describe("共同検索のプロンプトと案内（llms）", () => {
     const text = p.result.messages[0].content.text;
     expect(text).toContain("中点");
     expect(text).toContain("near=");
+    expect(text).toContain("radius_km=10");
+    expect(text).toContain("検索条件として ExpoGraph に送信");
     expect(text).toContain("ExpoGraph は関与しない");
   });
 
@@ -111,5 +113,58 @@ describe("ウォッチ token の再発行", () => {
     expect(newChanges.status).toBe(200);
     const oldIcs = await call(`/w/${created.token}.ics`);
     expect(oldIcs.status).toBe(404);
+  });
+});
+
+describe("共同検索の実行", () => {
+  it("エージェントが検索の位置引数と紹介の必須引数を発見できる", async () => {
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 10, method: "tools/list" })).json();
+    const schema = (name: string) => list.result.tools.find((t: any) => t.name === name).inputSchema;
+    expect(schema("search_events").properties).toMatchObject({ near: { type: "string" }, radius_km: { type: "number" } });
+    expect(schema("get_share_packet").required).toEqual(["id"]);
+  });
+
+  it("時刻がない場合は終日と断定しない", async () => {
+    await db.prepare("UPDATE events SET start_time=NULL, end_time=NULL WHERE id='ev1'").run();
+    expect(await (await call("/v1/events/ev1/share.txt")).text()).toContain("開催時刻未確認");
+  });
+
+  it.each(["start", "ending"])("矩形の角が1バッチ続いても円内の全件を返す (%s)", async (sort) => {
+    const venues = (await db.prepare("SELECT id FROM venues ORDER BY id LIMIT 2").all<{ id: string }>()).results;
+    // 半径5km。矩形の角は約5.7km、中心側は約1.1km。
+    for (const [i, v] of venues.entries()) {
+      await db.prepare("UPDATE venues SET lat=?1, lng=?2 WHERE id=?3")
+        .bind(i ? 35.01 : 35.04, i ? 135 : 135.04, v.id).run();
+    }
+    for (let i = 0; i < 37; i++) {
+      await db.prepare(`INSERT INTO events (id,name,normalized_name,attendance_mode,pref_code,start_date,end_date,venue_id,source_url,fetched_at,created_at,updated_at)
+        SELECT ?1,name,normalized_name,attendance_mode,pref_code,start_date,end_date,?2,source_url,fetched_at,created_at,updated_at FROM events WHERE id='ev1'`)
+        .bind("loc" + (100 + i), venues[i < 33 ? 0 : 1].id).run();
+    }
+    const query = async (cursor?: string) => {
+      const r: any = await (await rpc({ jsonrpc: "2.0", id: 11, method: "tools/call", params: {
+        name: "search_events", arguments: { near: "35,135", radius_km: 5, sort, from: "2099-05-15", limit: 2, cursor },
+      } })).json();
+      expect(r.result.isError).toBe(false);
+      return r.result.structuredContent;
+    };
+    const first = await query();
+    expect(first.items.map((i: any) => i.id)).toEqual(["loc133", "loc134"]);
+    expect(first.next_cursor).toBeTruthy();
+    const last = await query(first.next_cursor);
+    expect(last.items.map((i: any) => i.id)).toEqual(["loc135", "loc136"]);
+    expect(last.next_cursor).toBeNull();
+
+    const id = first.items[0].id;
+    const invoke = async (name: string, args: object) => {
+      const response: any = await (await rpc({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name, arguments: args } })).json();
+      expect(response.result.isError).toBe(false);
+      return response.result;
+    };
+    const packet = await invoke("get_share_packet", { id });
+    expect(packet.content[0].text).toContain(`/v1/events/${id}.ics`);
+    const calendar = await invoke("get_ics", { ids: [id] });
+    expect(calendar.structuredContent.ics).toContain("BEGIN:VEVENT");
+    expect(calendar.structuredContent.missing).toEqual([]);
   });
 });

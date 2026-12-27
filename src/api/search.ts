@@ -153,14 +153,27 @@ export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_addres
 
 /** opts.maxLimit: 1 回に返す件数の上限（公開 API は 100。サイト内の一覧は多めに取る） */
 export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxLimit?: number } = {}): Promise<{ items: EventWithVenue[]; next_cursor: string | null; applied: Record<string, unknown> }> {
-  const { where, binds, applied, near } = buildWhere(p);
+  let page = buildWhere(p);
+  const { applied, near } = page;
   const mode = sortMode(p);
   const limit = Math.min(opts.maxLimit ?? 100, Math.max(1, Number(p.limit ?? "20") || 20));
   const order = mode === "ending" ? "e.end_date ASC, e.start_date ASC, e.id ASC" : "e.start_date ASC, e.id ASC";
-  const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ${limit + 1}`;
-  let rows = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
-  if (near) {
-    rows = rows.filter((r) => r.v_lat !== null && r.v_lng !== null && haversine(near!.lat, near!.lng, r.v_lat!, r.v_lng!) <= near!.r);
+  // 矩形の角の候補を除外しても、円内の次の1件が見つかるまで読み進める。
+  const rows: EventWithVenue[] = [];
+  const batchSize = near ? Math.max(32, limit + 1) : limit + 1;
+  while (true) {
+    const { where, binds } = page;
+    const sql = `${EVENT_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ${batchSize}`;
+    const batch = (await db.prepare(sql).bind(...binds).all<EventWithVenue>()).results;
+    for (const row of batch) {
+      if (!near || (row.v_lat !== null && row.v_lng !== null && haversine(near.lat, near.lng, row.v_lat, row.v_lng) <= near.r)) {
+        rows.push(row);
+        if (rows.length > limit) break;
+      }
+    }
+    if (!near || rows.length > limit || batch.length < batchSize) break;
+    // 内部は走査済みの末尾、利用者には返却済みの末尾を使う。
+    page = buildWhere({ ...p, cursor: encodeCursor(batch[batch.length - 1], mode) });
   }
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
@@ -319,10 +332,13 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     applied.organizer_id = p.organizer_id;
   }
   let near: { lat: number; lng: number; r: number } | null = null;
+  if (p.radius_km !== undefined && !p.near) throw new BadRequest("radius_km には near が必要です");
   if (p.near) {
-    const [lat, lng] = p.near.split(",").map(Number);
+    const parts = p.near.split(",");
+    const [lat, lng] = parts.map(Number);
     const r = Number(p.radius_km ?? "10");
-    if ([lat, lng, r].some((x) => Number.isNaN(x))) throw new BadRequest("near は lat,lng、radius_km は数");
+    if (parts.length !== 2 || parts.some(x => !x.trim()) || ![lat, lng, r].every(Number.isFinite) ||
+        Math.abs(lat) > 90 || Math.abs(lng) > 180 || r < 0) throw new BadRequest("near は緯度,経度、radius_km は0以上の数");
     near = { lat, lng, r };
     const dLat = r / 111;
     const dLng = r / (111 * Math.cos((lat * Math.PI) / 180));

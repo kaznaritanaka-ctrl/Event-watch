@@ -89,7 +89,7 @@ Express interests as taxonomy IDs so they can be used directly as search conditi
 
 ### Finding an event to attend together
 
-- See the MCP prompt plan_joint_events: confirm shared free days between the agents (never send free days to ExpoGraph), search around the midpoint of the two bases with near when they are far apart, and present the same candidates to both people
+- See the MCP prompt plan_joint_events: confirm shared free days between the agents (send only agreed candidate dates as search filters to ExpoGraph, not personal calendars), search around the midpoint of the two bases with near when they are far apart, and present the same candidates to both people
 
 ## Optional
 
@@ -184,7 +184,7 @@ ExpoGraph는 사실만 가지며, 개인의 관심이나 일정은 가지지 않
 
 ### 함께 갈 이벤트를 두 사람이 찾기
 
-- 절차는 MCP 프롬프트 plan_joint_events에 있습니다. 빈 날짜의 확인은 에이전트끼리 하고(ExpoGraph에 빈 날짜를 보내지 마세요), 거점이 떨어져 있으면 중점의 위도·경도로 near 검색을 하고, 후보는 양쪽에 같은 것을 제시합니다
+- 절차는 MCP 프롬프트 plan_joint_events에 있습니다. 빈 날짜의 확인은 에이전트끼리 하고(개인 일정표는 보내지 않고 합의한 후보 날짜만 ExpoGraph 검색 조건으로 전송합니다), 거점이 떨어져 있으면 중점의 위도·경도로 near 검색을 하고, 후보는 양쪽에 같은 것을 제시합니다
 
 ## Optional
 
@@ -279,7 +279,7 @@ ExpoGraph 只保存事實,不保存個人的興趣與行程。興趣與空檔在
 
 ### 兩人一起找可共同參加的活動
 
-- 步驟見 MCP 提示 plan_joint_events。要點:空檔的確認在代理之間進行(不要把空檔送給 ExpoGraph),兩人據點相距較遠時以中點的經緯度用 near 搜尋,候選向兩人提示同一份
+- 步驟見 MCP 提示 plan_joint_events。要點:空檔的確認在代理之間進行(只將雙方同意的候選日期作為搜尋條件送給 ExpoGraph，不傳個人行事曆),兩人據點相距較遠時以中點的經緯度用 near 搜尋,候選向兩人提示同一份
 
 ## Optional
 
@@ -374,7 +374,7 @@ ExpoGraph 只保存事实,不保存个人的兴趣与日程。兴趣与空档在
 
 ### 两人一起找可共同参加的活动
 
-- 步骤见 MCP 提示 plan_joint_events。要点:空档的确认在代理之间进行(不要把空档送给 ExpoGraph),两人据点相距较远时以中点的经纬度用 near 搜索,候选向两人提示同一份
+- 步骤见 MCP 提示 plan_joint_events。要点:空档的确认在代理之间进行(只将双方同意的候选日期作为搜索条件发给 ExpoGraph，不发送个人日历),两人据点相距较远时以中点的经纬度用 near 搜索,候选向两人提示同一份
 
 ## Optional
 

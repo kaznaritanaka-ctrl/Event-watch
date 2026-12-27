@@ -20,7 +20,7 @@ const STATUS_LABEL: Record<string, string> = { cancelled: "中止", postponed: "
 export function buildSharePacket(e: EventWithVenue, base: string): string {
   const lines: string[] = [`【イベント紹介】${e.name}`];
   const dates = e.start_date === e.end_date ? withWeekday(e.start_date) : `${withWeekday(e.start_date)} 〜 ${withWeekday(e.end_date)}`;
-  const time = e.start_time ? ` ${e.start_time}${e.end_time ? `〜${e.end_time}` : ""}` : "（終日・会期）";
+  const time = e.start_time ? ` ${e.start_time}${e.end_time ? `〜${e.end_time}` : ""}` : "（開催時刻未確認。公式ページで確認）";
   lines.push(`日時: ${dates}${time}（日本時間）`);
   if (e.status !== "scheduled" && STATUS_LABEL[e.status]) lines.push(`状態: ${STATUS_LABEL[e.status]}`);
   const venue = [venueLabel(e), hallLabel(e)].filter(Boolean).join(" ");
