@@ -25,6 +25,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   "html:selectors": 0.75,
   "html:daylist": 0.75,
   "json:list": 0.8,
+  // STUDIO CMS の公式 API（構造化フィールドはあるが日付はテキスト＋年の推定なので API 標準の 0.8）
+  "studio-api": 0.8,
   "html:blocks": 0.65,
   rss: 0.5,
 };

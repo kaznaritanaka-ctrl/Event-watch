@@ -9,7 +9,7 @@ const sources = read("sources.json").sources as { id: string; kind: string; stat
 
 const TOP = new Set([
   "jsonList", "calendar", "months", "maxPagesPerMonth", "venueFromHall", "prefectures", "pinPref", "officialApi", "maxPages", "keywordsOr", "minIntervalSec",
-  "monthsAhead", "retainDaysAfterEnd", "render", "renderWaitFor", "listRequest", "extraPages", "fetchVia", "sitemap", "defaultPref", "organizer", "category", "locality",
+  "monthsAhead", "retainDaysAfterEnd", "render", "renderWaitFor", "listRequest", "extraPages", "fetchVia", "sitemap", "defaultPref", "organizer", "category", "locality", "studio",
 ]);
 const CALENDAR = new Set([
   "mode", "itemSelector", "nameSelector", "dateSelector", "linkSelector", "organizerSelector", "hallSelector", "categorySelector", "stripFromName", "linkPattern",
@@ -18,7 +18,7 @@ const CALENDAR = new Set([
 ]);
 const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id"]);
 const SITEMAP = new Set(["include", "maxPagesPerRun", "refetchAfterDays"]);
-const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]) };
+const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]) };
 const PATTERNS = ["stripFromName", "linkPattern", "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "venuePattern"];
 
 describe("ソースの設定", () => {

@@ -9,7 +9,7 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapStudioEvents } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -54,6 +54,8 @@ export interface SourceConfig {
   fetchVia?: "relay";
   /** kind "sitemap": sitemap.xml から読む個別ページの URL の条件と、1 回に読むページ数 */
   sitemap?: { include?: string; maxPagesPerRun?: number; refetchAfterDays?: number };
+  /** kind "studio": STUDIO CMS の公開検索 API のプロジェクト・スキーマと、対象施設の参照 UID */
+  studio?: { projectId: string; schemaKey: string; facilityUids: string[] };
 }
 
 export interface CrawlOutcome {
@@ -210,6 +212,29 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         const returned = Array.isArray(json?.events) ? json.events.length : 0;
         if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
       }
+    }
+    return { events, hashInput, pageUrl: source.url };
+  }
+
+  if (source.kind === "studio") {
+    // STUDIO CMS の公開検索 API（マリンメッセ福岡・福岡国際会議場の公式サイトが使用）。
+    // 全施設の文書が 1 つのスキーマに同居するので全件を取り、施設の参照 UID で振り分ける（mapStudioEvents）。
+    // 日付は表示テキストしかなく年も無いため、曜日との照合で年を推定する（extract/apis.ts の parseStudioDateText）
+    const st = cfg.studio;
+    if (!st?.projectId || !st?.schemaKey || !st?.facilityUids?.length) throw new Error("studio ソースには config.studio.projectId / schemaKey / facilityUids が必要");
+    for (let offset = 0; offset < 2500; offset += 500) {
+      const q = btoa(JSON.stringify({ project_id: st.projectId, schema_key: st.schemaKey, offset, limit: 500 }));
+      const u = `${source.url}?q=${encodeURIComponent(q)}`;
+      const r = await fetcher.get(u, undefined, "application/json", undefined, { officialApi: cfg.officialApi === true });
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body) {
+        if (events.length === 0 && offset === 0) throw new Error(`STUDIO CMS API HTTP ${r.status}`);
+        break;
+      }
+      const json = JSON.parse(r.body);
+      hashInput += r.body;
+      events.push(...mapStudioEvents(json, { facilityUids: st.facilityUids, refDate }));
+      if (!Array.isArray(json) || json.length < 500) break;
     }
     return { events, hashInput, pageUrl: source.url };
   }
@@ -684,6 +709,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  if (source.kind === "studio") return 6;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
   const origins = new Set<string>();
   for (const u of pages) {
