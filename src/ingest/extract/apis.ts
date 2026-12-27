@@ -70,3 +70,56 @@ export function mapConnpass(json: unknown): RawEvent[] {
   }
   return out;
 }
+
+/** ATC（大阪南港）公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）の応答を読む */
+export function mapAtcEvents(json: unknown): RawEvent[] {
+  const rows = Array.isArray(json) ? json : (json as any)?.events;
+  if (!Array.isArray(rows)) return [];
+  const out: RawEvent[] = [];
+  const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  for (const e of rows as any[]) {
+    const start = ymd(e?.date_ymd);
+    if (!e?.title || !start) continue;
+    const end = ymd(e?.end_ymd);
+    const dates = Array.isArray(e.all_dates) ? [...new Set<string>(e.all_dates.filter((d: unknown) => ymd(d)))].sort() : [];
+    const spans: { start: string; end: string }[] = [];
+    for (const day of dates) {
+      const last = spans[spans.length - 1];
+      if (last && Date.parse(day) - Date.parse(last.end) === 86400000) last.end = day;
+      else spans.push({ start: day, end: day });
+    }
+    if (!spans.length) spans.push({ start, end: end && end >= start ? end : start });
+    const hours = typeof e.time_text === "string" ? e.time_text.normalize("NFKC") : "";
+    const time = hours.match(/(\d{1,2}):(\d{2})\s*[～~〜-]\s*(\d{1,2}):(\d{2})/);
+    const closing = hours.match(/最終日(?:は|のみ)?\s*(\d{1,2}):(\d{2})\s*まで/);
+    const pad = (s: string) => s.padStart(2, "0");
+    const fee = typeof e.fee === "string" ? e.fee.normalize("NFKC").replace(/[,\s]/g, "") : "";
+    const paid = /[1-9]\d*円|有料/.test(fee);
+    const free = /無料|(?:^|[^\d])0円/.test(fee);
+    const final = spans[spans.length - 1];
+    if (closing && final.start !== final.end) {
+      const day = final.end;
+      final.end = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
+      spans.push({ start: day, end: day });
+    }
+    const location = e.location ? cleanText(e.location) : "";
+    // 連続する開催日ごとに独立した検索・カレンダー用のレコードを作る。
+    for (const span of spans) out.push({
+      name: cleanText(e.title),
+      ...span,
+      startTime: time ? `${pad(time[1])}:${time[2]}` : null,
+      endTime: closing && span === spans[spans.length - 1] ? `${pad(closing[1])}:${closing[2]}` : time ? `${pad(time[3])}:${time[4]}` : null,
+      url: e.url || undefined,
+      // 出典は API の URL ではなくイベントページそのもの
+      sourceUrl: e.url || undefined,
+      // location は短いもの（ホール名など）だけホールとして持つ。長い説明文は落とす
+      hall: location && location.length <= 40 ? location : undefined,
+      admission: free && paid ? "unknown" : free ? "free" : paid ? "paid" : "unknown",
+      status: typeof e.status === "string" && e.status.includes("中止") ? "cancelled" : typeof e.status === "string" && e.status.includes("延期") ? "postponed" : undefined,
+      externalId: e.id != null ? `atc:${e.id}` : undefined,
+      attendanceMode: "offline",
+      extractor: "atc-api",
+    });
+  }
+  return out;
+}

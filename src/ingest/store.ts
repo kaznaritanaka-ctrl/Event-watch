@@ -21,6 +21,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   ics: 0.8,
   doorkeeper: 0.8,
   connpass: 0.8,
+  // 会場公式サイト自身のイベント API（構造化データがそのまま取れるので jsonld と同格）
+  "atc-api": 0.85,
   "html:table": 0.75,
   "html:selectors": 0.75,
   "html:daylist": 0.75,
@@ -512,7 +514,24 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
 
   const next: Record<string, unknown> = {};
   const changed: string[] = [];
+  // ATC の一覧 HTML は一部の期間しか示さない。API で確定した日程を再巡回で戻さない。
+  const fromAtc = source.id === "s-atc-api";
+  const keepAtc = source.id === "s-atc" && !!(await db.prepare(
+    "SELECT 1 FROM observations WHERE event_id=?1 AND source_id='s-atc-api'"
+  ).bind(cur.id).first());
+  if (fromAtc && ev.admission !== "unknown" && cur.admission !== ev.admission) {
+    next.admission = ev.admission;
+    changed.push("admission");
+  }
   for (const k of TRACKED) {
+    if (["start_date", "end_date", "start_time", "end_time"].includes(k)) {
+      if (keepAtc) continue;
+      if (fromAtc && ev[k] != null && ev[k] !== cur[k]) {
+        next[k] = ev[k];
+        changed.push(k);
+        continue;
+      }
+    }
     const nv = ev[k] as unknown;
     const ov = (cur as any)[k];
     if (nv === null || nv === undefined) continue;
@@ -563,7 +582,7 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
   };
   if (changed.length > 0) {
     next.normalized_name = ev.normalized_name;
-    next.summary = ev.summary;
+    if (!keepAtc) next.summary = ev.summary;
     next.source_url = sourceUrl;
   }
   const sets = { ...extra, ...next, fetched_at: now } as Record<string, unknown>;
