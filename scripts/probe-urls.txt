@@ -1,8 +1,4 @@
 #quiet
-raw:https://sangyoukaikan.jp/robots.txt
-text:https://sangyoukaikan.jp/@@__none__
-raw:http://www.itemehime.com/robots.txt
-text:http://www.itemehime.com/index.php@@__none__
-text:https://www.oki-conven.jp/allevent/@@__none__
-text:https://www.convention-a.jp/@@__none__
-text:https://www.symboltower.com/@@__none__
+raw:https://sangyoukaikan.jp/event@@雛博
+raw:https://itemehime.com/event/@@トミカ博
+raw:https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1@@開催日
