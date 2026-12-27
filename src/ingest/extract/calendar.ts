@@ -389,8 +389,13 @@ function prevSibling(item: HTMLElement, selector: string): HTMLElement | null {
 
 /** 別々の要素に分かれた日付（月・日など）を順に読んでつなぐ。どれかが欠けたら空 */
 function datePartsText(root: HTMLElement, selectors: string[], join: string | string[]): string {
-  const parts = selectors.map((sel) => txt(root.querySelector(sel)));
-  if (!parts.every(Boolean)) return "";
+  let parts = selectors.map((sel) => txt(root.querySelector(sel)));
+  if (!parts.every(Boolean)) {
+    // 配列でつなぐときは、後ろの部品（終了日）だけが無いものを 1 日の催しとして読む（北九州観光コンベンション協会）
+    const n = parts.findIndex((p) => !p);
+    if (!Array.isArray(join) || n < 1 || parts.slice(n).some(Boolean)) return "";
+    parts = parts.slice(0, n);
+  }
   if (!Array.isArray(join)) return parts.join(join);
   return parts.reduce((acc, part, i) => (i === 0 ? part : acc + (join[i - 1] ?? join[join.length - 1] ?? "/") + part), "");
 }
