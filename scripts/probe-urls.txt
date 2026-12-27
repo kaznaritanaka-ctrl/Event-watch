@@ -1,7 +1,6 @@
 #quiet
-src:s-pulse-plaza
-src:s-port-messe-nagoya
-src:s-kobe-cc-calendar
-src:s-yume-messe
-src:s-omm
-src:s-fukiage-hall
+src:s-gco-calendar
+src:s-aichi-sky-expo
+src:s-krp
+src:s-kyoto-u
+src:s-iee
