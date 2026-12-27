@@ -123,3 +123,131 @@ export function mapAtcEvents(json: unknown): RawEvent[] {
   }
   return out;
 }
+
+
+/** STUDIO CMS の型付き値（stringValue 等）を素の値に戻す。参照は { __uid, __title } に畳む */
+function unwrapStudio(v: any): any {
+  if (v === null || typeof v !== "object") return v;
+  if (typeof v.stringValue === "string") return v.stringValue;
+  if (typeof v.integerValue === "string") return Number(v.integerValue);
+  if (typeof v.doubleValue === "number") return v.doubleValue;
+  if (typeof v.booleanValue === "boolean") return v.booleanValue;
+  if (typeof v.timestampValue === "string") return v.timestampValue;
+  if (v.arrayValue) return (v.arrayValue.values ?? []).map(unwrapStudio);
+  if (v.mapValue) {
+    const o: Record<string, any> = {};
+    for (const [k, x] of Object.entries(v.mapValue.fields ?? {})) o[k] = unwrapStudio(x);
+    return o;
+  }
+  if (v.type === "referenceValue" && v.document) {
+    const meta = unwrapStudio(v.document.fields?._meta ?? {});
+    const dflt = unwrapStudio(v.document.fields?.default ?? {});
+    return { __uid: meta?.uid, __title: dflt?.title };
+  }
+  const o: Record<string, any> = {};
+  for (const [k, x] of Object.entries(v)) o[k] = unwrapStudio(x);
+  return o;
+}
+
+const STUDIO_WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+/** 年の候補から、曜日が合うものを優先し、基準日から遠い過去でないものを選ぶ */
+function inferStudioYear(month: number, day: number, weekday: string | null, refDate: string): number {
+  const refY = Number(refDate.slice(0, 4));
+  const mk = (y: number) => `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  let years = [refY - 1, refY, refY + 1].filter((y) => {
+    const t = Date.parse(mk(y) + "T00:00:00Z");
+    return !Number.isNaN(t) && new Date(t).getUTCDate() === day; // 2/30 のような不正な日を落とす
+  });
+  if (weekday) {
+    const idx = STUDIO_WEEKDAYS.indexOf(weekday);
+    const hit = years.filter((y) => new Date(Date.parse(mk(y) + "T00:00:00Z")).getUTCDay() === idx);
+    if (hit.length) years = hit;
+  }
+  const refMs = Date.parse(refDate + "T00:00:00Z");
+  years.sort((a, b) => {
+    const score = (y: number) => {
+      const diff = (Date.parse(mk(y) + "T00:00:00Z") - refMs) / 86400_000;
+      return (diff < -45 ? 10000 : 0) + Math.abs(diff);
+    };
+    return score(a) - score(b);
+  });
+  return years[0] ?? refY;
+}
+
+
+function realDay(date: string): boolean {
+  const t = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === date;
+}
+
+type Session = { start: string; end: string; startTime: string | null; endTime: string | null };
+
+function appendSession(out: Session[], day: Session, range = false) {
+  const last = out[out.length - 1];
+  if (last && range) {
+    last.end = day.end;
+    last.startTime ??= day.startTime;
+    last.endTime = day.endTime ?? last.endTime;
+  } else if (last && Date.parse(day.start) - Date.parse(last.end) === 86400000 &&
+      last.startTime === day.startTime && last.endTime === day.endTime) {
+    last.end = day.end;
+  } else out.push(day);
+}
+
+// 明示的な期間と開催日の列挙を区別する。時刻の異なる日は別枠にする。
+export function parseStudioSessions(text: string, refDate: string): Session[] {
+  const plain = cleanText(text.replace(/<[^>]+>/g, " ")).normalize("NFKC");
+  const matches = [...plain.matchAll(/(?<!\d)(?:(?:(\d{4})[./])?(\d{1,2})[./](\d{1,2})(?!\d)(?:\s*\(([日月火水木金土])\))?|(\d{1,2})(\d{2})\(([日月火水木金土])\))/g)];
+  const out: Session[] = [];
+  let year = 0, previous = "", range = false;
+  for (const [i, m] of matches.entries()) {
+    const month = Number(m[2] ?? m[5]), day = Number(m[3] ?? m[6]);
+    if (m[1]) year = Number(m[1]);
+    else if (!i) year = inferStudioYear(month, day, m[4] ?? m[7] ?? null, refDate);
+    else if (month === 1 && previous.slice(5, 7) === "12") year++;
+    const date = [year, String(month).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
+    if (!realDay(date) || date < previous) return [];
+    const between = plain.slice(m.index! + m[0].length, matches[i + 1]?.index);
+    const times = [...between.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)/g)].map(t => t[0].padStart(5, "0"));
+    appendSession(out, { start: date, end: date, startTime: times[0] ?? null, endTime: times[1] ?? null }, range);
+    range = /^[\s~〜\-–—]+$/.test(between) && /[~〜\-–—]/.test(between);
+    previous = date;
+  }
+  return out;
+}
+
+export function parseStudioDateText(text: string, refDate: string): Session | null {
+  return parseStudioSessions(text, refDate)[0] ?? null;
+}
+
+export function mapStudioEvents(json: unknown, opts: { facilityUids: string[]; refDate: string }): RawEvent[] {
+  if (!Array.isArray(json)) return [];
+  const out: RawEvent[] = [];
+  for (const item of json as any[]) {
+    const doc = item?.document;
+    const f = unwrapStudio(doc?.fields?.default ?? {});
+    if (!f || typeof f.title !== "string" || !f.title) continue;
+    const facRaw = Array.isArray(f.zu0OnEpi) ? f.zu0OnEpi[0] : f.zu0OnEpi;
+    if (!facRaw?.__uid || !opts.facilityUids.includes(facRaw.__uid)) continue;
+    const sessions = parseStudioSessions(typeof f.RIeOyB9L === "string" ? f.RIeOyB9L : "", opts.refDate);
+    if (!sessions.length) continue;
+    const genreRaw = Array.isArray(f.tZdl9ryM) ? f.tZdl9ryM[0] : f.tZdl9ryM;
+    const url = typeof f.TyvtSOey === "string" && /^https?:\/\//.test(f.TyvtSOey) ? f.TyvtSOey : undefined;
+    for (const dates of sessions) out.push({
+      name: cleanText(f.title),
+      start: dates.start,
+      end: dates.end,
+      startTime: dates.startTime,
+      endTime: dates.endTime,
+      url,
+      // 施設が複数あるソース（マリンメッセ A館・B館）では施設名をホールとして使う
+      hall: opts.facilityUids.length > 1 && typeof facRaw.__title === "string" ? cleanText(facRaw.__title) : undefined,
+      hints: genreRaw?.__title ? [String(genreRaw.__title)] : undefined,
+      externalId: doc?.name ? `studio:${doc.name}` : undefined,
+      attendanceMode: "offline",
+      extractor: "studio-api",
+    });
+  }
+  return out;
+}

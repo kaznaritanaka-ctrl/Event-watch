@@ -23,6 +23,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   connpass: 0.8,
   // 会場公式サイト自身のイベント API（構造化データがそのまま取れるので jsonld と同格）
   "atc-api": 0.85,
+  // STUDIO CMS の公式 API（構造化フィールドはあるが日付はテキスト＋年の推定なので API 標準の 0.8）
+  "studio-api": 0.8,
   "html:table": 0.75,
   "html:selectors": 0.75,
   "html:daylist": 0.75,

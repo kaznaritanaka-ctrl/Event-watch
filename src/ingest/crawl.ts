@@ -9,7 +9,7 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass, mapAtcEvents } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapStudioEvents, mapAtcEvents } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -17,6 +17,8 @@ import { nowIso, jstDate } from "../lib/time";
 import { parseDateRange } from "./dates";
 
 export interface SourceConfig {
+  /** kind "studio": STUDIO CMS の公開検索 API のプロジェクト・スキーマと、対象施設の参照 UID */
+  studio?: { projectId: string; schemaKey: string; facilityUids: string[] };
   /** 一覧を JSON で配るサイト: 項目の場所とキー（extract/jsonlist.ts） */
   jsonList?: JsonListConfig;
   calendar?: CalendarConfig;
@@ -213,6 +215,33 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
     }
     return { events, hashInput, pageUrl: source.url };
   }
+
+  if (source.kind === "studio") {
+    // STUDIO CMS の公開検索 API（マリンメッセ福岡・福岡国際会議場の公式サイトが使用）。
+    // 全施設の文書が 1 つのスキーマに同居するので全件を取り、施設の参照 UID で振り分ける（mapStudioEvents）。
+    // 日付は表示テキストしかなく年も無いため、曜日との照合で年を推定する（extract/apis.ts の parseStudioDateText）
+    const st = cfg.studio;
+    if (!st?.projectId || !st?.schemaKey || !st?.facilityUids?.length) throw new Error("studio ソースには config.studio.projectId / schemaKey / facilityUids が必要");
+    const seen = new Set<string>();
+    for (let offset = 0; offset < 2500; offset += 500) {
+      const q = btoa(JSON.stringify({ project_id: st.projectId, schema_key: st.schemaKey, offset, limit: 500 }));
+      const u = `${source.url}?q=${encodeURIComponent(q)}`;
+      const r = await fetcher.get(u, undefined, "application/json", undefined, { officialApi: cfg.officialApi === true });
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body || r.status >= 400) throw new HttpStatusError(r.status, r.retryAfterSec);
+      const json = JSON.parse(r.body);
+      if (!Array.isArray(json)) throw new Error("STUDIO: 一覧形式が不正です");
+      const signature = JSON.stringify(json.map(item => item?.document?.name ?? item));
+      if (seen.has(signature)) throw new Error("STUDIO: 同じページが返りました");
+      seen.add(signature);
+      hashInput += r.body;
+      events.push(...mapStudioEvents(json, { facilityUids: st.facilityUids, refDate }));
+      if (json.length < 500) return { events, hashInput, pageUrl: source.url, pagesRead: offset / 500 + 1 };
+      if (json.length > 500) throw new Error("STUDIO: ページ件数が不正です");
+    }
+    return { events, hashInput, pageUrl: source.url, pagesRead: 5, unreadNextPage: source.url };
+  }
+
 
   if (source.kind === "atc") {
     // ATC 公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）。トップページのイベント欄に
@@ -456,10 +485,10 @@ export async function crawlSource(
   let health: SourceHealth | null = null;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
-    if (source.kind === "atc" && r.unreadNextPage) {
+    if ((source.kind === "atc" || source.kind === "studio") && r.unreadNextPage) {
       health = await measureHealth(env.DB, source, cfg, r, jstDate());
       await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
-      throw new Error("ATC API: page_capped（未取得ページあり）");
+      throw new Error("巡回: page_capped（未取得ページあり）");
     }
     if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
     if (r.truncated) console.warn(JSON.stringify({ alert: "crawl_truncated", source: source.id, extracted: r.events.length }));
@@ -724,6 +753,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  if (source.kind === "studio") return 6;
   if (source.kind === "atc") return (cfg.maxPages ?? 5) + 1;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
   const origins = new Set<string>();
