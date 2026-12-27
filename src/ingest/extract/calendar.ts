@@ -46,8 +46,11 @@ export interface CalendarConfig {
   dateInItem?: boolean;
   /** selectors モード: 日付が別々の要素に分かれている（「<div class="m">12</div><div class="d">18</div>」など）。順に読んで datePartJoin でつなぐ */
   datePartSelectors?: string[];
-  /** datePartSelectors をつなぐ文字（既定は「/」。「2026.12」と「19」なら「.」） */
-  datePartJoin?: string;
+  /**
+   * datePartSelectors をつなぐ文字（既定は「/」。「2026.12」と「19」なら「.」）。
+   * 配列なら部品の間ごとに使う（名古屋の国際会議の表: 年・開始日・終了日を ["/", "〜"] で「2026/12/15〜12/17」にする）
+   */
+  datePartJoin?: string | string[];
   /** selectors モード: 日付が項目の直前の兄弟要素にある（dl の中で dt が日付、dd が催しの一覧など）。その兄弟のセレクタ */
   datePrevSibling?: string;
 }
@@ -385,9 +388,11 @@ function prevSibling(item: HTMLElement, selector: string): HTMLElement | null {
 }
 
 /** 別々の要素に分かれた日付（月・日など）を順に読んでつなぐ。どれかが欠けたら空 */
-function datePartsText(root: HTMLElement, selectors: string[], join: string): string {
+function datePartsText(root: HTMLElement, selectors: string[], join: string | string[]): string {
   const parts = selectors.map((sel) => txt(root.querySelector(sel)));
-  return parts.every(Boolean) ? parts.join(join) : "";
+  if (!parts.every(Boolean)) return "";
+  if (!Array.isArray(join)) return parts.join(join);
+  return parts.reduce((acc, part, i) => (i === 0 ? part : acc + (join[i - 1] ?? join[join.length - 1] ?? "/") + part), "");
 }
 
 /** 項目の祖先をたどり、年の見出しを含む最初の祖先から年を読む */
