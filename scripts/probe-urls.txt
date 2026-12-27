@@ -1,6 +1,6 @@
 #quiet
-src:s-gco-calendar
-src:s-aichi-sky-expo
-src:s-krp
-src:s-kyoto-u
-src:s-iee
+raw:https://www.gco.co.jp/event/?date=202701@@pagination
+raw:https://www.aichiskyexpo.com/ase-event/?ym=202701@@pagination
+raw:https://www.krp.co.jp/events/@@ager
+raw:https://www.kyoto-u.ac.jp/ja/event@@pager
+raw:https://www.iee.jp/event/list/@@page
