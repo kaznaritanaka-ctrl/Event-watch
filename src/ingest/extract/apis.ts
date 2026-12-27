@@ -70,3 +70,40 @@ export function mapConnpass(json: unknown): RawEvent[] {
   }
   return out;
 }
+
+/** ATC（大阪南港）公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）の応答を読む */
+export function mapAtcEvents(json: unknown): RawEvent[] {
+  const rows = Array.isArray(json) ? json : (json as any)?.events;
+  if (!Array.isArray(rows)) return [];
+  const out: RawEvent[] = [];
+  const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  for (const e of rows as any[]) {
+    const start = ymd(e?.date_ymd);
+    if (!e?.title || !start) continue;
+    const end = ymd(e?.end_ymd);
+    // time_text は「11:00～19:00 （最終日は16：00まで）」のような表示用文字列。最初の範囲だけ取る
+    const time = typeof e.time_text === "string" ? e.time_text.match(/(\d{1,2}):(\d{2})\s*[～~〜]\s*(\d{1,2}):(\d{2})/) : null;
+    const pad = (s: string) => s.padStart(2, "0");
+    const fee = typeof e.fee === "string" ? e.fee : "";
+    const location = e.location ? cleanText(e.location) : "";
+    out.push({
+      name: cleanText(e.title),
+      start,
+      // 飛び日開催でも end_ymd は最終日を指す（all_dates に全日あるが、保存形式は start〜end）
+      end: end && end >= start ? end : start,
+      startTime: time ? `${pad(time[1])}:${time[2]}` : null,
+      endTime: time ? `${pad(time[3])}:${time[4]}` : null,
+      url: e.url || undefined,
+      // 出典は API の URL ではなくイベントページそのもの
+      sourceUrl: e.url || undefined,
+      // location は短いもの（ホール名など）だけホールとして持つ。長い説明文は落とす
+      hall: location && location.length <= 40 ? location : undefined,
+      admission: /^\s*無料/.test(fee) ? "free" : /円/.test(fee) ? "paid" : "unknown",
+      status: typeof e.status === "string" && e.status.includes("中止") ? "cancelled" : typeof e.status === "string" && e.status.includes("延期") ? "postponed" : undefined,
+      externalId: e.id != null ? `atc:${e.id}` : undefined,
+      attendanceMode: "offline",
+      extractor: "atc-api",
+    });
+  }
+  return out;
+}

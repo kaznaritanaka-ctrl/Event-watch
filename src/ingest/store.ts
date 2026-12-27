@@ -21,6 +21,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   ics: 0.8,
   doorkeeper: 0.8,
   connpass: 0.8,
+  // 会場公式サイト自身のイベント API（構造化データがそのまま取れるので jsonld と同格）
+  "atc-api": 0.85,
   "html:table": 0.75,
   "html:selectors": 0.75,
   "html:daylist": 0.75,

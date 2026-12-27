@@ -9,7 +9,7 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapAtcEvents } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -210,6 +210,29 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         const returned = Array.isArray(json?.events) ? json.events.length : 0;
         if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
       }
+    }
+    return { events, hashInput, pageUrl: source.url };
+  }
+
+  if (source.kind === "atc") {
+    // ATC 公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）。トップページのイベント欄に
+    // 載らない催事も全件返るため、従来の html ソース（s-atc）と併存させる（2026-12-28 に構造を確認）
+    const maxPages = cfg.maxPages ?? 5;
+    for (let page = 1; page <= maxPages; page++) {
+      const u = new URL(source.url);
+      if (page > 1) u.searchParams.set("page", String(page));
+      const r = await fetcher.get(u.toString(), undefined, "application/json");
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body) {
+        if (events.length === 0) throw new Error(`ATC API HTTP ${r.status}`);
+        break;
+      }
+      const json = JSON.parse(r.body);
+      hashInput += r.body;
+      events.push(...mapAtcEvents(json));
+      if (!json?.has_more) break;
+      // page を付け替えても同じページが返る場合は、同じ内容を読み続けないよう止める
+      if (typeof json?.page === "number" && json.page !== page) break;
     }
     return { events, hashInput, pageUrl: source.url };
   }
@@ -684,6 +707,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  if (source.kind === "atc") return (cfg.maxPages ?? 5) + 1;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
   const origins = new Set<string>();
   for (const u of pages) {
