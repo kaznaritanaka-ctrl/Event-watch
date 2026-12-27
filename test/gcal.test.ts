@@ -22,7 +22,7 @@ describe("mapGoogleCalendar", () => {
 
   it("0:00 終わりは前日の終わりとして扱う", () => {
     const [e] = mapGoogleCalendar({ items: [{ id: "c", summary: "コンサート", start: { dateTime: "2027-04-01T18:00:00+09:00" }, end: { dateTime: "2027-04-02T00:00:00+09:00" } }] });
-    expect(e).toMatchObject({ start: "2027-04-01", end: "2027-04-01", startTime: "18:00", endTime: null });
+    expect(e).toMatchObject({ start: "2027-04-01", end: "2027-04-01", startTime: "18:00", endTime: "24:00" });
   });
 
   it("中止は中止として残し、題名や日付の無い予定は捨てる", () => {
@@ -46,4 +46,36 @@ describe("mapGoogleCalendar", () => {
     expect(mapGoogleCalendar({})).toEqual([]);
     expect(mapGoogleCalendar(null)).toEqual([]);
   });
+});
+
+it("翌日0時の予定を正しく出力し、IDのみの削除を同一ソースに一度だけ反映する", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { crawlSource } = await import("../src/ingest/crawl");
+  const { searchEvents } = await import("../src/api/search");
+  const { buildIcal } = await import("../src/api/ical");
+  const db = createTestDb();
+  const source = async (id: string) => (await db.prepare("SELECT * FROM sources WHERE id=?1").bind(id).first<import("../src/db").SourceRow>())!;
+  const id = "s-pacifico-yokohama";
+  const run = async (sid: string, items: unknown[]) => {
+    const result = await crawlSource({DB: db, CONTACT_URL:"https://example.org", GOOGLE_CALENDAR_API_KEY:"test"} as import("../src/env").Env,
+      await source(sid), { budget: {remaining:20}, sleep:async()=>{}, fetchFn: async input => {
+        if (String(input).includes("robots.txt")) return new Response("User-agent: *\nAllow: /");
+        expect(new URL(String(input)).searchParams.get("showDeleted")).toBe("true");
+        return Response.json({items});
+      }});
+    expect(["ok","not_modified"]).toContain(result.outcome);
+  };
+  const original = [{id:"unique-1",summary:"深夜イベント",start:{dateTime:"2027-04-01T18:00:00+09:00"},end:{dateTime:"2027-04-02T00:00:00+09:00"}}];
+  const removed = [{id:"unique-1",status:"cancelled"}];
+  await run(id, original);
+  await run(id+"-sales", removed);
+  const page = await searchEvents(db, {from:"2027-04-01",to:"2027-04-01"});
+  expect(page.items).toHaveLength(1);
+  expect(buildIcal(page.items, {calName:"Test",base:"https://example.org",host:"example.org"})).toContain("DTEND;TZID=Asia/Tokyo:20270402T000000");
+  await run(id, removed);
+  await run(id, removed);
+  const row = await db.prepare("SELECT status, sequence FROM events WHERE id=?1").bind(page.items[0].id).first();
+  expect(row).toMatchObject({status:"cancelled",sequence:1});
+  await run(id, original);
+  expect(await db.prepare("SELECT status FROM events WHERE id=?1").bind(page.items[0].id).first()).toMatchObject({status:"scheduled"});
 });

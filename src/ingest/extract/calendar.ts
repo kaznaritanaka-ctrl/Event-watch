@@ -1,3 +1,4 @@
+import { PREFS } from "../../lib/prefs";
 // 会場の催事カレンダー（HTML）を読む。LLM を使わず、次の 2 つの方法で読む。
 //   table  : 見出し行に「開催日」「催事名」などがある表を列の対応づけで読む
 //   blocks : 日付と題名のリンクを含む繰り返しの塊を探す
@@ -20,6 +21,11 @@ export interface CalendarConfig {
   categorySelector?: string;
   /** 題名から取り除く文字列（正規表現） */
   stripFromName?: string;
+  /**
+   * selectors モード: 題名の末尾のかっこに会期全体（「（2027年8月5日(木)～6日(金)）」）があれば、そこから終了日を取り、
+   * かっこを題名から除く（日本薬学会の学術集会カレンダー。日付の欄は開始日しか無い）
+   */
+  rangeFromName?: boolean;
   /** 催事ページの URL がこの正規表現に合うものだけを残す（トップページのお知らせを除くなど） */
   linkPattern?: string;
   /** 催事ページの URL がこの正規表現に合うものを除く（同じ一覧に並ぶお知らせの記事など） */
@@ -46,8 +52,11 @@ export interface CalendarConfig {
   dateInItem?: boolean;
   /** selectors モード: 日付が別々の要素に分かれている（「<div class="m">12</div><div class="d">18</div>」など）。順に読んで datePartJoin でつなぐ */
   datePartSelectors?: string[];
-  /** datePartSelectors をつなぐ文字（既定は「/」。「2026.12」と「19」なら「.」） */
-  datePartJoin?: string;
+  /**
+   * datePartSelectors をつなぐ文字（既定は「/」。「2026.12」と「19」なら「.」）。
+   * 配列なら部品の間ごとに使う（名古屋の国際会議の表: 年・開始日・終了日を ["/", "〜"] で「2026/12/15〜12/17」にする）
+   */
+  datePartJoin?: string | string[];
   /** selectors モード: 日付が項目の直前の兄弟要素にある（dl の中で dt が日付、dd が催しの一覧など）。その兄弟のセレクタ */
   datePrevSibling?: string;
 }
@@ -385,9 +394,11 @@ function prevSibling(item: HTMLElement, selector: string): HTMLElement | null {
 }
 
 /** 別々の要素に分かれた日付（月・日など）を順に読んでつなぐ。どれかが欠けたら空 */
-function datePartsText(root: HTMLElement, selectors: string[], join: string): string {
+function datePartsText(root: HTMLElement, selectors: string[], join: string | string[]): string {
   const parts = selectors.map((sel) => txt(root.querySelector(sel)));
-  return parts.every(Boolean) ? parts.join(join) : "";
+  if (!parts.every(Boolean)) return "";
+  if (!Array.isArray(join)) return parts.join(join);
+  return parts.reduce((acc, part, i) => (i === 0 ? part : acc + (join[i - 1] ?? join[join.length - 1] ?? "/") + part), "");
 }
 
 /** 項目の祖先をたどり、年の見出しを含む最初の祖先から年を読む */
@@ -423,15 +434,31 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
     const dateText = attrDate || partsText || (cfg.datePrevSibling && !cfg.dateSelector ? dateTextOf(dateRoot, dctx) : "") || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
-    const range = parseDateRange(dateText, dctx);
+    let range = parseDateRange(dateText, dctx);
     if (!range) continue;
+    let finalName = name;
+    if (cfg.rangeFromName) {
+      const m = name.match(/^(.*?)\s*[（(]([^（）()]*\d{1,2}\s*月\s*\d{1,2}\s*日[^（）()]*(?:\([^()]*\)[^（）()]*)*)[）)]\s*$/);
+      const inName = m ? parseDateRange(m[2], dctx) : null;
+      if (m && inName && inName.start === range.start && m[1]) {
+        if (inName.end > range.end) range = { ...range, end: inName.end };
+        finalName = m[1];
+      }
+    }
     const link = cfg.linkSelector
       ? item.querySelector(cfg.linkSelector)
       : (nameEl?.querySelector("a") ?? (nameEl?.closest("a") as HTMLElement | null) ?? (item.tagName === "A" ? item : item.querySelector("a[href^=http]") ?? item.querySelector("a")));
     const venueEl = cfg.venueSelector ? item.querySelector(cfg.venueSelector) : null;
-    const venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
+    let venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
+    if (cfg.rangeFromName && !venue) {
+      // 薬学会ではリンク直後のテキストが開催場所。題名は末尾が明示的な地名の場合だけ使う。
+      const label = finalName.match(/[（(]([^（）()]+)[）)]$/)?.[1];
+      const fallback = label && PREFS.some(p => p.name === label || p.short === label) ? label : "";
+      const detail = textWithout(item.querySelector(".event-title"), [nameEl]);
+      venue = splitVenue(detail || fallback);
+    }
     const ev: RawEvent = {
-      name,
+      name: finalName,
       dateText,
       start: range.start,
       end: range.end,
@@ -470,6 +497,15 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   else {
     events = extractTables(root, ctx);
     if (events.length === 0) events = extractBlocks(root, ctx);
+  }
+  if (ctx.url.startsWith("https://www.rsj.or.jp/event/acrsj/")) {
+    const table = root.querySelector("table");
+    const location = table?.querySelectorAll("tr").find(row => txt(row.querySelector("th")).includes("開催地"));
+    const place = location && txt(location.querySelector("td"));
+    const dates = table && parseDateRange(txt(table.querySelector("td")), { refDate: ctx.refDate });
+    if (place && dates) for (const ev of events) {
+      if (ev.start === dates.start || (!ev.start && ev.dateText && parseDateRange(ev.dateText, { refDate: ctx.refDate })?.start === dates.start)) ev.venueName = place;
+    }
   }
   if (cfg.linkPattern) {
     const re = new RegExp(cfg.linkPattern);
@@ -543,11 +579,56 @@ function nextDay(ymd: string): string {
 /** 「次へ」のページ送りリンクを探す */
 export function findNextPage(html: string, baseUrl: string): string | undefined {
   const root = parse(html);
-  const rel = root.querySelector('a[rel="next"], link[rel="next"]');
-  const href = rel?.getAttribute("href");
-  if (href) return absUrl(href, baseUrl);
+  const candidates: string[] = [];
+  const add = (href: string | undefined) => {
+    const u = absUrl(href, baseUrl);
+    if (u && !candidates.includes(u)) candidates.push(u);
+  };
+  // 本文のページ送り（a）を <head> の link rel="next" より先に見る。WordPress は head の link に
+  // 絞り込みの引数（?date=202701 など）を付けないので、月別ページでそれを使うと今月の 2 ページ目を読んでしまう（グランキューブ大阪）
+  for (const el of root.querySelectorAll("a")) if ((el.getAttribute("rel") ?? "").split(/\s+/).includes("next")) add(el.getAttribute("href"));
+  for (const el of root.querySelectorAll("link")) if ((el.getAttribute("rel") ?? "").split(/\s+/).includes("next")) add(el.getAttribute("href"));
   for (const a of root.querySelectorAll("a")) {
-    if (/^(次へ|次のページ|次ページ|next|next page|›|»|>)$/i.test(txt(a))) return absUrl(a.getAttribute("href"), baseUrl);
+    if (/^(次へ|次のページ|次ページ|next|next page|›|»|>)$/i.test(txt(a))) add(a.getAttribute("href"));
   }
-  return undefined;
+  if (!candidates.length) return undefined;
+  // 今のページの絞り込み（ページ番号以外の引数）を保つものを選ぶ。どれも落とすなら、それは別の一覧への
+  // リンク（月の指定を落として今月に戻るページ送り。愛知県国際展示場）なので、続きは無いとみなす
+  let current: URL;
+  try {
+    current = new URL(baseUrl);
+  } catch {
+    return candidates[0];
+  }
+  const filters = [...current.searchParams].filter(([k]) => !/^(page|paged|p|pg|pn|start|offset)$/i.test(k));
+  if (!filters.length) return candidates[0];
+  return candidates.find((c) => {
+    const next = new URL(c);
+    return filters.every(([k, v]) => next.searchParams.get(k) === v);
+  });
+}
+
+export function applySocietyDetail(ev: RawEvent, html: string, refDate: string) {
+  const root = parse(html);
+  for (const label of root.querySelectorAll(".post-content h3")) {
+    const key = txt(label).replace(/[\s:：]/g, "");
+    const value = label.nextElementSibling;
+    if (!value || value.tagName !== "P") continue;
+    if (/^(会場|開催地|場所)$/.test(key)) {
+      const venue = splitVenue(txt(value));
+      if (venue.online) ev.attendanceMode = "online";
+      else if (venue.venueName) {
+        ev.venueName = venue.venueName;
+        if (/Zoom|オンライン|ハイブリッド/i.test(venue.venueName)) ev.attendanceMode = "mixed";
+      }
+    }
+    if (/^(期日|開催日|日時|会期)$/.test(key)) {
+      const range = parseDateRange(txt(value), { refDate });
+      const start = ev.start ?? (ev.dateText ? parseDateRange(ev.dateText, { refDate })?.start : null);
+      if (range && start === range.start) {
+        ev.start = range.start;
+        ev.end = range.end;
+      }
+    }
+  }
 }

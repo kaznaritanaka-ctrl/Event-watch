@@ -336,7 +336,7 @@ export function mapGoogleCalendar(json: unknown, opts: { pageUrl?: string } = {}
         // 0:00 終わりは前日の終わりとして扱う（夜のイベントが翌日まで続いたように見えないように）
         if (t.time === "00:00" && t.date > s.date) {
           end = addDays(t.date, -1);
-          endTime = null;
+          endTime = "24:00";
         }
       }
     }

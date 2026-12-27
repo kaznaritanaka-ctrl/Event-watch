@@ -40,6 +40,77 @@ describe("会場カレンダーの抽出", () => {
   it("ページ送りを見つける", () => {
     expect(findNextPage(fx("gco.html"), "https://www.gco.co.jp/event/")).toBe("https://www.gco.co.jp/event/page/2/");
   });
+
+  it("月別ページでは、head の link rel=next より月の指定を保つ本文のページ送りを選ぶ（グランキューブ大阪）", () => {
+    const html = `<html><head><link rel="next" href="https://www.gco.co.jp/event/page/2/"></head><body>
+      <div class="wp-pagenavi"><span class="current">1</span><a class="page larger" href="https://www.gco.co.jp/event/page/2/?date=202701">2</a>
+      <a class="nextpostslink" rel="next" aria-label="次のページ" href="https://www.gco.co.jp/event/page/2/?date=202701"> </a></div></body></html>`;
+    expect(findNextPage(html, "https://www.gco.co.jp/event/?date=202701")).toBe("https://www.gco.co.jp/event/page/2/?date=202701");
+  });
+
+  it("どのページ送りも月の指定を落とすなら、続きは無いとみなす（愛知県国際展示場）", () => {
+    const html = `<html><body><div class="pager"><a class="next" rel="next" href="https://www.aichiskyexpo.com/ase-event/page/2/">次へ</a></div></body></html>`;
+    expect(findNextPage(html, "https://www.aichiskyexpo.com/ase-event/?ym=202701")).toBeUndefined();
+    expect(findNextPage(html, "https://www.aichiskyexpo.com/ase-event/")).toBe("https://www.aichiskyexpo.com/ase-event/page/2/");
+  });
+
+  it("ページ番号の引数は保たなくてよい", () => {
+    const html = `<html><body><a rel="next" href="/event/index.html?all=all&page=2">次へ</a></body></html>`;
+    expect(findNextPage(html, "https://www.nagoya-u.ac.jp/event/index.html?all=all")).toBe("https://www.nagoya-u.ac.jp/event/index.html?all=all&page=2");
+    expect(findNextPage(html, "https://www.nagoya-u.ac.jp/event/index.html?all=all&page=1")).toBe("https://www.nagoya-u.ac.jp/event/index.html?all=all&page=2");
+  });
+});
+
+describe("日付の部品をつなぐ", () => {
+  it("datePartJoin が配列なら部品の間ごとに使う（名古屋の国際会議の表: 年・開始日・終了日）", () => {
+    const html = `<html><body><table class="c-table">
+      <tr><th>開催年</th><th>開始日</th><th>終了日</th><th>会議名</th><th>会場名</th><th>総参加者数</th></tr>
+      <tr><td>2027</td><td>3/4</td><td>3/6</td><td><a href="https://www.ipsj.or.jp/event/taikai/89/">情報処理学会 第89回全国大会</a></td><td>名城大学 天白キャンパス</td><td>3,000</td></tr>
+      <tr><td>2026</td><td>12/28</td><td>1/5</td><td><a href="https://example.jp/x">年をまたぐ会議</a></td><td>名古屋国際会議場</td><td>100</td></tr>
+    </table></body></html>`;
+    const ev = extractCalendar(html, {
+      mode: "selectors", itemSelector: "table.c-table tr", nameSelector: "td a",
+      datePartSelectors: ["td:nth-child(1)", "td:nth-child(2)", "td:nth-child(3)"], datePartJoin: ["/", "〜"], venueSelector: "td:nth-child(5)",
+    }, { url: "https://www.nagoya-info.jp/convention/calender/general.html", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.venueName])).toEqual([
+      ["情報処理学会 第89回全国大会", "2027-03-04", "2027-03-06", "名城大学 天白キャンパス"],
+      ["年をまたぐ会議", "2026-12-28", "2027-01-05", "名古屋国際会議場"],
+    ]);
+  });
+
+  it("会場を【会場】の後ろから取り出す（福岡観光コンベンションビューロー）", () => {
+    const html = `<html><body><div class="new-tb"><table><tbody>
+      <tr><th>2027年01月15日～01月16日</th><td><a href="https://www.ochisangyo.co.jp/event/">新春アイラブホームフェア2027 in福岡</a><br>【会場】：マリンメッセ福岡Ａ館<br>【主催】：越智産業株式会社</td></tr>
+    </tbody></table></div></body></html>`;
+    const ev = extractCalendar(html, {
+      mode: "selectors", itemSelector: ".new-tb tr", nameSelector: "td a", dateSelector: "th", venueSelector: "td", venuePattern: "【会場】[:：]\\s*([^【]+?)\\s*(?:【|$)",
+    }, { url: "https://www.welcome-fukuoka.or.jp/search_page/convention.php", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.venueName])).toEqual([["新春アイラブホームフェア2027 in福岡", "2027-01-15", "2027-01-16", "マリンメッセ福岡A館"]]);
+  });
+});
+
+describe("題名の末尾の会期", () => {
+  const html = `<html><body><div id="calendar-list"><ul>
+    <li><div class="event-date">2027年08月05日(木)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.jsac.or.jp/~orgmicro/">第44回 合同シンポジウム（2027年8月5日(木)～6日(金)）</a><br>日本大学 理工学部</div></li>
+    <li><div class="event-date">2027年06月04日(金)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.ssocj.jp/event/">第92回有機合成化学協会関東支部シンポジウム（千葉シンポジウム）</a></div></li>
+  </ul></div></body></html>`;
+  const cfg = { mode: "selectors" as const, itemSelector: "#calendar-list li", nameSelector: ".event-title a", dateSelector: ".event-date", categorySelector: ".event-category", rangeFromName: true };
+
+  it("rangeFromName なら題名のかっこから終了日を取り、かっこを題名から除く（日本薬学会）", () => {
+    const ev = extractCalendar(html, cfg, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["第44回 合同シンポジウム", "2027-08-05", "2027-08-06"],
+      ["第92回有機合成化学協会関東支部シンポジウム(千葉シンポジウム)", "2027-06-04", "2027-06-04"],
+    ]);
+  });
+
+  it("rangeFromName が無ければ題名はそのまま", () => {
+    const ev = extractCalendar(html, { ...cfg, rangeFromName: undefined }, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev[0].end).toBe("2027-08-05");
+    expect(ev[0].name).toContain("2027年8月5日");
+  });
 });
 
 describe("月の切り替え", () => {
@@ -257,4 +328,46 @@ describe("月別ページの月", () => {
     expect(keepEventsInMonth(ev, "2027-02").map((e) => e.name)).toEqual(["a"]);
     expect(keepEventsInMonth(ev, "2027-03").map((e) => e.name)).toEqual(["a", "b"]);
   });
+});
+
+it("2ページ目が失敗した場合は収集済みの件数とハッシュを維持する", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { crawlSource } = await import("../src/ingest/crawl");
+  const db = createTestDb();
+  const read = () => db.prepare("SELECT * FROM sources WHERE id='s-gco-calendar'").first<import("../src/db").SourceRow>();
+  const src = (await read())!;
+  const result = await crawlSource({ DB: db, CONTACT_URL: "https://example.org" } as import("../src/env").Env,
+    { ...src, url: "https://example.org/events", config: '{"maxPagesPerMonth":2}' }, {
+      budget: { remaining: 12 }, sleep: async () => {}, allowPartial: true,
+      fetchFn: async input => {
+        const url = String(input);
+        if (url.includes("robots.txt")) return new Response("User-agent: *\\nAllow: /");
+        if (url.includes("page=2")) return new Response("", { status: 500 });
+        return new Response('<html><body><a rel="next" href="?page=2">次へ</a></body></html>');
+      },
+    });
+  expect(result.httpStatus).toBe(500);
+  expect(result.outcome).toBe("error");
+  expect((await read())!.content_hash).toBe(src.content_hash);
+  expect((await read())!.last_count).toBe(src.last_count);
+});
+
+it("薬学会の会場を保存して通常の東京検索で返す", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { loadLookup, storeEvents } = await import("../src/ingest/store");
+  const { searchEvents } = await import("../src/api/search");
+  const db = createTestDb();
+  const src = (await db.prepare("SELECT * FROM sources WHERE id='s-pharm'").first<import("../src/db").SourceRow>())!;
+  const raw = extractCalendar('<div id="calendar-list"><ul><li><div class="event-date">2027年03月25日(木)</div><div class="event-title"><a href="/ev">日本薬学会第147年会（東京）（2027年3月25日(木)～28日(日)）</a><br>東京都八王子市</div></li></ul></div>',
+    JSON.parse(src.config!).calendar, { url:src.url, refDate:"2026-12-28" });
+  expect(raw[0].venueName).toBe("東京都八王子市");
+  await storeEvents(db, src, raw, src.url, await loadLookup(db));
+  const found = await searchEvents(db, {pref:"13", from:"2027-03-28", to:"2027-03-28"});
+  expect(found.items).toHaveLength(1);
+});
+it("計測自動制御学会の会場と終了日を補う", async () => {
+  const { applySocietyDetail } = await import("../src/ingest/extract/calendar");
+  const ev = { name:"学会", start:"2027-01-07", extractor:"html:table" };
+  applySocietyDetail(ev, '<div class="post-content"><h3>会 場</h3><p>東京都およびZoom</p><h3>期 日</h3><p>2027年1月7日～8日</p></div>', "2026-12-28");
+  expect(ev).toMatchObject({end:"2027-01-08", venueName:"東京都およびZoom", attendanceMode:"mixed"});
 });
