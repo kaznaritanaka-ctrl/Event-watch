@@ -1,3 +1,4 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+src:s-welcome-fukuoka
+pages:s-welcome-fukuoka@@4
+raw:https://www.welcome-fukuoka.or.jp/search_page/convention.php@@new-tb
