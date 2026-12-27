@@ -89,6 +89,30 @@ describe("日付の部品をつなぐ", () => {
   });
 });
 
+describe("題名の末尾の会期", () => {
+  const html = `<html><body><div id="calendar-list"><ul>
+    <li><div class="event-date">2027年08月05日(木)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.jsac.or.jp/~orgmicro/">第44回 合同シンポジウム（2027年8月5日(木)～6日(金)）</a><br>日本大学 理工学部</div></li>
+    <li><div class="event-date">2027年06月04日(金)<br><span class="event-category">協賛・後援</span></div>
+      <div class="event-title"><a href="https://www.ssocj.jp/event/">第92回有機合成化学協会関東支部シンポジウム（千葉シンポジウム）</a></div></li>
+  </ul></div></body></html>`;
+  const cfg = { mode: "selectors" as const, itemSelector: "#calendar-list li", nameSelector: ".event-title a", dateSelector: ".event-date", categorySelector: ".event-category", rangeFromName: true };
+
+  it("rangeFromName なら題名のかっこから終了日を取り、かっこを題名から除く（日本薬学会）", () => {
+    const ev = extractCalendar(html, cfg, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["第44回 合同シンポジウム", "2027-08-05", "2027-08-06"],
+      ["第92回有機合成化学協会関東支部シンポジウム(千葉シンポジウム)", "2027-06-04", "2027-06-04"],
+    ]);
+  });
+
+  it("rangeFromName が無ければ題名はそのまま", () => {
+    const ev = extractCalendar(html, { ...cfg, rangeFromName: undefined }, { url: "https://www.pharm.or.jp/events/", refDate: "2026-12-28" });
+    expect(ev[0].end).toBe("2027-08-05");
+    expect(ev[0].name).toContain("2027年8月5日");
+  });
+});
+
 describe("月の切り替え", () => {
   it("月のラベルだけのリンクは催事として拾わない", () => {
     const html = `<html><body><main><ul>
@@ -326,4 +350,24 @@ it("2ページ目が失敗した場合は収集済みの件数とハッシュを
   expect(result.outcome).toBe("error");
   expect((await read())!.content_hash).toBe(src.content_hash);
   expect((await read())!.last_count).toBe(src.last_count);
+});
+
+it("薬学会の会場を保存して通常の東京検索で返す", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { loadLookup, storeEvents } = await import("../src/ingest/store");
+  const { searchEvents } = await import("../src/api/search");
+  const db = createTestDb();
+  const src = (await db.prepare("SELECT * FROM sources WHERE id='s-pharm'").first<import("../src/db").SourceRow>())!;
+  const raw = extractCalendar('<div id="calendar-list"><ul><li><div class="event-date">2027年03月25日(木)</div><div class="event-title"><a href="/ev">日本薬学会第147年会（東京）（2027年3月25日(木)～28日(日)）</a><br>東京都八王子市</div></li></ul></div>',
+    JSON.parse(src.config!).calendar, { url:src.url, refDate:"2026-12-28" });
+  expect(raw[0].venueName).toBe("東京都八王子市");
+  await storeEvents(db, src, raw, src.url, await loadLookup(db));
+  const found = await searchEvents(db, {pref:"13", from:"2027-03-28", to:"2027-03-28"});
+  expect(found.items).toHaveLength(1);
+});
+it("計測自動制御学会の会場と終了日を補う", async () => {
+  const { applySocietyDetail } = await import("../src/ingest/extract/calendar");
+  const ev = { name:"学会", start:"2027-01-07", extractor:"html:table" };
+  applySocietyDetail(ev, '<div class="post-content"><h3>会 場</h3><p>東京都およびZoom</p><h3>期 日</h3><p>2027年1月7日～8日</p></div>', "2026-12-28");
+  expect(ev).toMatchObject({end:"2027-01-08", venueName:"東京都およびZoom", attendanceMode:"mixed"});
 });

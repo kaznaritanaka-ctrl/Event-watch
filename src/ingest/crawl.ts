@@ -8,7 +8,7 @@ import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
-import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
+import { applySocietyDetail, extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
@@ -398,6 +398,18 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   if (allNotModified && !first) meta = { ...meta, httpStatus: 304 };
   // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
   // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
+  if (source.id === "s-sice") {
+    // 一覧が304でも詳細の会期や会場は変化し得る。学会サイト内の行事ページだけを読む。
+    for (const ev of dropLongPast(events, refDate).slice(0, 40)) {
+      if (!ev.url || !ev.url.startsWith("https://www.sice.jp/info/")) continue;
+      if (fetcher.budget.remaining <= 1) throw new BudgetExhaustedError();
+      const detail = await fetcher.get(ev.url);
+      if (!detail.disallowed && detail.body && detail.status === 200) {
+        applySocietyDetail(ev, detail.body, refDate);
+        hashInput += JSON.stringify([ev.url, ev.start, ev.end, ev.venueName, ev.attendanceMode]);
+      }
+    }
+  }
   if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
   return { events, hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
 }
@@ -797,6 +809,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
       /* 無視 */
     }
   }
+  if (source.url === "https://www.sice.jp/info/info_event") return 42;
   return pages.length * (cfg.maxPagesPerMonth ?? 1) + origins.size;
 }
 

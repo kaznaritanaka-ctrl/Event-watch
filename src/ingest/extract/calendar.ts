@@ -1,3 +1,4 @@
+import { PREFS } from "../../lib/prefs";
 // 会場の催事カレンダー（HTML）を読む。LLM を使わず、次の 2 つの方法で読む。
 //   table  : 見出し行に「開催日」「催事名」などがある表を列の対応づけで読む
 //   blocks : 日付と題名のリンクを含む繰り返しの塊を探す
@@ -20,6 +21,11 @@ export interface CalendarConfig {
   categorySelector?: string;
   /** 題名から取り除く文字列（正規表現） */
   stripFromName?: string;
+  /**
+   * selectors モード: 題名の末尾のかっこに会期全体（「（2027年8月5日(木)～6日(金)）」）があれば、そこから終了日を取り、
+   * かっこを題名から除く（日本薬学会の学術集会カレンダー。日付の欄は開始日しか無い）
+   */
+  rangeFromName?: boolean;
   /** 催事ページの URL がこの正規表現に合うものだけを残す（トップページのお知らせを除くなど） */
   linkPattern?: string;
   /** 催事ページの URL がこの正規表現に合うものを除く（同じ一覧に並ぶお知らせの記事など） */
@@ -428,15 +434,31 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
     const dateText = attrDate || partsText || (cfg.datePrevSibling && !cfg.dateSelector ? dateTextOf(dateRoot, dctx) : "") || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
-    const range = parseDateRange(dateText, dctx);
+    let range = parseDateRange(dateText, dctx);
     if (!range) continue;
+    let finalName = name;
+    if (cfg.rangeFromName) {
+      const m = name.match(/^(.*?)\s*[（(]([^（）()]*\d{1,2}\s*月\s*\d{1,2}\s*日[^（）()]*(?:\([^()]*\)[^（）()]*)*)[）)]\s*$/);
+      const inName = m ? parseDateRange(m[2], dctx) : null;
+      if (m && inName && inName.start === range.start && m[1]) {
+        if (inName.end > range.end) range = { ...range, end: inName.end };
+        finalName = m[1];
+      }
+    }
     const link = cfg.linkSelector
       ? item.querySelector(cfg.linkSelector)
       : (nameEl?.querySelector("a") ?? (nameEl?.closest("a") as HTMLElement | null) ?? (item.tagName === "A" ? item : item.querySelector("a[href^=http]") ?? item.querySelector("a")));
     const venueEl = cfg.venueSelector ? item.querySelector(cfg.venueSelector) : null;
-    const venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
+    let venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
+    if (cfg.rangeFromName && !venue) {
+      // 薬学会ではリンク直後のテキストが開催場所。題名は末尾が明示的な地名の場合だけ使う。
+      const label = finalName.match(/[（(]([^（）()]+)[）)]$/)?.[1];
+      const fallback = label && PREFS.some(p => p.name === label || p.short === label) ? label : "";
+      const detail = textWithout(item.querySelector(".event-title"), [nameEl]);
+      venue = splitVenue(detail || fallback);
+    }
     const ev: RawEvent = {
-      name,
+      name: finalName,
       dateText,
       start: range.start,
       end: range.end,
@@ -475,6 +497,15 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   else {
     events = extractTables(root, ctx);
     if (events.length === 0) events = extractBlocks(root, ctx);
+  }
+  if (ctx.url.startsWith("https://www.rsj.or.jp/event/acrsj/")) {
+    const table = root.querySelector("table");
+    const location = table?.querySelectorAll("tr").find(row => txt(row.querySelector("th")).includes("開催地"));
+    const place = location && txt(location.querySelector("td"));
+    const dates = table && parseDateRange(txt(table.querySelector("td")), { refDate: ctx.refDate });
+    if (place && dates) for (const ev of events) {
+      if (ev.start === dates.start || (!ev.start && ev.dateText && parseDateRange(ev.dateText, { refDate: ctx.refDate })?.start === dates.start)) ev.venueName = place;
+    }
   }
   if (cfg.linkPattern) {
     const re = new RegExp(cfg.linkPattern);
@@ -575,4 +606,29 @@ export function findNextPage(html: string, baseUrl: string): string | undefined 
     const next = new URL(c);
     return filters.every(([k, v]) => next.searchParams.get(k) === v);
   });
+}
+
+export function applySocietyDetail(ev: RawEvent, html: string, refDate: string) {
+  const root = parse(html);
+  for (const label of root.querySelectorAll(".post-content h3")) {
+    const key = txt(label).replace(/[\s:：]/g, "");
+    const value = label.nextElementSibling;
+    if (!value || value.tagName !== "P") continue;
+    if (/^(会場|開催地|場所)$/.test(key)) {
+      const venue = splitVenue(txt(value));
+      if (venue.online) ev.attendanceMode = "online";
+      else if (venue.venueName) {
+        ev.venueName = venue.venueName;
+        if (/Zoom|オンライン|ハイブリッド/i.test(venue.venueName)) ev.attendanceMode = "mixed";
+      }
+    }
+    if (/^(期日|開催日|日時|会期)$/.test(key)) {
+      const range = parseDateRange(txt(value), { refDate });
+      const start = ev.start ?? (ev.dateText ? parseDateRange(ev.dateText, { refDate })?.start : null);
+      if (range && start === range.start) {
+        ev.start = range.start;
+        ev.end = range.end;
+      }
+    }
+  }
 }
