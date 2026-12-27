@@ -1,3 +1,4 @@
+import { addDays } from "../lib/time";
 // API の出力形式（自前の JSON、エージェント向けの要約、schema.org の JSON-LD）。
 import type { EventWithVenue } from "./search";
 import { genreById } from "../ingest/classify";
@@ -7,6 +8,7 @@ export function isoStart(e: EventWithVenue): string {
   return e.start_time ? `${e.start_date}T${e.start_time}:00+09:00` : e.start_date;
 }
 export function isoEnd(e: EventWithVenue): string {
+  if (e.end_time === "24:00") return addDays(e.end_date, 1) + "T00:00:00+09:00";
   return e.end_time ? `${e.end_date}T${e.end_time}:00+09:00` : e.end_date;
 }
 
@@ -137,7 +139,7 @@ export function googleCalendarUrl(e: EventWithVenue): string {
   let dates: string;
   if (e.start_time) {
     const st = `${fmt(e.start_date)}T${e.start_time.replace(":", "")}00`;
-    const et = `${fmt(e.end_date)}T${(e.end_time ?? e.start_time).replace(":", "")}00`;
+    const et = e.end_time === "24:00" ? `${fmt(addDays(e.end_date, 1))}T000000` : `${fmt(e.end_date)}T${(e.end_time ?? e.start_time).replace(":", "")}00`;
     dates = `${st}/${et}`;
   } else {
     const d = new Date(e.end_date + "T00:00:00Z");

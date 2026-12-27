@@ -64,8 +64,9 @@ export function buildIcal(events: EventWithVenue[], opts: IcalOptions): string {
     lines.push(`SEQUENCE:${e.sequence}`);
     if (e.start_time && (opts.mode !== "first_day" || e.start_date === e.end_date)) {
       lines.push(`DTSTART;TZID=Asia/Tokyo:${e.start_date.replace(/-/g, "")}T${e.start_time.replace(":", "")}00`);
-      const et = e.end_time ?? e.start_time;
-      lines.push(`DTEND;TZID=Asia/Tokyo:${endDate.replace(/-/g, "")}T${et.replace(":", "")}00`);
+      const midnight = e.end_time === "24:00";
+      const et = midnight ? "00:00" : e.end_time ?? e.start_time;
+      lines.push(`DTEND;TZID=Asia/Tokyo:${(midnight ? addDays(endDate, 1) : endDate).replace(/-/g, "")}T${et.replace(":", "")}00`);
     } else {
       lines.push(`DTSTART;VALUE=DATE:${e.start_date.replace(/-/g, "")}`);
       lines.push(`DTEND;VALUE=DATE:${addDays(endDate, 1).replace(/-/g, "")}`);

@@ -25,4 +25,6 @@ jobs:
       - env:
           # 「connpass:」の行だけが使う（API の応答の件数を確かめる調査用）
           CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          # 「gcal:」の行だけが使う（パシフィコ横浜の Google カレンダー API）
+          GOOGLE_CALENDAR_API_KEY: ${{ secrets.GOOGLE_CALENDAR_API_KEY }}
         run: PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts scripts/probe-urls.txt
