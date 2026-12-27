@@ -117,6 +117,13 @@ describe("ウォッチ token の再発行", () => {
 });
 
 describe("共同検索の実行", () => {
+  it("エージェントが検索の位置引数と紹介の必須引数を発見できる", async () => {
+    const list: any = await (await rpc({ jsonrpc: "2.0", id: 10, method: "tools/list" })).json();
+    const schema = (name: string) => list.result.tools.find((t: any) => t.name === name).inputSchema;
+    expect(schema("search_events").properties).toMatchObject({ near: { type: "string" }, radius_km: { type: "number" } });
+    expect(schema("get_share_packet").required).toEqual(["id"]);
+  });
+
   it("時刻がない場合は終日と断定しない", async () => {
     await db.prepare("UPDATE events SET start_time=NULL, end_time=NULL WHERE id='ev1'").run();
     expect(await (await call("/v1/events/ev1/share.txt")).text()).toContain("開催時刻未確認");
@@ -147,5 +154,17 @@ describe("共同検索の実行", () => {
     const last = await query(first.next_cursor);
     expect(last.items.map((i: any) => i.id)).toEqual(["loc135", "loc136"]);
     expect(last.next_cursor).toBeNull();
+
+    const id = first.items[0].id;
+    const invoke = async (name: string, args: object) => {
+      const response: any = await (await rpc({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name, arguments: args } })).json();
+      expect(response.result.isError).toBe(false);
+      return response.result;
+    };
+    const packet = await invoke("get_share_packet", { id });
+    expect(packet.content[0].text).toContain(`/v1/events/${id}.ics`);
+    const calendar = await invoke("get_ics", { ids: [id] });
+    expect(calendar.structuredContent.ics).toContain("BEGIN:VEVENT");
+    expect(calendar.structuredContent.missing).toEqual([]);
   });
 });
