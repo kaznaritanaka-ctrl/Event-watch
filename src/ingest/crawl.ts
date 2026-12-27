@@ -9,7 +9,7 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapAtcEvents } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -212,6 +212,41 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       }
     }
     return { events, hashInput, pageUrl: source.url };
+  }
+
+  if (source.kind === "atc") {
+    // ATC 公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）。トップページのイベント欄に
+    // 載らない催事も全件返るため、従来の html ソース（s-atc）と併存させる（2026-12-28 に構造を確認）
+    const maxPages = cfg.maxPages ?? 5;
+    const seen = new Set<string>();
+    let received = 0;
+    for (let page = 1; page <= maxPages; page++) {
+      const u = new URL(source.url);
+      if (page > 1) u.searchParams.set("page", String(page));
+      const r = await fetcher.get(u.toString(), undefined, "application/json");
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body || r.status >= 400) throw new HttpStatusError(r.status, r.retryAfterSec);
+      const json = JSON.parse(r.body);
+      const rows = Array.isArray(json) ? json : json?.events;
+      if (!Array.isArray(rows)) throw new Error("ATC API: events がありません");
+      const signature = JSON.stringify(rows);
+      if ((json.page != null && Number(json.page) !== page) || seen.has(signature)) {
+        throw new Error("ATC API: ページが進みません " + page);
+      }
+      seen.add(signature);
+      received += rows.length;
+      hashInput += r.body;
+      events.push(...mapAtcEvents(json));
+      if (!json.has_more) {
+        if (received < Number(json.total)) throw new Error("ATC API: 総件数に未達");
+        return { events, hashInput, pageUrl: source.url, pagesRead: page };
+      }
+      if (page === maxPages) {
+        u.searchParams.set("page", String(page + 1));
+        return { events, hashInput, pageUrl: source.url, pagesRead: page, unreadNextPage: u.toString() };
+      }
+    }
+    throw new Error("ATC API: maxPages が不正です");
   }
 
   // html / ics / rss
@@ -421,6 +456,11 @@ export async function crawlSource(
   let health: SourceHealth | null = null;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
+    if (source.kind === "atc" && r.unreadNextPage) {
+      health = await measureHealth(env.DB, source, cfg, r, jstDate());
+      await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
+      throw new Error("ATC API: page_capped（未取得ページあり）");
+    }
     if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
     if (r.truncated) console.warn(JSON.stringify({ alert: "crawl_truncated", source: source.id, extracted: r.events.length }));
     movedTo = r.movedTo ?? null;
@@ -684,6 +724,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  if (source.kind === "atc") return (cfg.maxPages ?? 5) + 1;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
   const origins = new Set<string>();
   for (const u of pages) {
