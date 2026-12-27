@@ -1,6 +1,9 @@
 #quiet
-raw:https://www.gco.co.jp/event/?date=202701@@pagination
-raw:https://www.aichiskyexpo.com/ase-event/?ym=202701@@pagination
-raw:https://www.krp.co.jp/events/@@ager
-raw:https://www.kyoto-u.ac.jp/ja/event@@pager
-raw:https://www.iee.jp/event/list/@@page
+raw:https://www.gco.co.jp/event/page/3/?date=202701@@pagination
+raw:https://www.gco.co.jp/event/?date=202702@@pagination
+raw:https://www.gco.co.jp/event/?date=202703@@pagination
+raw:https://www.gco.co.jp/event/@@pagination
+raw:https://www.aichiskyexpo.com/ase-event/page/2/?ym=202701@@ym=
+raw:https://www.aichiskyexpo.com/ase-event/?ym=202612@@pagination
+raw:https://www.kyoto-u.ac.jp/ja/event?page=1@@pager
+raw:https://www.krp.co.jp/events/@@sw-Pager
