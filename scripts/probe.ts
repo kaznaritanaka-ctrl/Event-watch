@@ -132,7 +132,8 @@ for (const arg of args) {
   if (arg === "health-summary") {
     const res = await fetch("https://event.ai-investment-research.net/v1/sources", { headers: { "User-Agent": UA } });
     const j: any = await res.json();
-    const list: any[] = j.sources ?? j;
+    const list: any[] = j.items ?? j.sources ?? [];
+    console.log("summary", JSON.stringify(j.summary));
     console.log("===== health-summary keys", Object.keys(j).join(","), "total", list.length);
     for (const s of list) {
       const h = s.health;
