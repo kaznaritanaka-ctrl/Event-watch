@@ -1,3 +1,7 @@
+import { createTestDb } from "../scripts/sqlite-d1";
+import type { Env } from "../src/env";
+import type { SourceRow } from "../src/db";
+import { crawlSource } from "../src/ingest/crawl";
 // STUDIO CMS 公開検索 API（マリンメッセ福岡・福岡国際会議場）の読み取り。
 // 日付は「年の無いフリーテキスト」が本体なので、年の推定（曜日照合）まで含めて固定する
 import { describe, it, expect } from "vitest";
@@ -75,10 +79,11 @@ describe("mapStudioEvents", () => {
       ev("対象外の施設", CENTER, "福岡国際センター", "1.15(金)"),
     ];
     const out = mapStudioEvents(json, { facilityUids: [A, B], refDate: REF });
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ name: "AI・DX総合展 2027 冬 福岡", start: "2027-02-16", end: "2027-02-18", hall: "マリンメッセA館", url: "https://example.com/event", extractor: "studio-api", externalId: "studio:AI・DX総合展 2027 冬 福岡" });
+    expect(out).toHaveLength(3);
+    expect(out[0]).toMatchObject({ name: "AI・DX総合展 2027 冬 福岡", start: "2027-02-16", end: "2027-02-16", hall: "マリンメッセA館", url: "https://example.com/event", extractor: "studio-api", externalId: "studio:AI・DX総合展 2027 冬 福岡" });
     expect(out[0].hints).toEqual(["展示会等"]);
-    expect(out[1].hall).toBe("マリンメッセB館");
+    expect(out[1].start).toBe("2027-02-18");
+    expect(out[2].hall).toBe("マリンメッセB館");
   });
   it("単一施設のソースではホールに入れない", () => {
     const out = mapStudioEvents([ev("学会", ICC, "福岡国際会議場", "3.27(土) 16:00～")], { facilityUids: [ICC], refDate: REF });
@@ -91,4 +96,33 @@ describe("mapStudioEvents", () => {
     expect(mapStudioEvents([doc("x", { zu0OnEpi: [ref(A, "マリンメッセA館")] })], { facilityUids: [A], refDate: REF })).toEqual([]);
     expect(mapStudioEvents([ev("日付なし", A, "マリンメッセA館", "未定")], { facilityUids: [A], refDate: REF })).toEqual([]);
   });
+});
+it("年付き・実在日・年越しを検証する", () => {
+  expect(parseStudioDateText("2027.02.16(火)", REF)?.start).toBe("2027-02-16");
+  expect(parseStudioDateText("2.30(火)", REF)).toBeNull();
+  expect(parseStudioDateText("2027.02.29", REF)).toBeNull();
+  expect(parseStudioDateText("2028.02.29", REF)?.start).toBe("2028-02-29");
+  expect(parseStudioDateText("12.31(木)〜1.2(土)", REF)?.end).toBe("2027-01-02");
+});
+
+it("途中の HTTP 失敗では前回の収集結果を更新しない", async () => {
+  const db = createTestDb();
+  const id = "s-marinemesse-fukuoka";
+  const read = async () => (await db.prepare("SELECT * FROM sources WHERE id=?1").bind(id).first<SourceRow>())!;
+  const src = await read();
+  let calls = 0;
+  const result = await crawlSource({ DB: db, CONTACT_URL: "https://example.org" } as Env, src, {
+    budget: { remaining: 20 }, sleep: async () => {}, allowPartial: true,
+    fetchFn: async input => {
+      const url = String(input);
+      if (url.includes("robots.txt")) return new Response("User-agent: *\nAllow: /");
+      if (++calls > 1) return new Response("", { status: 500 });
+      return Response.json(Array.from({length:500}, (_, i) => ({document: { name: String(i) }})));
+    },
+  });
+  expect(result.httpStatus).toBe(500);
+  expect(result.outcome).toBe("error");
+  const saved = await read();
+  expect(saved.content_hash).toBe(src.content_hash);
+  expect(saved.last_count).toBe(src.last_count);
 });

@@ -71,6 +71,60 @@ export function mapConnpass(json: unknown): RawEvent[] {
   return out;
 }
 
+/** ATC（大阪南港）公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）の応答を読む */
+export function mapAtcEvents(json: unknown): RawEvent[] {
+  const rows = Array.isArray(json) ? json : (json as any)?.events;
+  if (!Array.isArray(rows)) return [];
+  const out: RawEvent[] = [];
+  const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  for (const e of rows as any[]) {
+    const start = ymd(e?.date_ymd);
+    if (!e?.title || !start) continue;
+    const end = ymd(e?.end_ymd);
+    const dates = Array.isArray(e.all_dates) ? [...new Set<string>(e.all_dates.filter((d: unknown) => ymd(d)))].sort() : [];
+    const spans: { start: string; end: string }[] = [];
+    for (const day of dates) {
+      const last = spans[spans.length - 1];
+      if (last && Date.parse(day) - Date.parse(last.end) === 86400000) last.end = day;
+      else spans.push({ start: day, end: day });
+    }
+    if (!spans.length) spans.push({ start, end: end && end >= start ? end : start });
+    const hours = typeof e.time_text === "string" ? e.time_text.normalize("NFKC") : "";
+    const time = hours.match(/(\d{1,2}):(\d{2})\s*[～~〜-]\s*(\d{1,2}):(\d{2})/);
+    const closing = hours.match(/最終日(?:は|のみ)?\s*(\d{1,2}):(\d{2})\s*まで/);
+    const pad = (s: string) => s.padStart(2, "0");
+    const fee = typeof e.fee === "string" ? e.fee.normalize("NFKC").replace(/[,\s]/g, "") : "";
+    const paid = /[1-9]\d*円|有料/.test(fee);
+    const free = /無料|(?:^|[^\d])0円/.test(fee);
+    const final = spans[spans.length - 1];
+    if (closing && final.start !== final.end) {
+      const day = final.end;
+      final.end = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
+      spans.push({ start: day, end: day });
+    }
+    const location = e.location ? cleanText(e.location) : "";
+    // 連続する開催日ごとに独立した検索・カレンダー用のレコードを作る。
+    for (const span of spans) out.push({
+      name: cleanText(e.title),
+      ...span,
+      startTime: time ? `${pad(time[1])}:${time[2]}` : null,
+      endTime: closing && span === spans[spans.length - 1] ? `${pad(closing[1])}:${closing[2]}` : time ? `${pad(time[3])}:${time[4]}` : null,
+      url: e.url || undefined,
+      // 出典は API の URL ではなくイベントページそのもの
+      sourceUrl: e.url || undefined,
+      // location は短いもの（ホール名など）だけホールとして持つ。長い説明文は落とす
+      hall: location && location.length <= 40 ? location : undefined,
+      admission: free && paid ? "unknown" : free ? "free" : paid ? "paid" : "unknown",
+      status: typeof e.status === "string" && e.status.includes("中止") ? "cancelled" : typeof e.status === "string" && e.status.includes("延期") ? "postponed" : undefined,
+      externalId: e.id != null ? `atc:${e.id}` : undefined,
+      attendanceMode: "offline",
+      extractor: "atc-api",
+    });
+  }
+  return out;
+}
+
+
 /** STUDIO CMS の型付き値（stringValue 等）を素の値に戻す。参照は { __uid, __title } に畳む */
 function unwrapStudio(v: any): any {
   if (v === null || typeof v !== "object") return v;
@@ -121,45 +175,52 @@ function inferStudioYear(month: number, day: number, weekday: string | null, ref
   return years[0] ?? refY;
 }
 
-/**
- * マリンメッセ福岡・福岡国際会議場（STUDIO CMS）の日付テキストを読む。
- * 日付は「2.16(火) 10:00～17:00<br>2.17(水) …」のようなフリーテキストで、年が無い。
- * 年は曜日との照合で推定する（曜日併記が検証に使える）。ドット欠落（「1022(金)」）も拾う。
- */
-export function parseStudioDateText(text: string, refDate: string): { start: string; end: string; startTime: string | null; endTime: string | null } | null {
-  const plain = cleanText(String(text ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " "));
-  type Tok = { month: number; day: number; weekday: string | null };
-  const toks: Tok[] = [];
-  const re = /(\d{1,2})[.．](\d{1,2})(?:\s*[（(]([日月火水木金土])[)）])?|(\d{1,2})(\d{2})[（(]([日月火水木金土])[)）]/g;
-  for (const m of plain.matchAll(re)) {
-    if (m[1] !== undefined) toks.push({ month: Number(m[1]), day: Number(m[2]), weekday: m[3] ?? null });
-    else toks.push({ month: Number(m[4]), day: Number(m[5]), weekday: m[6] ?? null });
-  }
-  if (!toks.length) return null;
-  let year = inferStudioYear(toks[0].month, toks[0].day, toks[0].weekday, refDate);
-  const dates: string[] = [];
-  for (const t of toks) {
-    let ds = `${year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`;
-    if (dates.length && ds < dates[dates.length - 1]) {
-      year += 1; // 12.31 → 1.2 のような年またぎ
-      ds = `${year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`;
-    }
-    dates.push(ds);
-  }
-  const times = [...plain.matchAll(/(\d{1,2}):(\d{2})/g)].map((m) => `${m[1].padStart(2, "0")}:${m[2]}`);
-  return {
-    start: dates[0],
-    end: dates[dates.length - 1],
-    startTime: times[0] ?? null,
-    endTime: times.length > 1 ? times[times.length - 1] : null,
-  };
+
+function realDay(date: string): boolean {
+  const t = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === date;
 }
 
-/**
- * STUDIO CMS の公開検索 API（api.cms.studiodesignapp.com/v2/search）の応答を読む。
- * 全施設の文書が 1 つのスキーマに同居するので、施設の参照 UID で振り分ける。
- * 日付は構造化フィールドが無く、表示テキスト＋年の推定で復元する（parseStudioDateText）。
- */
+type Session = { start: string; end: string; startTime: string | null; endTime: string | null };
+
+function appendSession(out: Session[], day: Session, range = false) {
+  const last = out[out.length - 1];
+  if (last && range) {
+    last.end = day.end;
+    last.startTime ??= day.startTime;
+    last.endTime = day.endTime ?? last.endTime;
+  } else if (last && Date.parse(day.start) - Date.parse(last.end) === 86400000 &&
+      last.startTime === day.startTime && last.endTime === day.endTime) {
+    last.end = day.end;
+  } else out.push(day);
+}
+
+// 明示的な期間と開催日の列挙を区別する。時刻の異なる日は別枠にする。
+export function parseStudioSessions(text: string, refDate: string): Session[] {
+  const plain = cleanText(text.replace(/<[^>]+>/g, " ")).normalize("NFKC");
+  const matches = [...plain.matchAll(/(?<!\d)(?:(?:(\d{4})[./])?(\d{1,2})[./](\d{1,2})(?!\d)(?:\s*\(([日月火水木金土])\))?|(\d{1,2})(\d{2})\(([日月火水木金土])\))/g)];
+  const out: Session[] = [];
+  let year = 0, previous = "", range = false;
+  for (const [i, m] of matches.entries()) {
+    const month = Number(m[2] ?? m[5]), day = Number(m[3] ?? m[6]);
+    if (m[1]) year = Number(m[1]);
+    else if (!i) year = inferStudioYear(month, day, m[4] ?? m[7] ?? null, refDate);
+    else if (month === 1 && previous.slice(5, 7) === "12") year++;
+    const date = [year, String(month).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
+    if (!realDay(date) || date < previous) return [];
+    const between = plain.slice(m.index! + m[0].length, matches[i + 1]?.index);
+    const times = [...between.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)/g)].map(t => t[0].padStart(5, "0"));
+    appendSession(out, { start: date, end: date, startTime: times[0] ?? null, endTime: times[1] ?? null }, range);
+    range = /^[\s~〜\-–—]+$/.test(between) && /[~〜\-–—]/.test(between);
+    previous = date;
+  }
+  return out;
+}
+
+export function parseStudioDateText(text: string, refDate: string): Session | null {
+  return parseStudioSessions(text, refDate)[0] ?? null;
+}
+
 export function mapStudioEvents(json: unknown, opts: { facilityUids: string[]; refDate: string }): RawEvent[] {
   if (!Array.isArray(json)) return [];
   const out: RawEvent[] = [];
@@ -169,11 +230,11 @@ export function mapStudioEvents(json: unknown, opts: { facilityUids: string[]; r
     if (!f || typeof f.title !== "string" || !f.title) continue;
     const facRaw = Array.isArray(f.zu0OnEpi) ? f.zu0OnEpi[0] : f.zu0OnEpi;
     if (!facRaw?.__uid || !opts.facilityUids.includes(facRaw.__uid)) continue;
-    const dates = parseStudioDateText(typeof f.RIeOyB9L === "string" ? f.RIeOyB9L : "", opts.refDate);
-    if (!dates) continue;
+    const sessions = parseStudioSessions(typeof f.RIeOyB9L === "string" ? f.RIeOyB9L : "", opts.refDate);
+    if (!sessions.length) continue;
     const genreRaw = Array.isArray(f.tZdl9ryM) ? f.tZdl9ryM[0] : f.tZdl9ryM;
     const url = typeof f.TyvtSOey === "string" && /^https?:\/\//.test(f.TyvtSOey) ? f.TyvtSOey : undefined;
-    out.push({
+    for (const dates of sessions) out.push({
       name: cleanText(f.title),
       start: dates.start,
       end: dates.end,
