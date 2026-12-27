@@ -25,6 +25,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   "html:selectors": 0.75,
   "html:daylist": 0.75,
   "json:list": 0.8,
+  // アクセスサッポロの月別ページ埋め込みデータ（会場自身のシステムが出す構造化データ）
+  axes: 0.8,
   "html:blocks": 0.65,
   rss: 0.5,
 };

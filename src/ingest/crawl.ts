@@ -9,7 +9,7 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapAxesCalendar } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
@@ -211,6 +211,27 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         if (returned < 100 || (typeof json?.results_available === "number" && (page + 1) * 100 >= json.results_available)) break;
       }
     }
+    return { events, hashInput, pageUrl: source.url };
+  }
+
+  if (source.kind === "axes") {
+    // アクセスサッポロ: 月別ページの script 埋め込みデータ（this.events[N]）を読む。
+    // 月またぎの会期を復元するため、前月〜2 か月先の 4 ページ分をまとめて id で名寄せする
+    const [ry, rm] = refDate.split("-").map(Number);
+    const bodies: string[] = [];
+    for (let off = -1; off <= 2; off++) {
+      const t = new Date(Date.UTC(ry, rm - 1 + off, 1));
+      const u = `${source.url}?input[year]=${t.getUTCFullYear()}&input[month]=${t.getUTCMonth() + 1}`;
+      const r = await fetcher.get(u, undefined, "text/html");
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body) {
+        if (bodies.length === 0) throw new Error(`アクセスサッポロ HTTP ${r.status}`);
+        continue;
+      }
+      hashInput += r.body;
+      bodies.push(r.body);
+    }
+    events.push(...mapAxesCalendar(bodies));
     return { events, hashInput, pageUrl: source.url };
   }
 
@@ -684,6 +705,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "sitemap") return (cfg.sitemap?.maxPagesPerRun ?? 15) + 2;
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
+  if (source.kind === "axes") return 5;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
   const origins = new Set<string>();
   for (const u of pages) {

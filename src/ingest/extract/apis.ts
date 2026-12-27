@@ -70,3 +70,51 @@ export function mapConnpass(json: unknown): RawEvent[] {
   }
   return out;
 }
+
+/**
+ * アクセスサッポロの月別カレンダーページを読む。
+ * イベントデータはページ内の script に this.events[N].id / .day / .title として
+ * サーバー側で埋め込まれている（描画なしに読める）。複数日イベントは日ごとに
+ * 1 エントリで、月をまたぐ場合は前後月のページに同じ id で分かれて載るため、
+ * 複数ページ分を id でまとめて開始日〜終了日を復元する。
+ */
+export function mapAxesCalendar(pages: string[]): RawEvent[] {
+  type Partial = { title: string; dates: Set<string> };
+  const byId = new Map<string, Partial>();
+  for (const html of pages) {
+    const year = html.match(/this\.year = '(\d{4})'/)?.[1];
+    const month = html.match(/this\.month = '(\d{1,2})'/)?.[1];
+    if (!year || !month) continue;
+    const mm = month.padStart(2, "0");
+    const fields = new Map<string, { id?: string; day?: string; title?: string }>();
+    for (const m of html.matchAll(/this\.events\[(\d+)\]\.(id|day|title) = '([^']*)'/g)) {
+      const row = fields.get(m[1]) ?? {};
+      (row as any)[m[2]] = m[3];
+      fields.set(m[1], row);
+    }
+    for (const row of fields.values()) {
+      if (!row.id || !row.day || !row.title) continue;
+      const day = Number(row.day);
+      if (!Number.isInteger(day) || day < 1 || day > 31) continue;
+      const date = `${year}-${mm}-${String(day).padStart(2, "0")}`;
+      const cur = byId.get(row.id) ?? { title: row.title, dates: new Set<string>() };
+      cur.dates.add(date);
+      byId.set(row.id, cur);
+    }
+  }
+  const out: RawEvent[] = [];
+  for (const [id, p] of byId) {
+    const dates = [...p.dates].sort();
+    if (!dates.length) continue;
+    out.push({
+      name: cleanText(p.title),
+      start: dates[0],
+      end: dates[dates.length - 1],
+      url: `https://www.axes.or.jp/event_calendar/event_detail.php?input[event_id]=${encodeURIComponent(id)}`,
+      externalId: `axes:${id}`,
+      attendanceMode: "offline",
+      extractor: "axes",
+    });
+  }
+  return out;
+}
