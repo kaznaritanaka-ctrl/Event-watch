@@ -1,7 +1,7 @@
 // 会場ページの構造を調べる（パーサー作成用）。HTML の骨組み（タグ・class・短い文字列）と抽出結果をログに出す。
 //   npx tsx scripts/probe.ts <url> [...]
 import { parse, HTMLElement } from "node-html-parser";
-import { extractCalendar } from "../src/ingest/extract/calendar";
+import { extractCalendar, findNextPage } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
 import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
@@ -91,6 +91,36 @@ const args = process.argv.slice(2).flatMap((a) =>
   a.endsWith(".txt") ? readFileSync(a, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [a],
 );
 for (const arg of args) {
+  // 「pages:<ソースID>@@N」は 1 ページ目から次のページを N ページまでたどり、ページごとの件数と日付の幅を出す（ページ送りの上限を決める調査用）
+  if (arg.startsWith("pages:")) {
+    const [id, nStr] = arg.slice(6).split("@@");
+    const src = (JSON.parse(readFileSync("data/sources.json", "utf8")).sources as any[]).find((x) => x.id === id);
+    if (!src) { console.log(`===== pages:${id} が見つからない`); continue; }
+    const cfg = src.config ?? {};
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    for (const start of monthPages(cfg, src.url, today)) {
+      let url: string | undefined = start;
+      const seen = new Set<string>();
+      for (let p = 1; url && p <= Number(nStr ?? 5) && !seen.has(url); p++) {
+        seen.add(url);
+        try {
+          const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
+          const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: today });
+          const starts = ev.map((e) => e.start ?? "").filter(Boolean).sort();
+          const ends = ev.map((e) => e.end ?? e.start ?? "").filter(Boolean).sort();
+          const future = ev.filter((e) => (e.end ?? e.start ?? "") >= today).length;
+          console.log(`===== pages:${id} p${p} ${url} (HTTP ${status}) ${ev.length} 件（これから ${future}）${starts[0] ?? "-"} 〜 ${ends[ends.length - 1] ?? "-"}`);
+          const next = findNextPage(html, url);
+          url = next && next !== url ? next : undefined;
+        } catch (e) {
+          console.log(`===== pages:${id} ${url} 取得失敗: ${(e as Error).message}`);
+          url = undefined;
+        }
+      }
+      if (url) console.log(`  まだ続きがある: ${url}`);
+    }
+    continue;
+  }
   if (arg.startsWith("src:")) {
     await probeSource(arg.slice(4));
     continue;
