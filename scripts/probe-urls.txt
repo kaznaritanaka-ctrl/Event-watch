@@ -1,7 +1,2 @@
 #quiet
-src:s-nagoya-convention
-raw:https://www.nagoya-info.jp/robots.txt
-raw:https://www.welcome-fukuoka.or.jp/search_page/convention.php@@<table
-raw:https://www.welcome-fukuoka.or.jp/robots.txt
-raw:https://www.bellesalle.co.jp/robots.txt
-raw:https://businesseventstokyo.org/robots.txt
+raw:https://www.nagoya-info.jp/convention/calender/general.html@@TechGALA
