@@ -1,3 +1,9 @@
+import { crawlSource } from "../src/ingest/crawl";
+import type { Env } from "../src/env";
+import { createTestDb } from "../scripts/sqlite-d1";
+import { loadLookup, storeEvents } from "../src/ingest/store";
+import { searchEvents } from "../src/api/search";
+import type { SourceRow } from "../src/db";
 import { describe, expect, it } from "vitest";
 import { mapAtcEvents } from "../src/ingest/extract/apis";
 
@@ -65,11 +71,12 @@ const RESPONSE = {
 describe("mapAtcEvents", () => {
   it("公式 API の応答を RawEvent に変換する", () => {
     const ev = mapAtcEvents(RESPONSE);
-    expect(ev).toHaveLength(3);
+    expect(ev).toHaveLength(5);
     const okinawa = ev[0];
     expect(okinawa.name).toBe("沖縄物産展 美ら島市場");
     expect(okinawa.start).toBe("2027-01-28");
-    expect(okinawa.end).toBe("2027-02-03");
+    expect(okinawa.end).toBe("2027-02-02");
+    expect(ev[1]).toMatchObject({ start: "2027-02-03", end: "2027-02-03", endTime: "16:00" });
     expect(okinawa.startTime).toBe("11:00");
     expect(okinawa.endTime).toBe("19:00");
     expect(okinawa.hall).toContain("ハーバーアトリウム");
@@ -80,24 +87,69 @@ describe("mapAtcEvents", () => {
     expect(okinawa.attendanceMode).toBe("offline");
   });
 
-  it("飛び日開催は end_ymd で最終日までを取る（最初の連続期間で切らない）", () => {
-    const pla = mapAtcEvents(RESPONSE)[1];
+  it("休催日をまたがずに分割する", () => {
+    const pla = mapAtcEvents(RESPONSE)[2];
     expect(pla.start).toBe("2027-01-01");
-    expect(pla.end).toBe("2027-01-11");
+    expect(pla.end).toBe("2027-01-04");
+    expect(mapAtcEvents(RESPONSE)[3]).toMatchObject({ start: "2027-01-09", end: "2027-01-11" });
     expect(pla.admission).toBe("paid");
     expect(pla.hall).toBe("ATCホール");
   });
 
   it("無料は free、長い location は hall に入れない", () => {
-    const walk = mapAtcEvents(RESPONSE)[2];
+    const walk = mapAtcEvents(RESPONSE)[4];
     expect(walk.admission).toBe("free");
     expect(walk.hall).toBeUndefined();
   });
 
   it("素の配列や壊れた入力でも落ちない", () => {
-    expect(mapAtcEvents(RESPONSE.events)).toHaveLength(3);
+    expect(mapAtcEvents(RESPONSE.events)).toHaveLength(5);
     expect(mapAtcEvents(null)).toEqual([]);
     expect(mapAtcEvents({})).toEqual([]);
     expect(mapAtcEvents("x")).toEqual([]);
   });
+});
+
+it("入場料と混在料金を区別する", () => {
+  const fees = ["入場無料", "０円", "無料（体験料500円）", "大人1,200円", "無料", "有料"];
+  expect(mapAtcEvents(fees.map(fee => ({ title: "催事", date_ymd: "2027-01-01", fee }))).map(e => e.admission))
+    .toEqual(["free", "free", "unknown", "paid", "free", "paid"]);
+});
+
+it("HTML→API→HTML 再取得後も休催日は検索に出ず後半は残る", async () => {
+  const db = createTestDb();
+  const lookup = await loadLookup(db);
+  const source = async (id: string) => (await db.prepare("SELECT * FROM sources WHERE id=?1").bind(id).first<SourceRow>())!;
+  const html = await source("s-atc"), api = await source("s-atc-api");
+  const spans = mapAtcEvents([RESPONSE.events[1]]);
+  const broad = [{ ...spans[0], end: "2027-01-11", extractor: "html:blocks" }];
+  await storeEvents(db, html, broad, html.url, lookup);
+  await storeEvents(db, api, spans, api.url, lookup);
+  await storeEvents(db, html, broad, html.url, lookup);
+  const on = async (day: string) => (await searchEvents(db, { from: day, to: day, q: "プラレール博" })).items;
+  expect(await on("2027-01-06")).toHaveLength(0);
+  expect(await on("2027-01-03")).toHaveLength(1);
+  expect(await on("2027-01-10")).toHaveLength(1);
+});
+
+it.each(["cap", "repeat", "error"])("未完の巡回を保存しない: %s", async mode => {
+  const db = createTestDb();
+  const source = (await db.prepare("SELECT * FROM sources WHERE id='s-atc-api'").first<SourceRow>())!;
+  const result = await crawlSource({ DB: db, CONTACT_URL: "https://example.org" } as Env,
+    { ...source, config: JSON.stringify({maxPages: mode === "cap" ? 1 : 3}) }, {
+      budget: {remaining: 20}, sleep: async () => {}, allowPartial: true,
+      fetchFn: async input => {
+        const url = String(input);
+        if (url.includes("robots.txt")) return new Response("User-agent: *\\nAllow: /");
+        if (mode === "error" && url.includes("page=2")) return new Response("", {status: 500});
+        return Response.json({...RESPONSE, has_more: true});
+      },
+    });
+  expect(result.outcome).toBe("error");
+  const saved = (await db.prepare("SELECT * FROM sources WHERE id='s-atc-api'").first<SourceRow>())!;
+  expect(saved.content_hash).toBe(source.content_hash);
+  expect(saved.last_count).toBe(source.last_count);
+  if (mode === "cap") expect(JSON.parse(saved.health!).flags).toContain("page_capped");
+  if (mode === "repeat") expect(result.message).toContain("ページが進みません");
+  if (mode === "error") expect(result.httpStatus).toBe(500);
 });
