@@ -20,6 +20,11 @@ export interface CalendarConfig {
   categorySelector?: string;
   /** 題名から取り除く文字列（正規表現） */
   stripFromName?: string;
+  /**
+   * selectors モード: 題名の末尾のかっこに会期全体（「（2027年8月5日(木)～6日(金)）」）があれば、そこから終了日を取り、
+   * かっこを題名から除く（日本薬学会の学術集会カレンダー。日付の欄は開始日しか無い）
+   */
+  rangeFromName?: boolean;
   /** 催事ページの URL がこの正規表現に合うものだけを残す（トップページのお知らせを除くなど） */
   linkPattern?: string;
   /** 催事ページの URL がこの正規表現に合うものを除く（同じ一覧に並ぶお知らせの記事など） */
@@ -423,15 +428,24 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
     const attrDate = cfg.dateAttribute ? cleanText(item.getAttribute(cfg.dateAttribute) ?? "") : "";
     const dateText = attrDate || partsText || (cfg.datePrevSibling && !cfg.dateSelector ? dateTextOf(dateRoot, dctx) : "") || (dateFromAll ? dateFromAll.text : cfg.dateInItem && !dateEl ? textWithout(item, [nameEl]) : dateTextOf(dateEl ?? undefined, dctx));
     if (!name || !dateText || isDateOnlyLabel(name)) continue;
-    const range = parseDateRange(dateText, dctx);
+    let range = parseDateRange(dateText, dctx);
     if (!range) continue;
+    let finalName = name;
+    if (cfg.rangeFromName) {
+      const m = name.match(/^(.*?)\s*[（(]([^（）()]*\d{1,2}\s*月\s*\d{1,2}\s*日[^（）()]*(?:\([^()]*\)[^（）()]*)*)[）)]\s*$/);
+      const inName = m ? parseDateRange(m[2], dctx) : null;
+      if (m && inName && inName.start === range.start && m[1]) {
+        if (inName.end > range.end) range = { ...range, end: inName.end };
+        finalName = m[1];
+      }
+    }
     const link = cfg.linkSelector
       ? item.querySelector(cfg.linkSelector)
       : (nameEl?.querySelector("a") ?? (nameEl?.closest("a") as HTMLElement | null) ?? (item.tagName === "A" ? item : item.querySelector("a[href^=http]") ?? item.querySelector("a")));
     const venueEl = cfg.venueSelector ? item.querySelector(cfg.venueSelector) : null;
     const venue = venueEl ? splitVenue(venueEl.text, cfg.venuePattern) : null;
     const ev: RawEvent = {
-      name,
+      name: finalName,
       dateText,
       start: range.start,
       end: range.end,
