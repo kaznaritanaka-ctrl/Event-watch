@@ -27,7 +27,7 @@
       "status": "active", "tos_status": "unchecked", "frequency_hours": 24, "priority": 2, "notes": "2026-12-13 に構造を確認。/event/ の一覧は JavaScript で読み込むため、トップページのイベント欄から /event/ へのリンクを持つものだけを読む。ATC 全体の催事で、ATCホール以外の場所も含む" },
     {"id": "s-atc-api", "name": "ATC イベント API", "kind": "atc", "url": "https://www.atc-co.com/wp-json/atc/v1/events", "venue_id": "v-atc-hall",
       "config": {"maxPages": 5, "fetchVia": "relay"},
-      "status": "active", "tos_status": "unchecked", "frequency_hours": 24, "priority": 2, "notes": "2026-12-28 に構造を確認。/event/ の一覧表示に使われる公式 API で、全件（確認時 13 件）が JSON で取れる。トップページのイベント欄だけを読む s-atc では、トップに載らない催事（沖縄物産展 美ら島市場など）が構造的に漏れていたため追加し、s-atc と併存させる。日付は date_ymd / end_ymd（YYYY-MM-DD）。飛び日開催は all_dates に全日あるが保存形式は start〜end のため end_ymd で範囲を取る。WAF がデータセンター系 IP に 403 を返す（VM・データセンター系ブラウザで確認、国内回線では 200）ため、fetchVia: relay で NAS から取得する" },
+      "status": "active", "tos_status": "unchecked", "frequency_hours": 24, "priority": 2, "notes": "2026-12-28 に構造を確認。/event/ の一覧表示に使われる公式 API で、全件（確認時 13 件）が JSON で取れる。トップページのイベント欄だけを読む s-atc では、トップに載らない催事（沖縄物産展 美ら島市場など）が構造的に漏れていたため追加し、s-atc と併存させる。日付は date_ymd / end_ymd（YYYY-MM-DD）。飛び日開催は all_dates の連続期間ごとに分割し、終了時刻が異なる最終日も別に保存する。WAF がデータセンター系 IP に 403 を返す（VM・データセンター系ブラウザで確認、国内回線では 200）ため、fetchVia: relay で NAS から取得する" },
     {"id": "s-osaka-jo-hall", "name": "大阪城ホール イベント", "kind": "html", "url": "https://www.osaka-johall.com/event/", "venue_id": "v-osaka-jo-hall",
       "config": {"calendar": {"mode": "blocks"}},
       "status": "active", "tos_status": "unchecked", "frequency_hours": 24, "priority": 3, "notes": "2026-12-14 に構造を確認（公式は osaka-johall.com）。コンサートの題名はアーティスト名だけのことがある" },

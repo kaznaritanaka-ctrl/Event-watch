@@ -1,3 +1,4 @@
+import { buildIcal } from "../src/api/ical";
 import { crawlSource } from "../src/ingest/crawl";
 import type { Env } from "../src/env";
 import { createTestDb } from "../scripts/sqlite-d1";
@@ -130,6 +131,15 @@ it("HTML→API→HTML 再取得後も休催日は検索に出ず後半は残る"
   expect(await on("2027-01-06")).toHaveLength(0);
   expect(await on("2027-01-03")).toHaveLength(1);
   expect(await on("2027-01-10")).toHaveLength(1);
+  const opts = { calName: "ATC", host: "example.org", base: "https://example.org" };
+  const ics = buildIcal([...await on("2027-01-03"), ...await on("2027-01-10")], opts);
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  expect(ics).toContain("DTEND;TZID=Asia/Tokyo:20270104T160000");
+  expect(ics).toContain("DTSTART;TZID=Asia/Tokyo:20270109T093000");
+  await storeEvents(db, api, mapAtcEvents([RESPONSE.events[0]]), api.url, lookup);
+  const finalDay = await searchEvents(db, { from: "2027-02-03", to: "2027-02-03" });
+  expect(finalDay.items).toHaveLength(1);
+  expect(buildIcal(finalDay.items, opts)).toContain("DTEND;TZID=Asia/Tokyo:20270203T160000");
 });
 
 it.each(["cap", "repeat", "error"])("未完の巡回を保存しない: %s", async mode => {
