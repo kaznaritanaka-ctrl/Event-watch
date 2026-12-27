@@ -352,6 +352,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         continue;
       }
       allNotModified = false;
+      // 続きのページが失敗したときは部分的な結果を正常な巡回として保存しない。
+      if (p > 0 && r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (p > 0 && (!r.body || r.status >= 400)) throw new HttpStatusError(r.status, r.retryAfterSec);
       if (!r.body) break;
       const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
       hashInput += bodyHash;

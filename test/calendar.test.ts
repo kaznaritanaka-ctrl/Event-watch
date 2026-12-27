@@ -61,6 +61,34 @@ describe("会場カレンダーの抽出", () => {
   });
 });
 
+describe("日付の部品をつなぐ", () => {
+  it("datePartJoin が配列なら部品の間ごとに使う（名古屋の国際会議の表: 年・開始日・終了日）", () => {
+    const html = `<html><body><table class="c-table">
+      <tr><th>開催年</th><th>開始日</th><th>終了日</th><th>会議名</th><th>会場名</th><th>総参加者数</th></tr>
+      <tr><td>2027</td><td>3/4</td><td>3/6</td><td><a href="https://www.ipsj.or.jp/event/taikai/89/">情報処理学会 第89回全国大会</a></td><td>名城大学 天白キャンパス</td><td>3,000</td></tr>
+      <tr><td>2026</td><td>12/28</td><td>1/5</td><td><a href="https://example.jp/x">年をまたぐ会議</a></td><td>名古屋国際会議場</td><td>100</td></tr>
+    </table></body></html>`;
+    const ev = extractCalendar(html, {
+      mode: "selectors", itemSelector: "table.c-table tr", nameSelector: "td a",
+      datePartSelectors: ["td:nth-child(1)", "td:nth-child(2)", "td:nth-child(3)"], datePartJoin: ["/", "〜"], venueSelector: "td:nth-child(5)",
+    }, { url: "https://www.nagoya-info.jp/convention/calender/general.html", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.venueName])).toEqual([
+      ["情報処理学会 第89回全国大会", "2027-03-04", "2027-03-06", "名城大学 天白キャンパス"],
+      ["年をまたぐ会議", "2026-12-28", "2027-01-05", "名古屋国際会議場"],
+    ]);
+  });
+
+  it("会場を【会場】の後ろから取り出す（福岡観光コンベンションビューロー）", () => {
+    const html = `<html><body><div class="new-tb"><table><tbody>
+      <tr><th>2027年01月15日～01月16日</th><td><a href="https://www.ochisangyo.co.jp/event/">新春アイラブホームフェア2027 in福岡</a><br>【会場】：マリンメッセ福岡Ａ館<br>【主催】：越智産業株式会社</td></tr>
+    </tbody></table></div></body></html>`;
+    const ev = extractCalendar(html, {
+      mode: "selectors", itemSelector: ".new-tb tr", nameSelector: "td a", dateSelector: "th", venueSelector: "td", venuePattern: "【会場】[:：]\\s*([^【]+?)\\s*(?:【|$)",
+    }, { url: "https://www.welcome-fukuoka.or.jp/search_page/convention.php", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.venueName])).toEqual([["新春アイラブホームフェア2027 in福岡", "2027-01-15", "2027-01-16", "マリンメッセ福岡A館"]]);
+  });
+});
+
 describe("月の切り替え", () => {
   it("月のラベルだけのリンクは催事として拾わない", () => {
     const html = `<html><body><main><ul>
@@ -276,4 +304,26 @@ describe("月別ページの月", () => {
     expect(keepEventsInMonth(ev, "2027-02").map((e) => e.name)).toEqual(["a"]);
     expect(keepEventsInMonth(ev, "2027-03").map((e) => e.name)).toEqual(["a", "b"]);
   });
+});
+
+it("2ページ目が失敗した場合は収集済みの件数とハッシュを維持する", async () => {
+  const { createTestDb } = await import("../scripts/sqlite-d1");
+  const { crawlSource } = await import("../src/ingest/crawl");
+  const db = createTestDb();
+  const read = () => db.prepare("SELECT * FROM sources WHERE id='s-gco-calendar'").first<import("../src/db").SourceRow>();
+  const src = (await read())!;
+  const result = await crawlSource({ DB: db, CONTACT_URL: "https://example.org" } as import("../src/env").Env,
+    { ...src, url: "https://example.org/events", config: '{"maxPagesPerMonth":2}' }, {
+      budget: { remaining: 12 }, sleep: async () => {}, allowPartial: true,
+      fetchFn: async input => {
+        const url = String(input);
+        if (url.includes("robots.txt")) return new Response("User-agent: *\\nAllow: /");
+        if (url.includes("page=2")) return new Response("", { status: 500 });
+        return new Response('<html><body><a rel="next" href="?page=2">次へ</a></body></html>');
+      },
+    });
+  expect(result.httpStatus).toBe(500);
+  expect(result.outcome).toBe("error");
+  expect((await read())!.content_hash).toBe(src.content_hash);
+  expect((await read())!.last_count).toBe(src.last_count);
 });
