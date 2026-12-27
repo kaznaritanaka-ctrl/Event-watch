@@ -22,7 +22,7 @@ export interface RawEvent {
   attendanceMode?: "offline" | "online" | "mixed";
   status?: "scheduled" | "cancelled" | "postponed";
   admission?: "free" | "paid" | "registration" | "invitation" | "unknown";
-  /** 抽出器の名前（jsonld / ics / rss / doorkeeper / connpass / atc-api / html:table / html:blocks / aggregator:jsonld） */
+  /** 抽出器の名前（jsonld / ics / rss / doorkeeper / connpass / atc-api / studio-api / gcal-api / html:table / html:blocks / aggregator:jsonld） */
   extractor: string;
 }
 

@@ -27,6 +27,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   axes: 0.8,
   // STUDIO CMS の公式 API（構造化フィールドはあるが日付はテキスト＋年の推定なので API 標準の 0.8）
   "studio-api": 0.8,
+  // Google カレンダー API（会場が自ら公開しているカレンダー。iCal と同じ中身なので ics と同格）
+  "gcal-api": 0.8,
   "html:table": 0.75,
   "html:selectors": 0.75,
   "html:daylist": 0.75,

@@ -1,6 +1,6 @@
 // 技術系イベントの公式 API（利用条件を確認してから有効にする）。
 import type { RawEvent } from "../types";
-import { isoToJst } from "../../lib/time";
+import { isoToJst, addDays } from "../../lib/time";
 import { cleanText } from "../../lib/text";
 
 /** Doorkeeper API（https://www.doorkeeper.jp/developer/api）の応答を読む */
@@ -304,6 +304,56 @@ export function mapAxesCalendar(pages: string[]): RawEvent[] {
       externalId: `axes:${id}`,
       attendanceMode: "offline",
       extractor: "axes",
+    });
+  }
+  return out;
+}
+
+
+/**
+ * Google カレンダー API v3（events.list）の応答を読む。公開カレンダーの iCal（calendar.google.com）は
+ * robots.txt が全面禁止なので、パシフィコ横浜の 6 本は公式 API で読む（www.googleapis.com に robots.txt は無い）。
+ * 終日予定の end.date は翌日（排他的）なので 1 日戻す。中止（status=cancelled）は中止として残す
+ */
+export function mapGoogleCalendar(json: unknown, opts: { pageUrl?: string } = {}): RawEvent[] {
+  const items = (json as any)?.items;
+  if (!Array.isArray(items)) return [];
+  const out: RawEvent[] = [];
+  for (const e of items as any[]) {
+    const name = typeof e?.summary === "string" ? cleanText(e.summary) : "";
+    if (!name) continue;
+    const allDay = typeof e?.start?.date === "string";
+    const s = allDay ? isoToJst(e.start.date) : typeof e?.start?.dateTime === "string" ? isoToJst(e.start.dateTime) : null;
+    if (!s) continue;
+    let end = s.date;
+    let endTime: string | null = null;
+    if (allDay && typeof e?.end?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.end.date)) end = addDays(e.end.date, -1);
+    else if (!allDay && typeof e?.end?.dateTime === "string") {
+      const t = isoToJst(e.end.dateTime);
+      if (t) {
+        end = t.date;
+        endTime = t.time;
+        // 0:00 終わりは前日の終わりとして扱う（夜のイベントが翌日まで続いたように見えないように）
+        if (t.time === "00:00" && t.date > s.date) {
+          end = addDays(t.date, -1);
+          endTime = null;
+        }
+      }
+    }
+    if (end < s.date) end = s.date;
+    const location = typeof e?.location === "string" ? cleanText(e.location) : "";
+    out.push({
+      name,
+      start: s.date,
+      end,
+      startTime: allDay ? null : s.time,
+      endTime: allDay ? null : endTime,
+      sourceUrl: opts.pageUrl,
+      hall: location && location.length <= 40 ? location : undefined,
+      externalId: typeof e?.id === "string" ? `gcal:${e.id}` : undefined,
+      status: e?.status === "cancelled" ? "cancelled" : "scheduled",
+      attendanceMode: "offline",
+      extractor: "gcal-api",
     });
   }
   return out;

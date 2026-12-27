@@ -9,16 +9,18 @@ import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
 import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents } from "./extract/apis";
+import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents, mapGoogleCalendar } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
-import { nowIso, jstDate } from "../lib/time";
+import { nowIso, jstDate, addDays } from "../lib/time";
 import { parseDateRange } from "./dates";
 
 export interface SourceConfig {
   /** kind "studio": STUDIO CMS の公開検索 API のプロジェクト・スキーマと、対象施設の参照 UID */
   studio?: { projectId: string; schemaKey: string; facilityUids: string[] };
+  /** kind "gcal": Google カレンダー API。pageUrl は出典として見せる公式ページ（API の URL ではなく） */
+  gcal?: { pageUrl?: string };
   /** 一覧を JSON で配るサイト: 項目の場所とキー（extract/jsonlist.ts） */
   jsonList?: JsonListConfig;
   calendar?: CalendarConfig;
@@ -265,6 +267,35 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   }
 
 
+  if (source.kind === "gcal") {
+    // Google カレンダー API v3 の events.list（公開カレンダー）。calendar.google.com の iCal は robots.txt が全面禁止のため使わない。
+    // キーは URL に載せずヘッダーで送る（ログや記録に URL が残っても漏れないように）
+    if (!env.GOOGLE_CALENDAR_API_KEY) throw new Error("GOOGLE_CALENDAR_API_KEY が未設定");
+    const maxPages = cfg.maxPages ?? 3;
+    let pageToken: string | undefined;
+    for (let page = 1; page <= maxPages; page++) {
+      const u = new URL(source.url);
+      u.searchParams.set("singleEvents", "true");
+      u.searchParams.set("orderBy", "startTime");
+      u.searchParams.set("timeMin", `${addDays(refDate, -60)}T00:00:00+09:00`);
+      u.searchParams.set("timeMax", `${addDays(refDate, 730)}T00:00:00+09:00`);
+      u.searchParams.set("timeZone", "Asia/Tokyo");
+      u.searchParams.set("maxResults", "2500");
+      if (pageToken) u.searchParams.set("pageToken", pageToken);
+      const r = await fetcher.get(u.toString(), undefined, "application/json", { "X-goog-api-key": env.GOOGLE_CALENDAR_API_KEY }, { officialApi: cfg.officialApi === true });
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body || r.status >= 400) throw new HttpStatusError(r.status, r.retryAfterSec);
+      const json = JSON.parse(r.body);
+      if (!Array.isArray(json?.items)) throw new Error("Google カレンダー API: items がありません");
+      // etag・updated は中身が同じでも変わりうるので、変化の判定には予定そのものだけを使う
+      hashInput += JSON.stringify(json.items);
+      events.push(...mapGoogleCalendar(json, { pageUrl: cfg.gcal?.pageUrl }));
+      if (!json.nextPageToken) return { events, hashInput, pageUrl: source.url, pagesRead: page };
+      pageToken = String(json.nextPageToken);
+    }
+    return { events, hashInput, pageUrl: source.url, pagesRead: maxPages, unreadNextPage: source.url };
+  }
+
   if (source.kind === "atc") {
     // ATC 公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）。トップページのイベント欄に
     // 載らない催事も全件返るため、従来の html ソース（s-atc）と併存させる（2026-12-28 に構造を確認）
@@ -507,7 +538,7 @@ export async function crawlSource(
   let health: SourceHealth | null = null;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
-    if ((source.kind === "atc" || source.kind === "studio") && r.unreadNextPage) {
+    if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
       health = await measureHealth(env.DB, source, cfg, r, jstDate());
       await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
       throw new Error("巡回: page_capped（未取得ページあり）");
@@ -776,6 +807,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
   if (source.kind === "studio") return 6;
+  if (source.kind === "gcal") return (cfg.maxPages ?? 3) + 1;
   if (source.kind === "axes") return 5;
   if (source.kind === "atc") return (cfg.maxPages ?? 5) + 1;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
