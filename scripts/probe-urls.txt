@@ -1,1 +1,7 @@
-health-summary
+#quiet
+src:s-pulse-plaza
+src:s-port-messe-nagoya
+src:s-kobe-cc-calendar
+src:s-yume-messe
+src:s-omm
+src:s-fukiage-hall
