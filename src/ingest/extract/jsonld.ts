@@ -141,7 +141,9 @@ export function mapJsonLdEvent(node: any, ctx: ExtractContext): RawEvent | null 
     const prices = offers.map((o: any) => Number(o?.price)).filter((p) => !Number.isNaN(p));
     if (prices.length && prices.every((p) => p === 0)) admission = "free";
     else if (prices.some((p) => p > 0)) admission = "paid";
-  } else if (node.isAccessibleForFree === true || node.isAccessibleForFree === "true") admission = "free";
+  }
+  // 価格の無い Offer（申込先だけ）のときも isAccessibleForFree を見る
+  if (admission === "unknown" && (node.isAccessibleForFree === true || node.isAccessibleForFree === "true")) admission = "free";
 
   const geo = place?.geo;
   const url = text(node.url) ?? undefined;
