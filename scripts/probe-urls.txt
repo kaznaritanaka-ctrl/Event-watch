@@ -1,3 +1,2 @@
-#quiet
-https://www.krp.co.jp/
-https://www.iee.jp/event/list/
+raw:https://event.ai-investment-research.net/v1/sources@@"id":"s-krp"
+raw:https://www.krp.co.jp/events/@@404
