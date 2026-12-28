@@ -1,2 +1,8 @@
 #quiet
-raw:https://maruchiba.jp/event/index.html@@detail_10859
+text:https://www.visit-hokkaido.jp/@@__none__
+text:https://aomori-tourism.com/@@__none__
+text:https://iwatetabi.jp/@@__none__
+text:https://www.miyagi-kankou.or.jp/@@__none__
+text:https://akita-fun.jp/@@__none__
+text:https://yamagatakanko.com/@@__none__
+text:https://www.tif.ne.jp/@@__none__
