@@ -1,11 +1,4 @@
 #quiet
-text:https://niigata-kankou.or.jp/@@__none__
-text:https://www.info-toyama.com/@@__none__
-text:https://www.hot-ishikawa.jp/@@__none__
-text:https://www.fuku-e.com/@@__none__
-text:https://www.yamanashi-kankou.jp/@@__none__
-text:https://www.go-nagano.net/@@__none__
-text:https://www.kankou-gifu.jp/@@__none__
-text:https://hellonavi.jp/@@__none__
-text:https://www.tottori-guide.jp/event/@@__none__
-text:https://www.discover-nagasaki.com/ja@@__none__
+raw:https://www.hot-ishikawa.jp/event/index.html@@detail_30743
+raw:https://www.fuku-e.com/event/index.html@@detail_8391
+raw:https://www.kankou-gifu.jp/event/index.html@@detail_
