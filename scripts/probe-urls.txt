@@ -1,5 +1,11 @@
 #quiet
-text:https://www.nmao.go.jp/@@__none__
-text:https://www.aham.jp/@@__none__
-text:https://www.osakamushis.jp/@@__none__
-text:https://nakka-art.jp/exhibition/@@__none__
+text:https://www.ccma-net.jp/@@__none__
+text:https://www.mori.art.museum/jp/exhibitions/@@__none__
+text:https://www.setagayaartmuseum.or.jp/@@__none__
+text:https://pref.spec.ed.jp/momas/@@__none__
+text:https://www.ueno-mori.org/exhibitions/@@__none__
+text:https://www.westjr.co.jp/@@__none__
+text:https://www.hankyu.co.jp/@@__none__
+text:https://www.keihan.co.jp/@@__none__
+text:https://www.kintetsu.co.jp/@@__none__
+text:https://www.nankai.co.jp/@@__none__
