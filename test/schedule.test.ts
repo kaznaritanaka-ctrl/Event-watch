@@ -43,6 +43,18 @@ describe("限定開催の判定（観光一覧）", () => {
     expect(scheduleProblem({ name: "雪まつり", dateText: "2027年2月4日(木)~11日(木・祝)" }, "2027-02-04", "2027-02-11")).toBeNull();
   });
 
+  it("説明欄の曜日の語が催しの一部の話（送迎バス・出店・ライトアップ・放送）なら、限定開催にしない", () => {
+    const base = { dateText: "2027年1月23日~2027年2月7日" };
+    expect(isRestrictedSchedule({ ...base, name: "桜まつり", scheduleNote: "約100本の桜が植えられています。期間中の土曜・日曜には、無料送迎バスが約30分間隔で運行します。" })).toBe(false);
+    expect(isRestrictedSchedule({ ...base, name: "イルミネーション", scheduleNote: "イルミネーション開催期間中の、土曜日・日曜日・祝日には、キッチンカーなどのお店も出店します。" })).toBe(false);
+    expect(isRestrictedSchedule({ ...base, name: "氷柱", scheduleNote: "ライトアップ時間 平日17:00~19:00土日祝17:00~20:00 入場料:大人300円" })).toBe(false);
+    expect(isRestrictedSchedule({ ...base, name: "なぞときフェスティバル", scheduleNote: "毎週日曜日あさ8:30より放送中の大人気シリーズの体験型イベントです。" })).toBe(false);
+    // 日付のある文や、「には」の付かない言い方は、催しそのものの開催日として数える
+    expect(isRestrictedSchedule({ ...base, name: "冬の朝市", scheduleNote: "「冬の朝市2027」が、1月17日から3月7日までの毎週日曜日に開かれます" })).toBe(true);
+    expect(isRestrictedSchedule({ ...base, name: "ねぶた 冬の陣", scheduleNote: "浅虫温泉郷で、期間中の土曜日に開催します。" })).toBe(true);
+    expect(isRestrictedSchedule({ ...base, name: "干支展", scheduleNote: "【定休日】月曜日、祝日の翌平日" })).toBe(true);
+  });
+
   it("一覧の 1 件の説明文を scheduleNote として持つ", () => {
     const html = `<main><div class="card"><h3 class="t">冬の朝市</h3><p class="d">2027年1月10日～3月28日</p><p>毎週日曜日の早朝に開く朝市です</p></div></main>`;
     const [ev] = extractCalendar(html, { mode: "selectors", itemSelector: ".card", nameSelector: ".t", dateSelector: ".d" }, { url: "https://example.jp/event/", refDate: "2026-12-28" });
