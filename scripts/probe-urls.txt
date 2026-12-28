@@ -1,3 +1,4 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+src:s-iwatetabi
+pages:s-visit-hokkaido@@4
+pages:s-aomori-tourism@@3
