@@ -1,7 +1,4 @@
 #quiet
-raw:https://osaka-info.jp/robots.txt
-text:https://osaka-info.jp/event/?month=2027-01@@__none__
-raw:https://www.wakayama-kanko.or.jp/robots.txt
-text:https://www.wakayama-kanko.or.jp/@@__none__
-raw:https://narashikanko.or.jp/robots.txt
-text:https://narashikanko.or.jp/@@__none__
+raw:https://narashikanko.or.jp/event/index.html@@detail_10211
+raw:https://www.wakayama-kanko.or.jp/events/index.html@@detail_
+raw:https://osaka-info.jp/event/?month=2027-01@@2027
