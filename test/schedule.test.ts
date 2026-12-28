@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRestrictedSchedule } from "../src/ingest/schedule";
+import { isRestrictedSchedule, scheduleProblem } from "../src/ingest/schedule";
 import { extractCalendar } from "../src/ingest/extract/calendar";
 
 describe("限定開催の判定（観光一覧）", () => {
@@ -18,6 +18,20 @@ describe("限定開催の判定（観光一覧）", () => {
     expect(isRestrictedSchedule({ name: "特別公開", dateText: "2027/1/10（日）～2/28（日）" })).toBe(false);
     expect(isRestrictedSchedule({ name: "雪まつり", dateText: "2027年2月4日(木)～11日(木・祝)", scheduleNote: "雪まつり 2027年2月4日(木)～11日(木・祝) 大通公園" })).toBe(false);
     expect(isRestrictedSchedule({ name: "初詣", dateText: "2027年1月1日（金・祝）" })).toBe(false);
+  });
+
+  it("日付を並べた会期は限定開催とみなす", () => {
+    expect(isRestrictedSchedule({ name: "かんじき歩き", dateText: "2027年1月9日(土)、10日(日)、16日(土)、17日(日)" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "ナイトミュージアム", dateText: "2026年7月18日(土)・8月15日(土)" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "浅虫ねぶた 冬の陣", dateText: "2027年1月22日(金)~2月21日(日)", scheduleNote: "期間中の土曜日に運行" })).toBe(true);
+  });
+
+  it("2 日以内の催しは週末の言及があっても保存し、途中で切れた会期は保存しない", () => {
+    expect(scheduleProblem({ name: "にんにくまつり", dateText: "2027年2月27日(土)", scheduleNote: "毎年2月29日に近い週末に開く" }, "2027-02-27", "2027-02-27")).toBeNull();
+    expect(scheduleProblem({ name: "冬まつり", dateText: "2027年1月9日(土)・10日(日)" }, "2027-01-09", "2027-01-10")).toBeNull();
+    expect(scheduleProblem({ name: "こたつ列車", dateText: "2026年12月19日(土)~2027年3月28日(日)(期間中の土日)" }, "2026-12-19", "2027-03-28")).toBe("restricted");
+    expect(scheduleProblem({ name: "イルミネーション", dateText: "2026年11月20日(金)~2027年..." }, "2026-11-20", "2026-11-20")).toBe("truncated");
+    expect(scheduleProblem({ name: "雪まつり", dateText: "2027年2月4日(木)~11日(木・祝)" }, "2027-02-04", "2027-02-11")).toBeNull();
   });
 
   it("一覧の 1 件の説明文を scheduleNote として持つ", () => {

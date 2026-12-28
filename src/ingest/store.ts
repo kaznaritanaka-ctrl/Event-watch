@@ -2,7 +2,7 @@
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
-import { isRestrictedSchedule } from "./schedule";
+import { scheduleProblem } from "./schedule";
 import { parseDateRange } from "./dates";
 import { classify, GENRE_VERSION } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
@@ -409,14 +409,15 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
   const skipRestricted = safeJson(source.config).skipRestrictedSchedule === true;
   for (const raw of raws) {
-    // 観光一覧の限定開催を連日開催として配信しない。開催日単位で扱えるまで保存対象外（src/ingest/schedule.ts）
-    if (skipRestricted && isRestrictedSchedule(raw)) {
-      res.skipped++;
-      continue;
-    }
     const rawSourceUrl = httpUrl(raw.sourceUrl) ?? sourceUrl;
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
+      res.skipped++;
+      continue;
+    }
+    // 観光一覧の限定開催（土日のみ・毎週・休館日あり）や途中で切れた会期を、連日開催として配信しない。
+    // 開催日単位で扱えるまで保存対象外（src/ingest/schedule.ts）
+    if (skipRestricted && scheduleProblem(raw, ev.start_date, ev.end_date)) {
       res.skipped++;
       continue;
     }
