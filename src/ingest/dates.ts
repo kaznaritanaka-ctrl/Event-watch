@@ -133,14 +133,10 @@ function findFirstPoint(s: string): Point | null {
   return null;
 }
 
-/** 「9日」のように日だけの最初の日付（数字の途中からは読まない）。月はページの文脈で補う */
+/** 月別表の日付欄に限定。期間の長さやカウントダウンは日付にしない。 */
 function findFirstDayOnly(s: string): Point | null {
-  for (let i = 0; i < s.length; i++) {
-    if (!/[0-9]/.test(s[i]) || (i > 0 && /[0-9a-zA-Z]/.test(s[i - 1]))) continue;
-    const m = matchAt(RE_D, s, i);
-    if (m) return { d: +m[1], index: i, length: m[0].length };
-  }
-  return null;
+  const m = /^\s*(\d{1,2})\s*日(?=\s*(?:$|~\s*\d))/.exec(s);
+  return m ? { d: +m[1], index: 0, length: m[0].length } : null;
 }
 
 function inferYear(m: number, d: number, ctx: DateContext): { y: number; inferred: boolean } {
@@ -160,7 +156,7 @@ export function parseDateRange(text: string, ctx: DateContext): ParsedDateRange 
   const norm = normalizeDateText(text);
   const { rest, startTime, endTime } = extractTimes(norm);
   // 月別のページ（URL や見出しで月が分かる）では「9日(土)」のように日だけの書き方も読む
-  const first = findFirstPoint(rest) ?? (ctx.defaultMonth ? findFirstDayOnly(rest) : null);
+  const first = (ctx.defaultMonth ? findFirstDayOnly(rest) : null) ?? findFirstPoint(rest);
   if (!first) return null;
 
   let yearInferred = false;

@@ -108,4 +108,11 @@ describe("日だけの日付（月別ページ）", () => {
   it("月が分からなければ日だけは読まない", () => {
     expect(parseDateRange("9日(土)", { refDate: "2026-12-28" })).toBeNull();
   });
+  it("期間や残日数を日付にしない", () => {
+    for (const s of ["2日間", "開催まであと9日", "9日前"]) expect(parseDateRange(s, ctx)).toBeNull();
+  });
+  it("日だけの開始日から月末・年末をまたぐ", () => {
+    expect(parseDateRange("31日～2月2日", ctx)).toMatchObject({ start: "2027-01-31", end: "2027-02-02" });
+    expect(parseDateRange("31日～1月2日", { ...ctx, defaultMonth: 12 })).toMatchObject({ start: "2027-12-31", end: "2028-01-02" });
+  });
 });

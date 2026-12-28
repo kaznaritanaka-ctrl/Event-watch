@@ -86,8 +86,7 @@ function absUrl(href: string | undefined, base: string): string | undefined {
 
 function dateCtx(ctx: ExtractContext): DateContext {
   const u = contextFromUrl(ctx.url);
-  // 月は年が分かるときだけ使う（日だけの書き方を、その月のページの日付として読む）
-  return { refDate: ctx.refDate, defaultYear: u.year, defaultMonth: u.year ? u.month : undefined };
+  return { refDate: ctx.refDate, defaultYear: u.year };
 }
 
 // ---------- table ----------
@@ -149,6 +148,7 @@ function organizerText(cell: HTMLElement | undefined): string | undefined {
 export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[] {
   const out: RawEvent[] = [];
   const dctx = dateCtx(ctx);
+  if (dctx.defaultYear) dctx.defaultMonth = contextFromUrl(ctx.url).month;
   for (const table of root.querySelectorAll("table")) {
     const h = headerCells(table);
     if (!h) continue;
