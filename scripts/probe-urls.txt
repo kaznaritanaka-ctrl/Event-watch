@@ -1,1 +1,2 @@
-raw:https://event.ai-investment-research.net/v1/sources@@"id": "s-krp"
+#quiet
+pages:s-krp@@9
