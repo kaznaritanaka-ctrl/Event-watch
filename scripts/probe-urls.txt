@@ -1,2 +1,8 @@
 #quiet
-raw:https://niigata-kankou.or.jp/event/@@長岡市栃尾地区岩戸舞
+text:https://www.ibarakiguide.jp/@@__none__
+text:https://www.tochigiji.or.jp/@@__none__
+text:https://gunma-kanko.jp/@@__none__
+text:https://chocotabi-saitama.jp/@@__none__
+text:https://maruchiba.jp/@@__none__
+text:https://www.gotokyo.org/jp/@@__none__
+text:https://www.kanagawa-kankou.or.jp/@@__none__
