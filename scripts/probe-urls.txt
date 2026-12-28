@@ -1,3 +1,6 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+src:s-kyoto-kankou
+src:s-narashikanko
+src:s-wakayama-kanko
+src:s-aichi-now
+src:s-biwako-visitors
