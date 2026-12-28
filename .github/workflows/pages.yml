@@ -40,7 +40,7 @@ jobs:
         uses: actions/configure-pages@v5
       - run: npx tsx scripts/build-static.ts --db .cache/expograph.sqlite --out _site --base "${{ steps.pages.outputs.base_url }}"
       - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - if: github.ref != 'refs/heads/main'
