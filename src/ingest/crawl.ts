@@ -31,6 +31,8 @@ export interface SourceConfig {
   prefectures?: string[];
   /** defaultPref の府県の催しだけを載せる一覧（府県の観光協会など）。題名の地名で府県を変えない */
   pinPref?: boolean;
+  /** 「土日のみ」「毎週日曜」「休館日を除く」など飛び飛びの開催と読める催しを保存しない（観光一覧。src/ingest/schedule.ts） */
+  skipRestrictedSchedule?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
   /** API の最大ページ数（Doorkeeper 既定 10、connpass は全問い合わせの合計で既定 20） */
