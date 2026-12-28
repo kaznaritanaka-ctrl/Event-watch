@@ -76,6 +76,7 @@ describe("parseDateRange", () => {
 describe("contextFromUrl", () => {
   it("?date=YYYYMM", () => expect(contextFromUrl("https://www.gco.co.jp/event/?date=202701")).toEqual({ year: 2027, month: 1 }));
   it("?ey=&em=", () => expect(contextFromUrl("https://kobe-cc.jp/ja/visitors/upcoming-events/?ey=2027&em=01")).toEqual({ year: 2027, month: 1 }));
+  it("?eventYear=&eventMonth=", () => expect(contextFromUrl("https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1")).toEqual({ year: 2027, month: 1 }));
 });
 
 describe("括弧なしの曜日", () => {
@@ -90,5 +91,28 @@ describe("括弧なしの曜日", () => {
 describe("曜日の数字", () => {
   it("「2026.12.034」の末尾の曜日番号を無視する", () => {
     expect(parseDateRange("2026.12.034 - 2026.12.056", { refDate: "2026-12-01" })).toMatchObject({ start: "2026-12-03", end: "2026-12-05" });
+  });
+});
+
+describe("日だけの日付（月別ページ）", () => {
+  const ctx = { refDate: "2026-12-28", defaultYear: 2027, defaultMonth: 1 };
+  it("月が分かれば「9日(土)」を読む", () => {
+    expect(parseDateRange("9日(土)", ctx)).toMatchObject({ start: "2027-01-09", end: "2027-01-09" });
+  });
+  it("「9日(土)~10日(日)」の範囲も読む", () => {
+    expect(parseDateRange("9日(土)~10日(日)", ctx)).toMatchObject({ start: "2027-01-09", end: "2027-01-10" });
+  });
+  it("月日があればそちらを優先する", () => {
+    expect(parseDateRange("2月3日", ctx)).toMatchObject({ start: "2027-02-03" });
+  });
+  it("月が分からなければ日だけは読まない", () => {
+    expect(parseDateRange("9日(土)", { refDate: "2026-12-28" })).toBeNull();
+  });
+  it("期間や残日数を日付にしない", () => {
+    for (const s of ["2日間", "開催まであと9日", "9日前"]) expect(parseDateRange(s, ctx)).toBeNull();
+  });
+  it("日だけの開始日から月末・年末をまたぐ", () => {
+    expect(parseDateRange("31日～2月2日", ctx)).toMatchObject({ start: "2027-01-31", end: "2027-02-02" });
+    expect(parseDateRange("31日～1月2日", { ...ctx, defaultMonth: 12 })).toMatchObject({ start: "2027-12-31", end: "2028-01-02" });
   });
 });
