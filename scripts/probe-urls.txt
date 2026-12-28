@@ -1,3 +1,8 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+pages:s-hyogo-tourism@@7
+src:s-hyogo-tourism
+src:s-kankomie
+pages:s-kankomie@@5
+src:s-iyokannet
+pages:s-iyokannet@@5
+pages:s-awanavi@@5
