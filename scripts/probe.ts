@@ -159,6 +159,17 @@ for (const arg of args) {
     await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "13000")));
     continue;
   }
+  if (arg.startsWith("sources:")) {
+    const ids = new Set(arg.slice(8).split(","));
+    const res = await fetch("https://event.ai-investment-research.net/v1/sources", { headers: { "User-Agent": UA } });
+    const j: any = await res.json();
+    for (const s of (j.items ?? []) as any[]) {
+      if (!ids.has(s.id)) continue;
+      const h = s.health;
+      console.log(["S", s.id, s.status, s.last_fetched_at ?? "never", s.last_count, s.last_error ?? "", s.robots_status ?? "", (h?.flags ?? []).join("+"), "p" + (h?.pages_read ?? ""), "up=" + (h?.upcoming ?? ""), "held=" + (h?.held ?? ""), s.events_observed].join("\t"));
+    }
+    continue;
+  }
   if (arg === "health-summary") {
     const res = await fetch("https://event.ai-investment-research.net/v1/sources", { headers: { "User-Agent": UA } });
     const j: any = await res.json();
