@@ -1,2 +1,8 @@
 #quiet
-raw:https://www.momak.go.jp/Japanese/exhibitionArchive/@@layout-2col-01
+text:https://www.osaka-u.ac.jp/ja/event@@__none__
+text:https://www.tohoku.ac.jp/japanese/event/@@__none__
+text:https://www.doshisha.ac.jp/@@__none__
+text:https://www.ritsumei.ac.jp/events/@@__none__
+text:https://www.kansai.meti.go.jp/@@__none__
+text:https://www.astem.or.jp/@@__none__
+text:https://www.aist.go.jp/aist_j/news/event/l_news_event.html@@__none__
