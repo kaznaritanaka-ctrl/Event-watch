@@ -392,11 +392,6 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       allNotModified = false;
       // 続きのページが失敗したときは部分的な結果を正常な巡回として保存しない。
       if (p > 0 && r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
-      // ただし「次へ」の先が 404・410 なのは、一覧の終わりを越えたページ送り（京都リサーチパーク・伊予観ネットなど）なので、そこで読み終える
-      if (p > 0 && (r.status === 404 || r.status === 410)) {
-        console.log(JSON.stringify({ next_page_gone: { source: source.id, url, status: r.status } }));
-        break;
-      }
       if (p > 0 && (!r.body || r.status >= 400)) throw new HttpStatusError(r.status, r.retryAfterSec);
       if (!r.body) break;
       const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
@@ -721,7 +716,11 @@ function describeError(e: unknown): string {
     if (BLOCKED_STATUSES.has(e.status)) return `HTTP ${e.status}（サイトに拒否された。回避せず 30 日後に確認し直す）`;
     if (GONE_STATUSES.has(e.status)) return `HTTP ${e.status}（ページが無い。URL の確認が要る）`;
   }
-  return String((e as Error)?.message ?? e).slice(0, 500);
+  // 接続の失敗は「error」「Network connection lost.」のように短い文だけのことがあるので、例外の種類も残す（京都リサーチパークの「error」）
+  const msg = String((e as Error)?.message ?? e);
+  const name = (e as Error)?.name;
+  const label = name && name !== "Error" && !(e instanceof HttpStatusError) && !msg.startsWith(name) ? `${name}: ${msg}` : msg;
+  return label.slice(0, 500);
 }
 
 /**

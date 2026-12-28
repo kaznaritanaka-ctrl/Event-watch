@@ -82,15 +82,16 @@ describe("取りこぼしの兆候", () => {
     expect(h.furthest_date).toBe("2027-07-10");
   });
 
-  it("「次へ」の先が 404 なら一覧の終わりとして 1 ページ目までを保存し、失敗にしない（京都リサーチパーク）", async () => {
+  it("接続の失敗は例外の種類も last_error に残す（「error」だけでは原因が分からない）", async () => {
     const base = "https://hall.example/events/";
-    const s = await addSource("s-test-paged404", base, { calendar: { mode: "table" }, maxPagesPerMonth: 3 });
-    await crawlSource(env, s, { fetchFn: fakeFetch({ [base]: tablePage("春の技術展", "2027年4月10日", "/events/?page=2") }), budget: { remaining: 45 }, sleep: noSleep });
-    const row = await source("s-test-paged404");
-    expect(row.consecutive_failures).toBe(0);
-    const h = await healthOf("s-test-paged404");
-    expect(h.count).toBe(1);
-    expect(h.flags).not.toContain("page_capped");
+    const s = await addSource("s-test-neterr", base, { calendar: { mode: "table" } });
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /\n");
+      throw new TypeError("error");
+    };
+    await crawlSource(env, s, { fetchFn, budget: { remaining: 45 }, sleep: noSleep });
+    expect((await source("s-test-neterr")).last_error).toBe("TypeError: error");
   });
 
   it("月別ページを読む設定なのに最後の月まで届かなければ horizon_short", async () => {
