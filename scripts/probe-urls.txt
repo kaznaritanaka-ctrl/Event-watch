@@ -1,5 +1,5 @@
 #quiet
-raw:https://www.hyogo-tourism.jp/event/index.html@@detail_6849
-raw:https://www.kankomie.or.jp/event@@大祓
-raw:https://www.iyokannet.jp/event@@LIGHT PARKS
-raw:https://www.my-kagawa.jp/event@@event/4663
+text:https://www.nmao.go.jp/@@__none__
+text:https://www.aham.jp/@@__none__
+text:https://www.osakamushis.jp/@@__none__
+text:https://nakka-art.jp/exhibition/@@__none__
