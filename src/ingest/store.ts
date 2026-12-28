@@ -407,6 +407,14 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   const urlCount = new Map<string, number>();
   for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
   for (const raw of raws) {
+    // 観光一覧の限定開催を連日開催として配信しない。開催日単位で扱えるまで保存対象外。
+    if ((source.id === "s-narashikanko" || source.id === "s-wakayama-kanko") &&
+        /毎週|第[1-5一二三四五][月火水木金土日]|土日|土曜・日曜|日祝|平日のみ|[月火水木金土日]曜日?(?:のみ|限定)|を除[くき]|除外日|休[館園業]日/.test(
+          (raw.dateText ?? "").normalize("NFKC").replace(/\s+/g, "")
+        )) {
+      res.skipped++;
+      continue;
+    }
     const rawSourceUrl = httpUrl(raw.sourceUrl) ?? sourceUrl;
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
