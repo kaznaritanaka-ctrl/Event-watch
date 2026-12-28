@@ -1,10 +1,4 @@
 #quiet
-text:https://www.keihan.co.jp/visiting/event/@@__none__
-text:https://www.hankyu.co.jp/railfan/news_event/index.html@@__none__
-text:https://www.hankyu.co.jp/area_info/event/index.html@@__none__
-text:https://www.nankai.co.jp/community/natts/event/@@__none__
-text:https://www.kintetsu.co.jp/event-hiking/event-top.html@@__none__
-text:https://www.ccma-net.jp/exhibitions/@@__none__
-raw:https://www.keihan.co.jp/robots.txt
-raw:https://www.hankyu.co.jp/robots.txt
-raw:https://www.nankai.co.jp/robots.txt
+text:https://www.keihan.co.jp/visiting/event/result.html?event-type=%E9%89%84%E9%81%93%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88@@__none__
+raw:https://www.keihan.co.jp/visiting/event/@@2027年2月21日
+raw:https://www.kintetsu.co.jp/event-hiking/event-top.html@@2027年01月
