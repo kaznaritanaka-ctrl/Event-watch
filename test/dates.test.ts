@@ -116,3 +116,12 @@ describe("日だけの日付（月別ページ）", () => {
     expect(parseDateRange("31日～1月2日", { ...ctx, defaultMonth: 12 })).toMatchObject({ start: "2027-12-31", end: "2028-01-02" });
   });
 });
+
+describe("英語の会期", () => {
+  it("「December 26, 2026 (Saturday) to March 7, 2027 (Sunday)」", () => {
+    expect(parseDateRange("December 26, 2026 (Saturday) to March 7, 2027 (Sunday)", { refDate: "2026-12-28" })).toMatchObject({ start: "2026-12-26", end: "2027-03-07" });
+  });
+  it("「(Monday, holiday)」の曜日も読み飛ばす", () => {
+    expect(parseDateRange("May 22, 2027 (Saturday) to July 19, 2027 (Monday, holiday)", { refDate: "2026-12-28" })).toMatchObject({ start: "2027-05-22", end: "2027-07-19" });
+  });
+});
