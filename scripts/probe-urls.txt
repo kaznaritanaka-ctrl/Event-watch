@@ -1,2 +1,15 @@
 #quiet
-raw:https://www.keihan.co.jp/visiting/event/result.html?event-type=%E9%89%84%E9%81%93%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88@@鉄道博2027
+text:https://www.tottori-guide.jp/@@__none__
+text:https://www.kankou-shimane.com/@@__none__
+text:https://www.okayama-kanko.jp/@@__none__
+text:https://dive-hiroshima.com/@@__none__
+text:https://yamaguchi-tourism.jp/@@__none__
+text:https://kochi-tabi.jp/@@__none__
+text:https://www.crossroadfukuoka.jp/@@__none__
+text:https://www.asobo-saga.jp/@@__none__
+text:https://www.discover-nagasaki.com/@@__none__
+text:https://kumamoto.guide/@@__none__
+text:https://www.visit-oita.jp/@@__none__
+text:https://www.kanko-miyazaki.jp/@@__none__
+text:https://www.kagoshima-kankou.com/@@__none__
+text:https://www.visitokinawa.jp/@@__none__
