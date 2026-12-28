@@ -78,6 +78,23 @@ describe("日付の部品をつなぐ", () => {
     ]);
   });
 
+  it("配列でつなぐとき、終了日の部品が無ければ 1 日の催しとして読む（北九州観光コンベンション協会）", () => {
+    const html = `<html><body><section><div class="events">
+      <article><a href="https://hello-kitakyushu.or.jp/event/a"><div class="content"><p class="event_label"><span class="event_label_place">北九州メッセ</span></p>
+        <div class="event_date"><p class="event_date_start"><span class="year">2026</span><span class="md">12.31</span></p><p class="event_date_end"><span class="year">2027</span><span class="md">1.1</span></p></div><h3>年越しライブ</h3></div></a></article>
+      <article><a href="https://hello-kitakyushu.or.jp/event/b"><div class="content"><p class="event_label"><span class="event_label_place">会議場</span></p>
+        <div class="event_date"><p class="event_date_start"><span class="year">2027</span><span class="md">1.17</span></p></div><h3>出初式</h3></div></a></article>
+    </div></section></body></html>`;
+    const ev = extractCalendar(html, {
+      mode: "selectors", itemSelector: "article", nameSelector: "h3",
+      datePartSelectors: [".event_date_start .year", ".event_date_start .md", ".event_date_end .year", ".event_date_end .md"], datePartJoin: [".", "~", "."], venueSelector: ".event_label_place",
+    }, { url: "https://hello-kitakyushu.or.jp/event/", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end, e.venueName])).toEqual([
+      ["年越しライブ", "2026-12-31", "2027-01-01", "北九州メッセ"],
+      ["出初式", "2027-01-17", "2027-01-17", "会議場"],
+    ]);
+  });
+
   it("会場を【会場】の後ろから取り出す（福岡観光コンベンションビューロー）", () => {
     const html = `<html><body><div class="new-tb"><table><tbody>
       <tr><th>2027年01月15日～01月16日</th><td><a href="https://www.ochisangyo.co.jp/event/">新春アイラブホームフェア2027 in福岡</a><br>【会場】：マリンメッセ福岡Ａ館<br>【主催】：越智産業株式会社</td></tr>

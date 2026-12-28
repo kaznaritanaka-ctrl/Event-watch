@@ -53,7 +53,8 @@ export function normalizeDateText(input: string): string {
   // ISO 形式の日付 2027-01-15 → 2027/01/15（範囲のハイフンと区別するため）
   s = s.replace(/(\d{4})-(\d{1,2})-(\d{1,2})/g, "$1/$2/$3");
   // 範囲の記号をそろえる
-  s = s.replace(/[〜～~∼‐‑–—―−]|から/g, "~");
+  // 「1/2 (土曜) ▶ 1/11 (月曜)」（アイテムえひめ）の三角も範囲とみなす
+  s = s.replace(/[〜～~∼‐‑–—―−▶►]|から/g, "~");
   s = s.replace(/(\d|日|\s)-(\s|\d)/g, "$1~$2");
   return s;
 }
