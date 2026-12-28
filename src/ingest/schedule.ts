@@ -50,9 +50,33 @@ function spanDays(start: string, end: string): number {
   return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
 }
 
-/** 開催日が飛び飛び（曜日限定・休館日あり・日付の列挙）と読める文があるか。名前・会期・一覧の地の文を見る */
+const HAS_DATE = /\d{1,2}月\d{1,2}日|\d{1,2}\/\d{1,2}/;
+
+/**
+ * 一覧の地の文（説明欄）に、催しそのものの開催日を限る文があるか。
+ * 説明欄の曜日の語は催しの一部の話（「期間中の土曜・日曜には送迎バス」「土日祝にはキッチンカー」「週末の夜にはライトアップ」
+ * 「毎週日曜日あさ8:30より放送中」）のことが多いので、次のときだけ数える。
+ * - 同じ文に日付がある（「1月17日から3月7日までの毎週日曜日」）
+ * - 日付が無くても、語の後に「には」が無く、平日と分けた時間や放送の話でもない（「期間中の土曜日に運行」「月曜休館」）
+ */
+function noteRestricted(note: string | undefined): boolean {
+  for (const raw of (note ?? "").normalize("NFKC").split(/[。※!?]/)) {
+    const s = compact(raw);
+    const m = s.match(RESTRICTED);
+    if (!m) continue;
+    if (HAS_DATE.test(s)) return true;
+    const after = s.slice((m.index ?? 0) + m[0].length);
+    // 「平日17:00~19:00 土日祝17:00~20:00」は曜日ごとの時間の違いで、開催日の限定ではない
+    const hoursByDay = /平日/.test(s) && /\d{1,2}:\d{2}/.test(s);
+    if (!/には/.test(after) && !hoursByDay && !/放送/.test(s)) return true;
+  }
+  return false;
+}
+
+/** 開催日が飛び飛び（曜日限定・休館日あり・日付の列挙）と読める文があるか。会期の欄・題名・一覧の地の文を見る */
 export function isRestrictedSchedule(raw: Pick<RawEvent, "name" | "dateText" | "scheduleNote">): boolean {
-  return LISTED_DAYS.test(compact(raw.dateText)) || [raw.dateText, raw.scheduleNote, raw.name].some((t) => RESTRICTED.test(compact(t)));
+  const date = compact(raw.dateText);
+  return LISTED_DAYS.test(date) || RESTRICTED.test(date) || RESTRICTED.test(compact(raw.name)) || noteRestricted(raw.scheduleNote);
 }
 
 /**
