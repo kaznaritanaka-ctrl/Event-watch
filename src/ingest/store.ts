@@ -152,6 +152,10 @@ export interface NormalizedEvent {
   pref_code: string | null;
   city_code: string | null;
   url: string | null;
+  /** 申込・購入（#68）。offers は価格・受付状況・販売期間の JSON */
+  ticket_url: string | null;
+  registration_url: string | null;
+  offers: string | null;
   confidence: number;
 }
 
@@ -168,6 +172,22 @@ export function httpUrl(u: string | null | undefined, base?: string | null): str
   } catch {
     return null;
   }
+}
+
+/** 価格・受付状況・販売期間を API に出す形の JSON にする。何も分からなければ null */
+export function offersJson(o: RawEvent["offers"]): string | null {
+  if (!o) return null;
+  const date = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
+  const v = {
+    price_min: o.priceMin,
+    price_max: o.priceMax,
+    currency: o.currency ?? (o.priceMin !== undefined ? "JPY" : undefined),
+    availability: o.availability,
+    sales_start: date(o.salesStart),
+    sales_end: date(o.salesEnd),
+  };
+  const kept = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
+  return Object.keys(kept).length ? JSON.stringify(kept) : null;
 }
 
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null; url?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
@@ -254,6 +274,9 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     pref_code: pref,
     city_code: venue?.city_code ?? null,
     url: httpUrl(raw.url, source.url),
+    ticket_url: httpUrl(raw.offers?.ticketUrl, source.url),
+    registration_url: httpUrl(raw.offers?.registrationUrl, source.url),
+    offers: offersJson(raw.offers),
     confidence,
   };
 }
@@ -442,13 +465,14 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
              start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
-             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason, genre_version)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26, ?27)`,
+             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason, genre_version, ticket_url, registration_url, offers)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26, ?27, ?28, ?29, ?30)`,
         )
         .bind(
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
           ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null, GENRE_VERSION,
+          ev.ticket_url, ev.registration_url, ev.offers,
         )
         .run();
       await recordChange(db, eventId, "created", [], now);
@@ -575,6 +599,21 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     next.hold_reason = hold;
     // 公開に回る（または外れる）ので、差分の取得で拾えるよう変更として扱う
     changed.push("hold_reason");
+  }
+  // 申込・購入（#68）。申込先・購入先が変わったときと、受付状況が変わったとき（完売・受付終了など）は変更として通知する
+  for (const k of ["ticket_url", "registration_url"] as const) {
+    const nv = ev[k];
+    const ov = (cur as any)[k] ?? null;
+    if (nv && nv !== ov && (ov === null || preferNew)) {
+      next[k] = nv;
+      changed.push(k);
+    }
+  }
+  if (ev.offers && ev.offers !== ((cur as any).offers ?? null) && (!(cur as any).offers || preferNew)) {
+    next.offers = ev.offers;
+    const avail = (j: string | null | undefined) => (j ? (JSON.parse(j) as { availability?: string }).availability : undefined);
+    const na = avail(ev.offers);
+    if (na !== undefined && na !== avail((cur as any).offers)) changed.push("availability");
   }
   // 中止・延期は照合度にかかわらず反映する
   if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {

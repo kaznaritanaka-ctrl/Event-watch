@@ -31,6 +31,8 @@ export function buildSharePacket(e: EventWithVenue, base: string): string {
   if (genres.length) lines.push(`ジャンル: ${genres.join("・")}`);
   lines.push(`入場: ${ADMISSION_LABEL[e.admission ?? "unknown"] ?? "不明（公式ページで確認）"}`);
   if (e.url) lines.push(`公式: ${e.url}`);
+  if (e.ticket_url) lines.push(`チケット: ${e.ticket_url}`);
+  else if (e.registration_url && e.registration_url !== e.url) lines.push(`申込: ${e.registration_url}`);
   lines.push(`詳細（ExpoGraph）: ${base}${eventPath(e.id)}`);
   lines.push(`カレンダー登録（iCal）: ${base}/v1/events/${e.id}.ics`);
   lines.push(`出典: ${e.source_url}（取得: ${e.fetched_at}）`);
