@@ -1,3 +1,6 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+src:s-doshisha
+src:s-ritsumei
+pages:s-ritsumei@@4
+src:s-kansai-meti
+src:s-aist-events
