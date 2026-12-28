@@ -62,7 +62,7 @@ export interface CalendarConfig {
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
-  date: /開催日|会期|日程|期間|日時|日付|開催年月日|^date|period|schedule/i,
+  date: /開催日|会期|日程|期間|日時|日付|期日|開催年月日|^date|period|schedule/i,
   name: /催事名|催し物|イベント名|行事名|展示会名|学会名|大会名|会議名|名称|タイトル|^event|title|催事/i,
   organizer: /主催|organizer|host/i,
   hall: /会場|ホール|場所|施設|venue|hall|room/i,
@@ -116,6 +116,9 @@ function headerCells(table: HTMLElement): { cells: HTMLElement[]; headerRow: HTM
     const direct = thead.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName === "TH");
     if (direct.length >= 2) return { cells: direct, headerRow: thead };
   }
+  // <table> の直下に <th> を並べ、<tr> も <thead> も省く書き方（沖縄コンベンションセンターの印刷用ページ）
+  const bare = table.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName === "TH");
+  if (bare.length >= 2) return { cells: bare, headerRow: bare[0] };
   const rows = table.querySelectorAll("tr");
   for (const tr of rows.slice(0, 2)) {
     const ths = tr.querySelectorAll("th");
@@ -145,6 +148,7 @@ function organizerText(cell: HTMLElement | undefined): string | undefined {
 export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[] {
   const out: RawEvent[] = [];
   const dctx = dateCtx(ctx);
+  if (dctx.defaultYear) dctx.defaultMonth = contextFromUrl(ctx.url).month;
   for (const table of root.querySelectorAll("table")) {
     const h = headerCells(table);
     if (!h) continue;
