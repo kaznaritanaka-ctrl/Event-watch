@@ -392,6 +392,11 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       allNotModified = false;
       // 続きのページが失敗したときは部分的な結果を正常な巡回として保存しない。
       if (p > 0 && r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      // ただし「次へ」の先が 404・410 なのは、一覧の終わりを越えたページ送り（京都リサーチパーク・伊予観ネットなど）なので、そこで読み終える
+      if (p > 0 && (r.status === 404 || r.status === 410)) {
+        console.log(JSON.stringify({ next_page_gone: { source: source.id, url, status: r.status } }));
+        break;
+      }
       if (p > 0 && (!r.body || r.status >= 400)) throw new HttpStatusError(r.status, r.retryAfterSec);
       if (!r.body) break;
       const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
