@@ -1,4 +1,11 @@
 #quiet
-raw:https://narashikanko.or.jp/event/index.html@@detail_10211
-raw:https://www.wakayama-kanko.or.jp/events/index.html@@detail_
-raw:https://osaka-info.jp/event/?month=2027-01@@2027
+sources:s-miraikan,s-nakka-art,s-kyohaku,s-kyocera-museum,s-aichi-art,s-nagoya-city-art,s-tnm,s-tobikan,s-nact,s-mori-art,s-topmuseum,s-yokohama-art,s-ncsm,s-nmao,s-osaka-art-museum,s-nmwa,s-narahaku,s-momat,s-mot,s-aham,s-artm-hyogo,s-bunpaku,s-toyota-art,s-setagaya-art,s-teien-art,s-ueno-mori,s-osaka-history-museum,s-suntory-museum,s-hyogo-rekihaku,s-artizon,s-ccma,s-nezu,s-yokosuka-moa,s-momas,s-edo-tokyo-museum,s-mitsui-museum
+text:https://www.momak.go.jp/@@__none__
+text:https://www.sci-museum.jp/@@__none__
+text:https://omnh.jp/@@__none__
+text:https://www.momaw.jp/@@__none__
+text:https://www.hitohaku.jp/@@__none__
+text:https://www.shigamuseum.jp/exhibition/@@__none__
+text:https://www.kobecitymuseum.jp/exhibition/special/@@__none__
+text:https://www.kahaku.go.jp/event/@@__none__
+text:https://www.minpaku.ac.jp/exhibition/@@__none__
