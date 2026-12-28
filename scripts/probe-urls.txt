@@ -1,4 +1,2 @@
 #quiet
-raw:https://www.hot-ishikawa.jp/event/index.html@@detail_30743
-raw:https://www.fuku-e.com/event/index.html@@detail_8391
-raw:https://www.kankou-gifu.jp/event/index.html@@detail_
+raw:https://niigata-kankou.or.jp/event/@@detail_
