@@ -1,8 +1,2 @@
 #quiet
-text:https://www.ibarakiguide.jp/@@__none__
-text:https://www.tochigiji.or.jp/@@__none__
-text:https://gunma-kanko.jp/@@__none__
-text:https://chocotabi-saitama.jp/@@__none__
-text:https://maruchiba.jp/@@__none__
-text:https://www.gotokyo.org/jp/@@__none__
-text:https://www.kanagawa-kankou.or.jp/@@__none__
+raw:https://maruchiba.jp/event/index.html@@detail_10859
