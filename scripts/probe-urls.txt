@@ -1,3 +1,5 @@
 #quiet
-src:s-shinkabukiza
-src:s-nmao
+pages:s-narashikanko@@7
+pages:s-wakayama-kanko@@5
+src:s-narashikanko
+src:s-wakayama-kanko
