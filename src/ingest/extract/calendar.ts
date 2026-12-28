@@ -320,6 +320,7 @@ export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[
       endTime: range.endTime,
       url: title.href,
       hints: title.hints.length ? title.hints : undefined,
+      scheduleNote: noteOf(k),
       extractor: "html:blocks",
     });
   }
@@ -349,6 +350,12 @@ function labeledFields(item: HTMLElement): { label: string; el: HTMLElement }[] 
 }
 
 /** 要素の文字列から、中に入っている別の項目（日付・分類）の文字列を除く */
+/** 1 件の地の文（開催日の条件を見るため。長い説明は先頭だけ） */
+function noteOf(el: HTMLElement): string | undefined {
+  const t = txt(el).slice(0, 400);
+  return t || undefined;
+}
+
 function textWithout(el: HTMLElement | null, exclude: (HTMLElement | null)[]): string {
   if (!el) return "";
   let t = el.text;
@@ -478,6 +485,7 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
       hall: (hallEl ? cleanText(hallEl.structuredText) : "") || undefined,
       // 分類の表示が複数並ぶ（「資源・エネルギー」「大阪」など）ときは全部を手がかりにする
       hints: cfg.categorySelector ? item.querySelectorAll(cfg.categorySelector).map((c) => txt(c)).filter(Boolean) : catEl ? [txt(catEl)].filter(Boolean) : undefined,
+      scheduleNote: noteOf(item),
       extractor: "html:selectors",
     };
     if (venue?.venueName) ev.venueName = venue.venueName;
