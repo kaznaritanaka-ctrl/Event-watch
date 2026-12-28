@@ -1,13 +1,11 @@
 // 会場ページの構造を調べる（パーサー作成用）。HTML の骨組み（タグ・class・短い文字列）と抽出結果をログに出す。
 //   npx tsx scripts/probe.ts <url> [...]
 import { parse, HTMLElement } from "node-html-parser";
-import { extractCalendar } from "../src/ingest/extract/calendar";
+import { extractCalendar, findNextPage } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
 import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 import { readFileSync } from "node:fs";
-import { mapGoogleCalendar } from "../src/ingest/extract/apis";
-import { scheduleProblem } from "../src/ingest/schedule";
 
 const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
 
@@ -68,7 +66,7 @@ async function probeSource(id: string) {
       const ev = month ? keepEventsInMonth(all, month) : all;
       if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 80)) console.log(`  ${(e.start && e.end && scheduleProblem(e, e.start, e.end)) || "-"} ${e.start}~${e.end} | ${e.name} | D:${e.dateText} | N:${(e.scheduleNote ?? "").slice(0, 70)} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} [${e.dateText ?? ""}] | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
@@ -93,6 +91,36 @@ const args = process.argv.slice(2).flatMap((a) =>
   a.endsWith(".txt") ? readFileSync(a, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [a],
 );
 for (const arg of args) {
+  // 「pages:<ソースID>@@N」は 1 ページ目から次のページを N ページまでたどり、ページごとの件数と日付の幅を出す（ページ送りの上限を決める調査用）
+  if (arg.startsWith("pages:")) {
+    const [id, nStr] = arg.slice(6).split("@@");
+    const src = (JSON.parse(readFileSync("data/sources.json", "utf8")).sources as any[]).find((x) => x.id === id);
+    if (!src) { console.log(`===== pages:${id} が見つからない`); continue; }
+    const cfg = src.config ?? {};
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    for (const start of monthPages(cfg, src.url, today)) {
+      let url: string | undefined = start;
+      const seen = new Set<string>();
+      for (let p = 1; url && p <= Number(nStr ?? 5) && !seen.has(url); p++) {
+        seen.add(url);
+        try {
+          const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor);
+          const ev = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: today });
+          const starts = ev.map((e) => e.start ?? "").filter(Boolean).sort();
+          const ends = ev.map((e) => e.end ?? e.start ?? "").filter(Boolean).sort();
+          const future = ev.filter((e) => (e.end ?? e.start ?? "") >= today).length;
+          console.log(`===== pages:${id} p${p} ${url} (HTTP ${status}) ${ev.length} 件（これから ${future}）${starts[0] ?? "-"} 〜 ${ends[ends.length - 1] ?? "-"}`);
+          const next = findNextPage(html, url);
+          url = next && next !== url ? next : undefined;
+        } catch (e) {
+          console.log(`===== pages:${id} ${url} 取得失敗: ${(e as Error).message}`);
+          url = undefined;
+        }
+      }
+      if (url) console.log(`  まだ続きがある: ${url}`);
+    }
+    continue;
+  }
   if (arg.startsWith("src:")) {
     await probeSource(arg.slice(4));
     continue;
@@ -113,30 +141,6 @@ for (const arg of args) {
     }
     continue;
   }
-  // 「gcal:<ソース ID>」は data/sources.json の kind gcal のソースを Google カレンダー API で読み、件数と全件の日付・題名を出す（キーは Secrets）
-  if (arg.startsWith("gcal:")) {
-    const id = arg.slice(5);
-    const src = (JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[]).find((s) => s.id === id);
-    if (!src || src.kind !== "gcal") { console.log(`===== gcal ${id}: kind gcal のソースが無い`); continue; }
-    if (!process.env.GOOGLE_CALENDAR_API_KEY) { console.log(`===== gcal ${id}: GOOGLE_CALENDAR_API_KEY が Secrets に無い`); continue; }
-    try {
-      const u = new URL(src.url);
-      const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-      u.searchParams.set("singleEvents", "true");
-      u.searchParams.set("orderBy", "startTime");
-      u.searchParams.set("timeMin", `${today}T00:00:00+09:00`);
-      u.searchParams.set("timeZone", "Asia/Tokyo");
-      u.searchParams.set("maxResults", "2500");
-      const res = await fetch(u, { headers: { "X-goog-api-key": process.env.GOOGLE_CALENDAR_API_KEY, "User-Agent": UA } });
-      const j: any = await res.json().catch(() => null);
-      const events = mapGoogleCalendar(j);
-      console.log(`===== gcal ${id} (HTTP ${res.status}) items=${j?.items?.length ?? "-"} events=${events.length} next=${j?.nextPageToken ? "あり" : "なし"}${j?.error ? " error=" + j.error.message : ""}`);
-      for (const e of events) console.log(`  ${e.start}~${e.end} ${e.startTime ?? ""} | ${e.name}${e.status === "cancelled" ? " [中止]" : ""}`);
-    } catch (e) {
-      console.log(`===== gcal ${id} 取得失敗: ${(e as Error).message}`);
-    }
-    continue;
-  }
   // 「raw:」を付けた行は本文の先頭をそのまま出す（robots.txt・利用規約・API の応答を見るため）
   // 「connpass:<問い合わせ引数>」は connpass API v2 を呼び、件数と最初の数件だけを出す（キーはワークフローの Secrets）
   if (arg.startsWith("connpass:")) {
@@ -153,6 +157,32 @@ for (const arg of args) {
       console.log(`===== connpass ${q} 取得失敗: ${(e as Error).message}`);
     }
     await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "13000")));
+    continue;
+  }
+  if (arg.startsWith("sources:")) {
+    const ids = new Set(arg.slice(8).split(","));
+    const res = await fetch("https://event.ai-investment-research.net/v1/sources", { headers: { "User-Agent": UA } });
+    const j: any = await res.json();
+    for (const s of (j.items ?? []) as any[]) {
+      if (!ids.has(s.id)) continue;
+      const h = s.health;
+      console.log(["S", s.id, s.status, s.last_fetched_at ?? "never", s.last_count, s.last_error ?? "", s.robots_status ?? "", (h?.flags ?? []).join("+"), "p" + (h?.pages_read ?? ""), "up=" + (h?.upcoming ?? ""), "held=" + (h?.held ?? ""), s.events_observed].join("\t"));
+    }
+    continue;
+  }
+  if (arg === "health-summary") {
+    const res = await fetch("https://event.ai-investment-research.net/v1/sources", { headers: { "User-Agent": UA } });
+    const j: any = await res.json();
+    const list: any[] = j.items ?? j.sources ?? [];
+    console.log("summary", JSON.stringify(j.summary));
+    console.log("===== health-summary keys", Object.keys(j).join(","), "total", list.length);
+    for (const s of list) {
+      const h = s.health;
+      const flags = h?.flags ?? [];
+      const bad = s.status === "active" && (flags.length || s.last_error || s.robots_status === "disallowed" || (s.last_fetched_at && (s.last_count === 0 || s.last_count === null)) || !s.last_fetched_at);
+      if (!bad) continue;
+      console.log(["H", s.id, s.kind, s.venue_id ?? "", s.last_fetched_at ?? "never", s.last_count, s.last_error ?? "", s.robots_status ?? "", flags.join("+"), h?.pages_read ?? "", h?.furthest_date ?? "", h?.expected_until ?? "", h?.upcoming ?? "", h?.held ?? "", s.events_observed, h?.unread_next_page ?? ""].join("\t"));
+    }
     continue;
   }
   if (arg.startsWith("raw:")) {
