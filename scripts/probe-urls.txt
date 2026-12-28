@@ -1,4 +1,4 @@
-https://www.tokyu.co.jp/area/event/
-https://www.hankyu.co.jp/railfan/news_event/index.html
-https://www.nankai.co.jp/community/natts/event/
-https://www.hankyu-dept.co.jp/honten/event/
+#quiet
+sources:s-iee,s-krp
+src:s-iee
+src:s-krp
