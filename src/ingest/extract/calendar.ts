@@ -62,7 +62,7 @@ export interface CalendarConfig {
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
-  date: /開催日|会期|日程|期間|日時|日付|開催年月日|^date|period|schedule/i,
+  date: /開催日|会期|日程|期間|日時|日付|期日|開催年月日|^date|period|schedule/i,
   name: /催事名|催し物|イベント名|行事名|展示会名|学会名|大会名|会議名|名称|タイトル|^event|title|催事/i,
   organizer: /主催|organizer|host/i,
   hall: /会場|ホール|場所|施設|venue|hall|room/i,
