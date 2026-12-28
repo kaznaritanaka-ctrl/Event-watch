@@ -117,6 +117,9 @@ function headerCells(table: HTMLElement): { cells: HTMLElement[]; headerRow: HTM
     const direct = thead.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName === "TH");
     if (direct.length >= 2) return { cells: direct, headerRow: thead };
   }
+  // <table> の直下に <th> を並べ、<tr> も <thead> も省く書き方（沖縄コンベンションセンターの印刷用ページ）
+  const bare = table.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName === "TH");
+  if (bare.length >= 2) return { cells: bare, headerRow: bare[0] };
   const rows = table.querySelectorAll("tr");
   for (const tr of rows.slice(0, 2)) {
     const ths = tr.querySelectorAll("th");
