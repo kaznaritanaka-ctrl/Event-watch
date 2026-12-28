@@ -22,6 +22,8 @@ export interface RawEvent {
   attendanceMode?: "offline" | "online" | "mixed";
   status?: "scheduled" | "cancelled" | "postponed";
   admission?: "free" | "paid" | "registration" | "invitation" | "unknown";
+  /** 一覧の 1 件の地の文（題名・会期以外の説明を含む）。「土日のみ」「休館日」など開催日の条件を見るためだけに使う */
+  scheduleNote?: string;
   /** 抽出器の名前（jsonld / ics / rss / doorkeeper / connpass / atc-api / studio-api / gcal-api / html:table / html:blocks / aggregator:jsonld） */
   extractor: string;
 }
