@@ -1,2 +1,2 @@
 #quiet
-sources:s-krp,s-jsai,s-mbsj,s-okinawa-cc,s-narashikanko,s-wakayama-kanko,s-momak,s-momaw,s-shigamuseum,s-minpaku,s-kobecitymuseum,s-pharm,s-sice,s-rsj,s-welcome-fukuoka,s-hiroshima-sangyokaikan,s-item-ehime,s-kitakyushu-convention,s-gco
+sources:s-ipsj,s-ieice,s-csj,s-intex-osaka,s-momat,s-mot,s-artm-hyogo,s-aichi-arts-center,s-hyogo-rekihaku
