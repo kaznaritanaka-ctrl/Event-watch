@@ -1,11 +1,5 @@
 #quiet
-text:https://www.hyogo-tourism.jp/event/index.html@@__none__
-text:https://www.kankomie.or.jp/event@@__none__
-text:https://www.awanavi.jp/event-calendar/@@__none__
-text:https://www.my-kagawa.jp/event@@__none__
-text:https://www.iyokannet.jp/event@@__none__
-raw:https://www.hyogo-tourism.jp/robots.txt
-raw:https://www.kankomie.or.jp/robots.txt
-raw:https://www.awanavi.jp/robots.txt
-raw:https://www.my-kagawa.jp/robots.txt
-raw:https://www.iyokannet.jp/robots.txt
+raw:https://www.hyogo-tourism.jp/event/index.html@@detail_6849
+raw:https://www.kankomie.or.jp/event@@大祓
+raw:https://www.iyokannet.jp/event@@LIGHT PARKS
+raw:https://www.my-kagawa.jp/event@@event/4663
