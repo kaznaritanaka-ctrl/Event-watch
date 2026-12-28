@@ -1,4 +1,2 @@
 #quiet
-text:https://www.keihan.co.jp/visiting/event/result.html?event-type=%E9%89%84%E9%81%93%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88@@__none__
-raw:https://www.keihan.co.jp/visiting/event/@@2027年2月21日
-raw:https://www.kintetsu.co.jp/event-hiking/event-top.html@@2027年01月
+raw:https://www.keihan.co.jp/visiting/event/result.html?event-type=%E9%89%84%E9%81%93%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88@@鉄道博2027
