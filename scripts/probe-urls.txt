@@ -28,3 +28,8 @@ src:s-visit-oita
 src:s-kanko-miyazaki
 src:s-kagoshima-kankou
 src:s-okinawastory
+src:s-kyoto-kankou
+src:s-narashikanko
+src:s-wakayama-kanko
+src:s-aichi-now
+src:s-biwako-visitors

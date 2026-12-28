@@ -68,7 +68,7 @@ async function probeSource(id: string) {
       const ev = month ? keepEventsInMonth(all, month) : all;
       if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 80)) console.log(`  ${(e.start && e.end && scheduleProblem(e, e.start, e.end)) || "-"} ${e.start}~${e.end} | ${e.name} | D:${e.dateText} | N:${(e.scheduleNote ?? "").slice(0, 70)} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      for (const e of ev) { const pr = e.start && e.end ? scheduleProblem(e, e.start, e.end) : null; if (pr) console.log("HELD " + JSON.stringify({ src: id, problem: pr, name: e.name, dateText: e.dateText, note: e.scheduleNote, start: e.start, end: e.end, url: e.url })); }
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
