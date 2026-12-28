@@ -7,6 +7,7 @@ import { decodeBody } from "../src/ingest/fetcher";
 import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 import { readFileSync } from "node:fs";
 import { mapGoogleCalendar } from "../src/ingest/extract/apis";
+import { scheduleProblem } from "../src/ingest/schedule";
 
 const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
 
@@ -67,7 +68,7 @@ async function probeSource(id: string) {
       const ev = month ? keepEventsInMonth(all, month) : all;
       if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      for (const e of ev.slice(0, 80)) console.log(`  ${(e.start && e.end && scheduleProblem(e, e.start, e.end)) || "-"} ${e.start}~${e.end} | ${e.name} | D:${e.dateText} | N:${(e.scheduleNote ?? "").slice(0, 70)} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
