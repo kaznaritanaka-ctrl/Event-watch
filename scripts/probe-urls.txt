@@ -1,4 +1,3 @@
 #quiet
-sources:s-iee,s-krp
-src:s-iee
-src:s-krp
+https://www.krp.co.jp/
+https://www.iee.jp/event/list/
