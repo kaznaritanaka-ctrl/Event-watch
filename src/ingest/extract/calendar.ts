@@ -86,7 +86,8 @@ function absUrl(href: string | undefined, base: string): string | undefined {
 
 function dateCtx(ctx: ExtractContext): DateContext {
   const u = contextFromUrl(ctx.url);
-  return { refDate: ctx.refDate, defaultYear: u.year };
+  // 月は年が分かるときだけ使う（日だけの書き方を、その月のページの日付として読む）
+  return { refDate: ctx.refDate, defaultYear: u.year, defaultMonth: u.year ? u.month : undefined };
 }
 
 // ---------- table ----------

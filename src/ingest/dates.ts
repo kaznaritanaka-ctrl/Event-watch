@@ -133,6 +133,16 @@ function findFirstPoint(s: string): Point | null {
   return null;
 }
 
+/** 「9日」のように日だけの最初の日付（数字の途中からは読まない）。月はページの文脈で補う */
+function findFirstDayOnly(s: string): Point | null {
+  for (let i = 0; i < s.length; i++) {
+    if (!/[0-9]/.test(s[i]) || (i > 0 && /[0-9a-zA-Z]/.test(s[i - 1]))) continue;
+    const m = matchAt(RE_D, s, i);
+    if (m) return { d: +m[1], index: i, length: m[0].length };
+  }
+  return null;
+}
+
 function inferYear(m: number, d: number, ctx: DateContext): { y: number; inferred: boolean } {
   if (ctx.defaultYear) {
     // 月別ページの年。ただし 1 月のページに 12 月の日付が出るような境目は考慮しない（会期の後半は下で処理）
@@ -149,7 +159,8 @@ export function parseDateRange(text: string, ctx: DateContext): ParsedDateRange 
   if (!text) return null;
   const norm = normalizeDateText(text);
   const { rest, startTime, endTime } = extractTimes(norm);
-  const first = findFirstPoint(rest);
+  // 月別のページ（URL や見出しで月が分かる）では「9日(土)」のように日だけの書き方も読む
+  const first = findFirstPoint(rest) ?? (ctx.defaultMonth ? findFirstDayOnly(rest) : null);
   if (!first) return null;
 
   let yearInferred = false;
@@ -204,8 +215,8 @@ export function contextFromUrl(url: string): { year?: number; month?: number } {
       const m = v.match(/^(20\d{2})[-/]?(\d{2})$/);
       if (m) return { year: +m[1], month: +m[2] };
     }
-    const y = u.searchParams.get("ey") ?? u.searchParams.get("yearId") ?? u.searchParams.get("year") ?? u.searchParams.get("y");
-    const mo = u.searchParams.get("em") ?? u.searchParams.get("monthId") ?? u.searchParams.get("month") ?? u.searchParams.get("m");
+    const y = u.searchParams.get("ey") ?? u.searchParams.get("yearId") ?? u.searchParams.get("year") ?? u.searchParams.get("eventYear") ?? u.searchParams.get("y");
+    const mo = u.searchParams.get("em") ?? u.searchParams.get("monthId") ?? u.searchParams.get("month") ?? u.searchParams.get("eventMonth") ?? u.searchParams.get("m");
     if (y && /^20\d{2}$/.test(y)) return { year: +y, month: mo && /^\d{1,2}$/.test(mo) ? +mo : undefined };
   } catch {
     /* 無視 */

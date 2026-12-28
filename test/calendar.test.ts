@@ -388,3 +388,12 @@ it("計測自動制御学会の会場と終了日を補う", async () => {
   applySocietyDetail(ev, '<div class="post-content"><h3>会 場</h3><p>東京都およびZoom</p><h3>期 日</h3><p>2027年1月7日～8日</p></div>', "2026-12-28");
   expect(ev).toMatchObject({end:"2027-01-08", venueName:"東京都およびZoom", attendanceMode:"mixed"});
 });
+
+describe("沖縄コンベンションセンターの印刷用ページ（期日は日だけ）", () => {
+  it("URL の年月で日付を補う", () => {
+    const ev = extractCalendar(fx("okinawa-eventprint-2027-01.html"), { mode: "table" }, { url: "https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1", refDate: "2026-12-28" });
+    expect(ev.map((e) => e.start)).toEqual(["2027-01-09", "2027-01-11", "2027-01-24"]);
+    expect(ev[0].name).toBe("屋根・外壁塗り替え勉強会");
+    expect(ev[2].name).toContain("医療DXセミナー");
+  });
+});
