@@ -1,1 +1,1 @@
-sources:s-gco-calendar,s-yes-theater,s-zk-0272600,s-kyoto-u,s-krp,s-kyoto-kankou,s-nagoya-convention,s-welcome-fukuoka,s-pharm,s-sice,s-rsj,s-pacifico-yokohama,s-hiroshima-sangyokaikan,s-item-ehime,s-kitakyushu-convention,s-west-japan-expo,s-aichi-sky-expo,s-atc-api
+raw:https://event.ai-investment-research.net/v1/sources@@"id": "s-krp"
