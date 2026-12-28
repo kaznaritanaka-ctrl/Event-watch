@@ -1,2 +1,7 @@
 #quiet
-raw:https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1@@<table
+text:https://www.hyogo-tourism.jp/@@__none__
+text:https://www.kankomie.or.jp/@@__none__
+text:https://www.awanavi.jp/@@__none__
+text:https://www.my-kagawa.jp/@@__none__
+text:https://www.iyokannet.jp/@@__none__
+text:https://tabi-mie.jp/@@__none__
