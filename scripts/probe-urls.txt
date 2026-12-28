@@ -1,2 +1,2 @@
 #quiet
-sources:s-ipsj,s-ieice,s-csj,s-intex-osaka,s-momat,s-mot,s-artm-hyogo,s-aichi-arts-center,s-hyogo-rekihaku
+raw:https://www.oki-conven.jp/eventprint/?eventYear=2027&eventMonth=1@@<table
