@@ -10,6 +10,8 @@ const RESTRICTED = new RegExp(
     "毎月第?[1-5一二三四五]",
     "第[1-5一二三四五](?:・[1-5一二三四五])*[月火水木金土日]",
     "期間中の[月火水木金土日]",
+    "の[月火水木金土日][~〜・][月火水木金土日]曜",
+    "特定日",
     "土日",
     "土・日",
     "土曜・日曜",
@@ -25,12 +27,13 @@ const RESTRICTED = new RegExp(
     "休[館園業]",
     "定休",
     "運休",
+    "は休み",
     "お休み",
   ].join("|"),
 );
 
 /** 会期の欄に日付が並べて書いてある（「1月9日(土)、10日(日)、16日(土)」「7月18日(土)・8月15日」） */
-const LISTED_DAYS = /\d日(?:\([^)]*\))?[、,・]\d/;
+const LISTED_DAYS = /\d(?:日|\/\d{1,2})(?:\([^)]*\))?[、,・]\d/;
 
 /** 会期の欄が途中で切れている（「2026年11月20日(金)~2027年...」）。終了日が読めないので会期が誤る */
 const TRUNCATED = /(?:\.{3}|…)/;
@@ -50,10 +53,10 @@ export function isRestrictedSchedule(raw: Pick<RawEvent, "name" | "dateText" | "
 
 /**
  * 連続した会期として保存すると誤るもの。3 日以上にわたる会期で限定開催と読めるもの（2 日以内は連日と変わらない）と、
- * 会期の欄が途中で切れているもの。
+ * 会期の欄や題名が途中で切れているもの。
  */
 export function scheduleProblem(raw: Pick<RawEvent, "name" | "dateText" | "scheduleNote">, start: string, end: string): "restricted" | "truncated" | null {
-  if (TRUNCATED.test(raw.dateText ?? "")) return "truncated";
+  if (TRUNCATED.test(raw.dateText ?? "") || TRUNCATED.test(raw.name)) return "truncated";
   if (spanDays(start, end) >= 3 && isRestrictedSchedule(raw)) return "restricted";
   return null;
 }

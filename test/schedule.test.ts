@@ -18,11 +18,17 @@ describe("限定開催の判定（観光一覧）", () => {
     expect(isRestrictedSchedule({ name: "特別公開", dateText: "2027/1/10（日）～2/28（日）" })).toBe(false);
     expect(isRestrictedSchedule({ name: "雪まつり", dateText: "2027年2月4日(木)～11日(木・祝)", scheduleNote: "雪まつり 2027年2月4日(木)～11日(木・祝) 大通公園" })).toBe(false);
     expect(isRestrictedSchedule({ name: "初詣", dateText: "2027年1月1日（金・祝）" })).toBe(false);
+    expect(isRestrictedSchedule({ name: "福めぐり", dateText: "2026/12/26(土)〜2027/01/04(月)" })).toBe(false);
+    expect(isRestrictedSchedule({ name: "冬休みこども教室", dateText: "2026年12月26日～1月7日" })).toBe(false);
   });
 
   it("日付を並べた会期は限定開催とみなす", () => {
     expect(isRestrictedSchedule({ name: "かんじき歩き", dateText: "2027年1月9日(土)、10日(日)、16日(土)、17日(日)" })).toBe(true);
     expect(isRestrictedSchedule({ name: "ナイトミュージアム", dateText: "2026年7月18日(土)・8月15日(土)" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "食の市", dateText: "開催期間:2027年2/6(土)、2/7(日)、2/13(土)" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "光の大吊り橋", dateText: "2026年11月28日(土)~12月27日(日)の金~日曜" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "バスツアー", dateText: "2027年1月30日(土)~2月20日(土)※特定日催行" })).toBe(true);
+    expect(isRestrictedSchedule({ name: "切り紙展", dateText: "2026年12月19日(土)~2027年1月24日(日) ※12月31日(木)/1月1日(金)は休み" })).toBe(true);
     expect(isRestrictedSchedule({ name: "浅虫ねぶた 冬の陣", dateText: "2027年1月22日(金)~2月21日(日)", scheduleNote: "期間中の土曜日に運行" })).toBe(true);
   });
 
@@ -31,6 +37,7 @@ describe("限定開催の判定（観光一覧）", () => {
     expect(scheduleProblem({ name: "冬まつり", dateText: "2027年1月9日(土)・10日(日)" }, "2027-01-09", "2027-01-10")).toBeNull();
     expect(scheduleProblem({ name: "こたつ列車", dateText: "2026年12月19日(土)~2027年3月28日(日)(期間中の土日)" }, "2026-12-19", "2027-03-28")).toBe("restricted");
     expect(scheduleProblem({ name: "イルミネーション", dateText: "2026年11月20日(金)~2027年..." }, "2026-11-20", "2026-11-20")).toBe("truncated");
+    expect(scheduleProblem({ name: "青森県立美術館「志賀理江子 な...", dateText: "2026年10月31日(土)~2027年3月7日(日)" }, "2026-10-31", "2027-03-07")).toBe("truncated");
     expect(scheduleProblem({ name: "雪まつり", dateText: "2027年2月4日(木)~11日(木・祝)" }, "2027-02-04", "2027-02-11")).toBeNull();
   });
 
