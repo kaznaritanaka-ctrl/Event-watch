@@ -8,7 +8,7 @@ const read = (p: string) => JSON.parse(readFileSync(new URL(`../data/${p}`, impo
 const sources = read("sources.json").sources as { id: string; kind: string; status: string; url: string; venue_id?: string; organizer_id?: string; config?: Record<string, any> }[];
 
 const TOP = new Set([
-  "jsonList", "calendar", "months", "maxPagesPerMonth", "venueFromHall", "prefectures", "pinPref", "officialApi", "maxPages", "keywordsOr", "minIntervalSec",
+  "jsonList", "calendar", "months", "maxPagesPerMonth", "venueFromHall", "prefectures", "pinPref", "skipRestrictedSchedule", "officialApi", "maxPages", "keywordsOr", "minIntervalSec",
   "monthsAhead", "retainDaysAfterEnd", "render", "renderWaitFor", "listRequest", "extraPages", "fetchVia", "sitemap", "defaultPref", "organizer", "category", "locality", "studio", "gcal",
 ]);
 const CALENDAR = new Set([
