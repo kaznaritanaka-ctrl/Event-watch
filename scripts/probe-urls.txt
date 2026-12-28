@@ -1,7 +1,4 @@
-https://www.hankyu.co.jp/railfan/news_event/index.html
-https://www.hankyu.co.jp/area_info/event/index.html
-https://www.nankai.co.jp/community/natts/event/
 https://www.tokyu.co.jp/area/event/
+https://www.hankyu.co.jp/railfan/news_event/index.html
+https://www.nankai.co.jp/community/natts/event/
 https://www.hankyu-dept.co.jp/honten/event/
-https://www.daimaru.co.jp/umedamise/event/
-https://abenoharukas.d-kintetsu.co.jp/eventschedule/
