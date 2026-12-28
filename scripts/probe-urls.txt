@@ -1,10 +1,2 @@
 #quiet
-raw:https://www.osaka-u.ac.jp/ja/event@@2027.1.4
-raw:https://www.doshisha.ac.jp/event/rss/eventlist.rss
-raw:https://www.doshisha.ac.jp/event/index.html?cate=1@@2027年1月8日
-raw:https://www.ritsumei.ac.jp/events/@@2027.1.6
-raw:https://www.kansai.meti.go.jp/event.html@@2027
-raw:https://www.aist.go.jp/aist_j/news/event/l_news_event.html@@2027/01/15
-raw:https://www.ritsumei.ac.jp/robots.txt
-raw:https://www.doshisha.ac.jp/robots.txt
-raw:https://www.osaka-u.ac.jp/robots.txt
+sources:s-krp,s-jsai,s-mbsj,s-okinawa-cc,s-narashikanko,s-wakayama-kanko,s-momak,s-momaw,s-shigamuseum,s-minpaku,s-kobecitymuseum,s-pharm,s-sice,s-rsj,s-welcome-fukuoka,s-hiroshima-sangyokaikan,s-item-ehime,s-kitakyushu-convention,s-gco
