@@ -38,7 +38,7 @@ export function normalizeDateText(input: string): string {
   s = s.replace(/令和\s*(元|\d{1,2})\s*年/g, (_, n) => `${2018 + (n === "元" ? 1 : Number(n))}年`);
   s = s.replace(/平成\s*(元|\d{1,2})\s*年/g, (_, n) => `${1988 + (n === "元" ? 1 : Number(n))}年`);
   // 曜日の括弧書き（(金)（木・祝）(Fri.) など。角括弧の [土]［木・祝］も）
-  s = s.replace(/[(（\[]\s*(?:[月火水木金土日祝休](?:曜日?)?(?:\s*[・･/]\s*[月火水木金土日祝休](?:曜日?)?)*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?)\s*[)）\]]/gi, " ");
+  s = s.replace(/[(（\[]\s*(?:[月火水木金土日祝休](?:曜日?)?(?:\s*[・･/]\s*[月火水木金土日祝休](?:曜日?)?)*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?(?:\s*,\s*(?:national\s+)?holiday)?)\s*[)）\]]/gi, " ");
   // 括弧なしの和文曜日（「12/08 火」「1月15日 金曜日」）。直前が空白のものだけを消す（「15日」の「日」は残す）
   s = s.replace(/(\s)[月火水木金土日祝](?:曜日?)?(?=\s|$|[~〜～,、・])/g, "$1");
   s = s.replace(/(\d{1,2}[/.]\d{1,2})[月火水木金土日祝](?:曜日?)?(?=\s|$|[~〜～,、・])/g, "$1 ");
@@ -55,6 +55,8 @@ export function normalizeDateText(input: string): string {
   // 範囲の記号をそろえる
   // 「1/2 (土曜) ▶ 1/11 (月曜)」（アイテムえひめ）の三角も範囲とみなす
   s = s.replace(/[〜～~∼‐‑–—―−▶►]|から/g, "~");
+  // 英語の「December 26, 2026 to March 7, 2027」（あべのハルカス美術館）の to も範囲とみなす
+  s = s.replace(/(\d)\s+to\s+(?=[a-z\d])/gi, "$1~");
   s = s.replace(/(\d|日|\s)-(\s|\d)/g, "$1~$2");
   return s;
 }
