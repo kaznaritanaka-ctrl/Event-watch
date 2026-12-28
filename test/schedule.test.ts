@@ -38,6 +38,8 @@ describe("限定開催の判定（観光一覧）", () => {
     expect(scheduleProblem({ name: "こたつ列車", dateText: "2026年12月19日(土)~2027年3月28日(日)(期間中の土日)" }, "2026-12-19", "2027-03-28")).toBe("restricted");
     expect(scheduleProblem({ name: "イルミネーション", dateText: "2026年11月20日(金)~2027年..." }, "2026-11-20", "2026-11-20")).toBe("truncated");
     expect(scheduleProblem({ name: "青森県立美術館「志賀理江子 な...", dateText: "2026年10月31日(土)~2027年3月7日(日)" }, "2026-10-31", "2027-03-07")).toBe("truncated");
+    expect(scheduleProblem({ name: "みかん狩り", dateText: "2026年10月1日(火)~12月中旬(予定)" }, "2026-10-01", "2026-10-01")).toBe("truncated");
+    expect(scheduleProblem({ name: "ナカミ展", dateText: "2026年11月20日(金)~2027年1月11日(月・祝) ※2026年11月28日(日)会場は臨時閉館" }, "2026-11-20", "2027-01-11")).toBe("restricted");
     expect(scheduleProblem({ name: "雪まつり", dateText: "2027年2月4日(木)~11日(木・祝)" }, "2027-02-04", "2027-02-11")).toBeNull();
   });
 
