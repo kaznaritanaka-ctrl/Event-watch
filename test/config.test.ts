@@ -9,16 +9,16 @@ const sources = read("sources.json").sources as { id: string; kind: string; stat
 
 const TOP = new Set([
   "jsonList", "calendar", "months", "maxPagesPerMonth", "venueFromHall", "prefectures", "pinPref", "officialApi", "maxPages", "keywordsOr", "minIntervalSec",
-  "monthsAhead", "retainDaysAfterEnd", "render", "renderWaitFor", "listRequest", "extraPages", "fetchVia", "sitemap", "defaultPref", "organizer", "category", "locality", "studio",
+  "monthsAhead", "retainDaysAfterEnd", "render", "renderWaitFor", "listRequest", "extraPages", "fetchVia", "sitemap", "defaultPref", "organizer", "category", "locality", "studio", "gcal",
 ]);
 const CALENDAR = new Set([
   "mode", "itemSelector", "nameSelector", "dateSelector", "linkSelector", "organizerSelector", "hallSelector", "categorySelector", "stripFromName", "linkPattern",
   "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "dateAttribute", "venueSelector", "venuePattern", "yearSelector", "dateScope", "urlParam",
-  "dateInItem", "datePartSelectors", "datePartJoin", "datePrevSibling",
+  "dateInItem", "datePartSelectors", "datePartJoin", "datePrevSibling", "rangeFromName",
 ]);
 const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id"]);
 const SITEMAP = new Set(["include", "maxPagesPerRun", "refetchAfterDays"]);
-const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]) };
+const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]), gcal: new Set(["pageUrl"]) };
 const PATTERNS = ["stripFromName", "linkPattern", "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "venuePattern"];
 
 describe("ソースの設定", () => {

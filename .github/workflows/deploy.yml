@@ -83,6 +83,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DOORKEEPER_TOKEN: ${{ secrets.DOORKEEPER_TOKEN }}
           CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          GOOGLE_CALENDAR_API_KEY: ${{ secrets.GOOGLE_CALENDAR_API_KEY }}
         run: |
           if [ -n "$DOORKEEPER_TOKEN" ]; then printf '%s' "$DOORKEEPER_TOKEN" | npx wrangler secret put DOORKEEPER_TOKEN; else echo "DOORKEEPER_TOKEN は未設定"; fi
           if [ -n "$CONNPASS_API_KEY" ]; then printf '%s' "$CONNPASS_API_KEY" | npx wrangler secret put CONNPASS_API_KEY; else echo "CONNPASS_API_KEY は未設定"; fi
+          if [ -n "$GOOGLE_CALENDAR_API_KEY" ]; then printf '%s' "$GOOGLE_CALENDAR_API_KEY" | npx wrangler secret put GOOGLE_CALENDAR_API_KEY; else echo "GOOGLE_CALENDAR_API_KEY は未設定"; fi

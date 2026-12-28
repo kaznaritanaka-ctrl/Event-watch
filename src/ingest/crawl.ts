@@ -8,17 +8,19 @@ import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
-import { extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
-import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents } from "./extract/apis";
+import { applySocietyDetail, extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
+import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents, mapGoogleCalendar } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
-import { storeEvents, loadLookup, type StoreResult } from "./store";
+import { cancelCalendarEvents, storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
-import { nowIso, jstDate } from "../lib/time";
+import { nowIso, jstDate, addDays } from "../lib/time";
 import { parseDateRange } from "./dates";
 
 export interface SourceConfig {
   /** kind "studio": STUDIO CMS の公開検索 API のプロジェクト・スキーマと、対象施設の参照 UID */
   studio?: { projectId: string; schemaKey: string; facilityUids: string[] };
+  /** kind "gcal": Google カレンダー API。pageUrl は出典として見せる公式ページ（API の URL ではなく） */
+  gcal?: { pageUrl?: string };
   /** 一覧を JSON で配るサイト: 項目の場所とキー（extract/jsonlist.ts） */
   jsonList?: JsonListConfig;
   calendar?: CalendarConfig;
@@ -129,6 +131,7 @@ interface PageCacheRow {
 const PAGE_CACHE_MAX_CHARS = 500_000;
 
 interface ExtractResult {
+  cancelledIds?: string[];
   events: RawEvent[];
   hashInput: string;
   httpStatus?: number;
@@ -265,6 +268,41 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   }
 
 
+  if (source.kind === "gcal") {
+    // Google カレンダー API v3 の events.list（公開カレンダー）。calendar.google.com の iCal は robots.txt が全面禁止のため使わない。
+    // キーは URL に載せずヘッダーで送る（ログや記録に URL が残っても漏れないように）
+    if (!env.GOOGLE_CALENDAR_API_KEY) throw new Error("GOOGLE_CALENDAR_API_KEY が未設定");
+    const maxPages = cfg.maxPages ?? 3;
+    const cancelledIds: string[] = [];
+    let pageToken: string | undefined;
+    for (let page = 1; page <= maxPages; page++) {
+      const u = new URL(source.url);
+      u.searchParams.set("showDeleted", "true");
+      u.searchParams.set("singleEvents", "true");
+      u.searchParams.set("orderBy", "startTime");
+      u.searchParams.set("timeMin", `${addDays(refDate, -60)}T00:00:00+09:00`);
+      u.searchParams.set("timeMax", `${addDays(refDate, 730)}T00:00:00+09:00`);
+      u.searchParams.set("timeZone", "Asia/Tokyo");
+      u.searchParams.set("maxResults", "2500");
+      if (pageToken) u.searchParams.set("pageToken", pageToken);
+      const r = await fetcher.get(u.toString(), undefined, "application/json", { "X-goog-api-key": env.GOOGLE_CALENDAR_API_KEY }, { officialApi: cfg.officialApi === true });
+      if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (!r.body || r.status >= 400) throw new HttpStatusError(r.status, r.retryAfterSec);
+      const json = JSON.parse(r.body);
+      if (!Array.isArray(json?.items)) throw new Error("Google カレンダー API: items がありません");
+      // etag・updated は中身が同じでも変わりうるので、変化の判定には予定そのものだけを使う
+      hashInput += JSON.stringify(json.items);
+      // 削除通知は id しかない場合もある。全ページの取得成功後にのみ反映する。
+      for (const item of json.items) {
+        if (item?.status === "cancelled" && typeof item.id === "string") cancelledIds.push("gcal:" + item.id);
+      }
+      events.push(...mapGoogleCalendar({ items: json.items.filter((item: any) => item?.status !== "cancelled") }, { pageUrl: cfg.gcal?.pageUrl }));
+      if (!json.nextPageToken) return { events, cancelledIds, hashInput, pageUrl: source.url, pagesRead: page };
+      pageToken = String(json.nextPageToken);
+    }
+    return { events, hashInput, pageUrl: source.url, pagesRead: maxPages, unreadNextPage: source.url };
+  }
+
   if (source.kind === "atc") {
     // ATC 公式サイトのイベント API（/event/ 一覧の表示に使う wp-json）。トップページのイベント欄に
     // 載らない催事も全件返るため、従来の html ソース（s-atc）と併存させる（2026-12-28 に構造を確認）
@@ -352,6 +390,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         continue;
       }
       allNotModified = false;
+      // 続きのページが失敗したときは部分的な結果を正常な巡回として保存しない。
+      if (p > 0 && r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
+      if (p > 0 && (!r.body || r.status >= 400)) throw new HttpStatusError(r.status, r.retryAfterSec);
       if (!r.body) break;
       const bodyHash = await sha256Hex(r.body.replace(/\s+/g, " "));
       hashInput += bodyHash;
@@ -395,6 +436,18 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   if (allNotModified && !first) meta = { ...meta, httpStatus: 304 };
   // 月をまたぐ催事が月別ページに分かれて出る場合もまとめる。
   // 何年分もの過去の催事を並べる一覧（大学の行事一覧など）もあるので、60 日より前に終わったものは保存しない
+  if (source.id === "s-sice") {
+    // 一覧が304でも詳細の会期や会場は変化し得る。学会サイト内の行事ページだけを読む。
+    for (const ev of dropLongPast(events, refDate).slice(0, 40)) {
+      if (!ev.url || !ev.url.startsWith("https://www.sice.jp/info/")) continue;
+      if (fetcher.budget.remaining <= 1) throw new BudgetExhaustedError();
+      const detail = await fetcher.get(ev.url);
+      if (!detail.disallowed && detail.body && detail.status === 200) {
+        applySocietyDetail(ev, detail.body, refDate);
+        hashInput += JSON.stringify([ev.url, ev.start, ev.end, ev.venueName, ev.attendanceMode]);
+      }
+    }
+  }
   if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
   return { events, hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
 }
@@ -507,7 +560,7 @@ export async function crawlSource(
   let health: SourceHealth | null = null;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
-    if ((source.kind === "atc" || source.kind === "studio") && r.unreadNextPage) {
+    if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
       health = await measureHealth(env.DB, source, cfg, r, jstDate());
       await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
       throw new Error("巡回: page_capped（未取得ページあり）");
@@ -529,6 +582,7 @@ export async function crawlSource(
       } else {
         const lookup = await loadLookup(env.DB);
         const store = await storeEvents(env.DB, source, r.events, r.pageUrl, lookup);
+        if (r.cancelledIds?.length) store.updated += await cancelCalendarEvents(env.DB, source.id, r.cancelledIds);
         outcome = { sourceId: source.id, outcome: "ok", extracted: r.events.length, store, httpStatus: r.httpStatus };
         // 取得件数が前回の半分未満に減ったら、パーサーが壊れた可能性がある
         if (source.last_count !== null && source.last_count >= 5 && r.events.length < source.last_count / 2) {
@@ -706,8 +760,8 @@ function isRenderSource(s: SourceRow): boolean {
   }
 }
 
-/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない） */
-export const PARSE_VERSION = 5;
+/** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない。6: ページ送りは本文の a を head の link より先に見て、月の指定を落とすものはたどらない（page_cache の next_url を作り直す）） */
+export const PARSE_VERSION = 6;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";
@@ -776,6 +830,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
   if (source.kind === "connpass") return (cfg.maxPages ?? 20) + 1;
   if (source.kind === "doorkeeper") return Math.max(1, cfg.prefectures?.length ?? 1) * (cfg.maxPages ?? 10) + 1;
   if (source.kind === "studio") return 6;
+  if (source.kind === "gcal") return (cfg.maxPages ?? 3) + 1;
   if (source.kind === "axes") return 5;
   if (source.kind === "atc") return (cfg.maxPages ?? 5) + 1;
   const pages = source.kind === "html" ? [...new Set(monthPages(cfg, source.url, today))] : [source.url];
@@ -794,6 +849,7 @@ export function plannedRequests(source: Pick<SourceRow, "kind" | "url" | "config
       /* 無視 */
     }
   }
+  if (source.url === "https://www.sice.jp/info/info_event") return 42;
   return pages.length * (cfg.maxPagesPerMonth ?? 1) + origins.size;
 }
 

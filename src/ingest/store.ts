@@ -27,6 +27,8 @@ const BASE_CONFIDENCE: Record<string, number> = {
   axes: 0.8,
   // STUDIO CMS の公式 API（構造化フィールドはあるが日付はテキスト＋年の推定なので API 標準の 0.8）
   "studio-api": 0.8,
+  // Google カレンダー API（会場が自ら公開しているカレンダー。iCal と同じ中身なので ics と同格）
+  "gcal-api": 0.8,
   "html:table": 0.75,
   "html:selectors": 0.75,
   "html:daylist": 0.75,
@@ -453,7 +455,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
       .prepare(
         `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(source_id, event_id) DO UPDATE SET extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
+         ON CONFLICT(source_id, event_id) DO UPDATE SET external_id = COALESCE(excluded.external_id, observations.external_id), extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
       )
       .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
       .run();
@@ -605,4 +607,28 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     return true;
   }
   return false;
+}
+
+// 同一カレンダーの既知の ID に限る。別の掲載元がある場合は掲載取り下げと催事中止を区別する。
+export async function cancelCalendarEvents(db: D1Database, sourceId: string, ids: string[]): Promise<number> {
+  let count = 0;
+  const at = nowIso();
+  const unique = [...new Set(ids)];
+  for (let start = 0; start < unique.length; start += 80) {
+    const chunk = unique.slice(start, start + 80);
+    const rows = await db.prepare(`SELECT DISTINCT o.event_id FROM observations o JOIN events e ON e.id=o.event_id
+      WHERE o.source_id=?1 AND o.external_id IN (${chunk.map((_, i) => "?" + (i + 2)).join(",")})
+      AND e.status <> 'cancelled' AND NOT EXISTS
+        (SELECT 1 FROM observations other WHERE other.event_id=o.event_id AND other.source_id<>o.source_id)`)
+      .bind(sourceId, ...chunk).all<{ event_id: string }>();
+    for (const { event_id } of rows.results) {
+      await db.batch([
+        db.prepare("UPDATE events SET status='cancelled', sequence=sequence+1, updated_at=?2 WHERE id=?1").bind(event_id, at),
+        db.prepare("INSERT INTO event_changes (id,event_id,change_type,fields,changed_at) VALUES (?1,?2,'cancelled',?3,?4)")
+          .bind(ulid(), event_id, JSON.stringify(["status"]), at),
+      ]);
+      count++;
+    }
+  }
+  return count;
 }

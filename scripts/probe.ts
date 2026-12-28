@@ -6,6 +6,7 @@ import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
 import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 import { readFileSync } from "node:fs";
+import { mapGoogleCalendar } from "../src/ingest/extract/apis";
 
 const UA = "Mozilla/5.0 (compatible; ExpoGraphBot/0.1; +https://github.com/kaznaritanaka-ctrl/event-watch)";
 
@@ -108,6 +109,30 @@ for (const arg of args) {
       }
     } catch (e) {
       console.log(`===== outline ${id} 取得失敗: ${(e as Error).message}`);
+    }
+    continue;
+  }
+  // 「gcal:<ソース ID>」は data/sources.json の kind gcal のソースを Google カレンダー API で読み、件数と全件の日付・題名を出す（キーは Secrets）
+  if (arg.startsWith("gcal:")) {
+    const id = arg.slice(5);
+    const src = (JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[]).find((s) => s.id === id);
+    if (!src || src.kind !== "gcal") { console.log(`===== gcal ${id}: kind gcal のソースが無い`); continue; }
+    if (!process.env.GOOGLE_CALENDAR_API_KEY) { console.log(`===== gcal ${id}: GOOGLE_CALENDAR_API_KEY が Secrets に無い`); continue; }
+    try {
+      const u = new URL(src.url);
+      const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      u.searchParams.set("singleEvents", "true");
+      u.searchParams.set("orderBy", "startTime");
+      u.searchParams.set("timeMin", `${today}T00:00:00+09:00`);
+      u.searchParams.set("timeZone", "Asia/Tokyo");
+      u.searchParams.set("maxResults", "2500");
+      const res = await fetch(u, { headers: { "X-goog-api-key": process.env.GOOGLE_CALENDAR_API_KEY, "User-Agent": UA } });
+      const j: any = await res.json().catch(() => null);
+      const events = mapGoogleCalendar(j);
+      console.log(`===== gcal ${id} (HTTP ${res.status}) items=${j?.items?.length ?? "-"} events=${events.length} next=${j?.nextPageToken ? "あり" : "なし"}${j?.error ? " error=" + j.error.message : ""}`);
+      for (const e of events) console.log(`  ${e.start}~${e.end} ${e.startTime ?? ""} | ${e.name}${e.status === "cancelled" ? " [中止]" : ""}`);
+    } catch (e) {
+      console.log(`===== gcal ${id} 取得失敗: ${(e as Error).message}`);
     }
     continue;
   }
