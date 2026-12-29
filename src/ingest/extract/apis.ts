@@ -1,7 +1,16 @@
 // 技術系イベントの公式 API（利用条件を確認してから有効にする）。
-import type { RawEvent } from "../types";
+import type { RawEvent, RawOffers } from "../types";
 import { isoToJst, addDays } from "../../lib/time";
 import { cleanText } from "../../lib/text";
+
+/** 勉強会の申込はイベントページそのもの。定員と参加者数が分かれば満席かどうかも渡す（#68） */
+function capacityOffers(url: string, limit: unknown, accepted: unknown): RawOffers {
+  const out: RawOffers = { registrationUrl: url };
+  const l = Number(limit);
+  const a = Number(accepted);
+  if (Number.isFinite(l) && l > 0 && Number.isFinite(a)) out.availability = a >= l ? "sold_out" : "available";
+  return out;
+}
 
 /** Doorkeeper API（https://www.doorkeeper.jp/developer/api）の応答を読む */
 export function mapDoorkeeper(json: unknown): RawEvent[] {
@@ -31,6 +40,7 @@ export function mapDoorkeeper(json: unknown): RawEvent[] {
       hints: ["勉強会"],
       externalId: `doorkeeper:${e.id}`,
       attendanceMode: online ? "online" : "offline",
+      ...(e.public_url ? { offers: capacityOffers(e.public_url, e.ticket_limit, e.participants) } : {}),
       extractor: "doorkeeper",
     });
   }
@@ -65,6 +75,7 @@ export function mapConnpass(json: unknown): RawEvent[] {
       hints: ["勉強会", e.catch ?? ""].filter(Boolean),
       externalId: `connpass:${e.id}`,
       attendanceMode: online ? "online" : "offline",
+      ...(e.url ? { offers: capacityOffers(e.url, e.limit, e.accepted) } : {}),
       extractor: "connpass",
     });
   }
