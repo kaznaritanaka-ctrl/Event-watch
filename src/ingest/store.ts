@@ -3,6 +3,8 @@
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
 import { scheduleProblem } from "./schedule";
+
+import { observationSnapshot, versionStmt } from "./versions";
 import { parseDateRange } from "./dates";
 import { classify, GENRE_VERSION } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
@@ -332,6 +334,9 @@ async function absorbDuplicates(db: D1Database, keep: EventRow, dups: EventRow[]
     stmts.push(db.prepare("INSERT OR REPLACE INTO event_aliases (old_id, event_id, merged_at) VALUES (?1, ?2, ?3)").bind(d.id, keep.id, now));
     stmts.push(db.prepare("DELETE FROM events WHERE id = ?1").bind(d.id));
   }
+  // 消した側の版履歴は event_versions に残す。残す側には、まとめた ID と最も古い発見日時を持つ版を足す
+  const firstSeen = [keep.created_at, ...dups.map((d) => d.created_at)].sort()[0];
+  stmts.push(versionStmt(db, keep.id, "merged", now, { ids: dups.map((d) => d.id), firstSeen }));
   await db.batch(stmts);
   console.log(JSON.stringify({ dedup_absorbed: { keep: keep.id, merged: dups.map((d) => d.id) } }));
 }
@@ -354,6 +359,38 @@ const DUP_SCAN_LIMIT = 500;
  * 数百件ある日には本物の重複が 200 件の外に落ち、同じソースの再巡回のたびに別 ID のイベントが増えていた（Issue 80）。
  * いまは当たりやすい順に、索引の効く狭い条件で段階的に引く: URL → 正規化した名前 → 会場 → 主催者 → 同じ開始日
  */
+/**
+ * 会期が動いた催し（延期・日程の訂正）を同じ催しとして追う（Issue #134: 1 月に 10/10、3 月に 10/17 と観測したら同じ催しの版にする）。
+ * findDuplicate は会期が重なるものしか見ないので、日付が動くと別の催しができ、古い日付の行が残っていた。
+ * 同じ情報源が前に観測した、同じ公式 URL・似た名前で、開始日が前後 90 日以内のものに限る。
+ * 今回の一覧に古い日付のものもまだ載っていれば（毎年の回など）別の催しなので、まとめない。
+ * 古い日付がもう過ぎているもの（終わった回の次の回）もまとめない。
+ */
+async function findMovedEvent(db: D1Database, ev: NormalizedEvent, source: SourceRow, raws: RawEvent[], today: string): Promise<{ hit: EventRow; extras: EventRow[] } | null> {
+  // 一覧ページそのものの URL を付けているもの（毎月の講座など）は、URL で同じ催しとは言えない
+  if (!ev.url || (source.url && stripUrl(ev.url) === stripUrl(source.url))) return null;
+  const variants = urlVariants(ev.url);
+  const rows = (
+    await db
+      .prepare(
+        `SELECT e.* FROM events e JOIN observations o ON o.event_id = e.id AND o.source_id = ?1
+         WHERE e.url IN (${variants.map((_, i) => `?${i + 4}`).join(",")})
+           AND e.start_date BETWEEN date(?2, '-90 days') AND date(?2, '+90 days') AND e.start_date != ?2 AND e.end_date >= ?3
+         ORDER BY abs(julianday(e.start_date) - julianday(?2)) LIMIT 3`,
+      )
+      .bind(source.id, ev.start_date, today, ...variants)
+      .all<EventRow>()
+  ).results;
+  const sameUrl = (u: string | undefined) => !!u && stripUrl(u) === stripUrl(ev.url!);
+  for (const r of rows) {
+    if (nameSimilarity(r.normalized_name, ev.normalized_name) < 0.6 && !containsName(r.normalized_name, ev.normalized_name)) continue;
+    // 古い日付の回が今回の一覧にもまだあれば、別の回
+    if (raws.some((x) => sameUrl(x.url) && x.start === r.start_date)) continue;
+    return { hit: r, extras: [] };
+  }
+  return null;
+}
+
 async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<{ hit: EventRow; extras: EventRow[] } | null> {
   // 段階ごとに索引の効く狭い条件で引き、UNION ALL で 1 回の問い合わせにまとめる（D1 の問い合わせ回数の上限があるため）
   const binds: unknown[] = [ev.end_date, ev.start_date];
@@ -430,7 +467,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
 
     // 集約サイトの参照URL は広報誌の PDF など、1 つの URL に多くの催しが載っていることが多いので、URL の一致だけでは同じとみなさない
     const urlDecides = raw.extractor !== "aggregator:jsonld" && (!ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
-    const found = await findDuplicate(db, ev, urlDecides);
+    const found = (await findDuplicate(db, ev, urlDecides)) ?? (urlDecides ? await findMovedEvent(db, ev, source, raws, refDate) : null);
     if (found?.extras.length) await absorbDuplicates(db, found.hit, found.extras, now);
     const dup = found?.hit ?? null;
     let eventId: string;
@@ -438,7 +475,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
       // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
       eventId = await stableEventId(`${ev.venue_id ?? ev.venue_name ?? ""}|${ev.normalized_name}|${ev.start_date}`);
       if (await db.prepare("SELECT 1 FROM events WHERE id = ?1").bind(eventId).first()) eventId = ulid();
-      await db
+      const insert = db
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
              start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
@@ -449,9 +486,9 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
           ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null, GENRE_VERSION,
-        )
-        .run();
-      await recordChange(db, eventId, "created", [], now);
+        );
+      // イベント・変更の記録・初版を 1 つの batch で書く
+      await db.batch([insert, changeStmt(db, eventId, "created", [], now), versionStmt(db, eventId, "created", now)]);
       res.created++;
     } else {
       eventId = dup.id;
@@ -459,23 +496,34 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
       if (changed) res.updated++;
       else res.unchanged++;
     }
-    await db
-      .prepare(
-        `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(source_id, event_id) DO UPDATE SET external_id = COALESCE(excluded.external_id, observations.external_id), extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
-      )
-      .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
-      .run();
+    // 取得元ごとの観測の変化を残す（同じ内容の再取得では増やさない）
+    const snapshot = observationSnapshot(ev);
+    const prev = await db.prepare("SELECT snapshot FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(source.id, eventId).first<{ snapshot: string | null }>();
+    const obsStmts = [
+      db
+        .prepare(
+          `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at, snapshot)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           ON CONFLICT(source_id, event_id) DO UPDATE SET external_id = COALESCE(excluded.external_id, observations.external_id), extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url, snapshot = excluded.snapshot`,
+        )
+        .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now, snapshot),
+    ];
+    if (prev?.snapshot !== snapshot) {
+      obsStmts.push(
+        db
+          .prepare("INSERT INTO observation_versions (id, source_id, event_id, source_url, snapshot, recorded_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+          .bind(ulid(), source.id, eventId, rawSourceUrl, snapshot, now),
+      );
+    }
+    await db.batch(obsStmts);
   }
   return res;
 }
 
-async function recordChange(db: D1Database, eventId: string, type: string, fields: string[], at: string) {
-  await db
+function changeStmt(db: D1Database, eventId: string, type: string, fields: string[], at: string): D1PreparedStatement {
+  return db
     .prepare("INSERT INTO event_changes (id, event_id, change_type, fields, changed_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-    .bind(ulid(), eventId, type, JSON.stringify(fields), at)
-    .run();
+    .bind(ulid(), eventId, type, JSON.stringify(fields), at);
 }
 
 /** サイトの単位（www. を除いたホスト名）。同じ主催者の地域別の一覧などは独立した確認とみなさない */
@@ -605,15 +653,14 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     sets.updated_at = now;
   }
   const keys = Object.keys(sets);
-  await db
-    .prepare(`UPDATE events SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`)
-    .bind(cur.id, ...keys.map((k) => sets[k] as any))
-    .run();
+  const update = db.prepare(`UPDATE events SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`).bind(cur.id, ...keys.map((k) => sets[k] as any));
   if (changed.length > 0) {
     const type = next.status === "cancelled" ? "cancelled" : next.status === "postponed" ? "postponed" : "updated";
-    await recordChange(db, cur.id, type, changed, now);
+    // 現行の行・変更の記録・版を 1 つの batch で書く（片方だけ残らないように）
+    await db.batch([update, changeStmt(db, cur.id, type, changed, now), versionStmt(db, cur.id, type, now)]);
     return true;
   }
+  await update.run();
   return false;
 }
 
@@ -634,6 +681,7 @@ export async function cancelCalendarEvents(db: D1Database, sourceId: string, ids
         db.prepare("UPDATE events SET status='cancelled', sequence=sequence+1, updated_at=?2 WHERE id=?1").bind(event_id, at),
         db.prepare("INSERT INTO event_changes (id,event_id,change_type,fields,changed_at) VALUES (?1,?2,'cancelled',?3,?4)")
           .bind(ulid(), event_id, JSON.stringify(["status"]), at),
+        versionStmt(db, event_id, "cancelled", at),
       ]);
       count++;
     }

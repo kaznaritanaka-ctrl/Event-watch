@@ -796,9 +796,12 @@ export async function purgeExpired(db: D1Database, today: string): Promise<numbe
     const ids = (await db.prepare("SELECT o.event_id AS id FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1 AND e.end_date < ?2").bind(s.id, cutoff).all<{ id: string }>()).results.map((r) => r.id);
     for (const id of ids) {
       await db.prepare("DELETE FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
+      // 利用条件で保存の期間が決まっている情報源なので、その取得元の観測の履歴も消す
+      await db.prepare("DELETE FROM observation_versions WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
       const others = await db.prepare("SELECT 1 FROM observations WHERE event_id = ?1 LIMIT 1").bind(id).first();
       if (!others) {
         await db.prepare("DELETE FROM event_changes WHERE event_id = ?1").bind(id).run();
+        await db.prepare("DELETE FROM event_versions WHERE event_id = ?1").bind(id).run();
         await db.prepare("DELETE FROM events WHERE id = ?1").bind(id).run();
         removed++;
       }
