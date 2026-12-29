@@ -718,7 +718,11 @@ function describeError(e: unknown): string {
     if (BLOCKED_STATUSES.has(e.status)) return `HTTP ${e.status}（サイトに拒否された。回避せず 30 日後に確認し直す）`;
     if (GONE_STATUSES.has(e.status)) return `HTTP ${e.status}（ページが無い。URL の確認が要る）`;
   }
-  return String((e as Error)?.message ?? e).slice(0, 500);
+  // 接続の失敗は「error」「Network connection lost.」のように短い文だけのことがあるので、例外の種類も残す（京都リサーチパークの「error」）
+  const msg = String((e as Error)?.message ?? e);
+  const name = (e as Error)?.name;
+  const label = name && name !== "Error" && !(e instanceof HttpStatusError) && !msg.startsWith(name) ? `${name}: ${msg}` : msg;
+  return label.slice(0, 500);
 }
 
 /**
