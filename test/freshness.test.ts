@@ -121,7 +121,7 @@ describe("拒否・消失・転送", () => {
     expect(nextIntervalHours({ frequency_hours: 24, priority: 2 }, { failed: true, failures: 1, streak: 0, retryAfterSec: 7200 })).toBe(24);
   });
 
-  it("301 は転送先を読み、moved_to に記録する（URL は自動で差し替えない）", async () => {
+  it("301 は転送先を読み、moved_to に記録する（同じサイトで催しが取れれば巡回先を url_override に採り、設定の URL は残す）", async () => {
     const NEW = "https://kobe-cc.jp/ja/events/";
     const pages = { [KOBE]: { status: 301, headers: { location: NEW } }, [NEW]: { body: fx("kobe-cc.html") } };
     const r = await crawlSource(env, await kobe(), { fetchFn: fakeServer(pages), budget: { remaining: 45 }, sleep: noSleep });
@@ -130,6 +130,7 @@ describe("拒否・消失・転送", () => {
     const s = await kobe();
     expect(s.moved_to).toBe(NEW);
     expect(s.url).toBe(KOBE);
+    expect(s.url_override).toBe(NEW);
   });
 
   it("転送先が robots.txt で禁止なら読まない", async () => {

@@ -54,6 +54,16 @@ export interface SourceRow {
   moved_to?: string | null;
   /** 最新の巡回での取りこぼしの兆候（JSON。src/ingest/crawl.ts の SourceHealth） */
   health?: string | null;
+  /** 失敗の種類（src/ingest/source-status.ts の FailureKind）と、同じ種類の失敗が始まった日時 */
+  failure_kind?: string | null;
+  failure_since?: string | null;
+  last_ok_at?: string | null;
+  /** 移転先を自動で採った URL（巡回はこちらを読む） */
+  url_override?: string | null;
+  /** 人の確認が要る理由と、その材料（URL など）・始まった日時 */
+  review_reason?: string | null;
+  review_detail?: string | null;
+  review_since?: string | null;
   notes: string | null;
 }
 
