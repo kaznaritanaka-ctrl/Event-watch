@@ -1,6 +1,2 @@
-gcal:s-pacifico-yokohama
-gcal:s-pacifico-yokohama-concerts
-gcal:s-pacifico-yokohama-academic
-gcal:s-pacifico-yokohama-sales
-gcal:s-pacifico-yokohama-ceremony
-gcal:s-pacifico-yokohama-lectures
+raw:https://event.ai-investment-research.net/v1/events?q=CP%2B&pending=include&limit=10&format=summary
+raw:https://event.ai-investment-research.net/v1/events?q=%E3%82%B7%E3%83%BC%E3%83%94%E3%83%BC%E3%83%97%E3%83%A9%E3%82%B9&pending=include&limit=10&format=summary
