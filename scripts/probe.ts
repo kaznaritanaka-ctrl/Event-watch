@@ -118,6 +118,7 @@ for (const arg of args) {
     const src = (JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[]).find((s) => s.id === id);
     if (!src || src.kind !== "gcal") { console.log(`===== gcal ${id}: kind gcal のソースが無い`); continue; }
     if (!process.env.GOOGLE_CALENDAR_API_KEY) { console.log(`===== gcal ${id}: GOOGLE_CALENDAR_API_KEY が Secrets に無い`); continue; }
+    { const k = process.env.GOOGLE_CALENDAR_API_KEY; console.log(`----- キーの形: 長さ ${k.length}、AIza で始まる ${k.startsWith("AIza")}、前後に空白 ${k !== k.trim()}`); }
     try {
       const u = new URL(src.url);
       const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
