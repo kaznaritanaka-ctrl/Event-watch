@@ -2,6 +2,8 @@
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
+import { scheduleProblem } from "./schedule";
+import { observationSnapshot, versionStmt } from "./versions";
 import { parseDateRange } from "./dates";
 import { classify, GENRE_VERSION } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
@@ -152,6 +154,10 @@ export interface NormalizedEvent {
   pref_code: string | null;
   city_code: string | null;
   url: string | null;
+  /** 申込・購入（#68）。offers は価格・受付状況・販売期間の JSON */
+  ticket_url: string | null;
+  registration_url: string | null;
+  offers: string | null;
   confidence: number;
 }
 
@@ -168,6 +174,22 @@ export function httpUrl(u: string | null | undefined, base?: string | null): str
   } catch {
     return null;
   }
+}
+
+/** 価格・受付状況・販売期間を API に出す形の JSON にする。何も分からなければ null */
+export function offersJson(o: RawEvent["offers"]): string | null {
+  if (!o) return null;
+  const date = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
+  const v = {
+    price_min: o.priceMin,
+    price_max: o.priceMax,
+    currency: o.currency ?? (o.priceMin !== undefined ? "JPY" : undefined),
+    availability: o.availability,
+    sales_start: date(o.salesStart),
+    sales_end: date(o.salesEnd),
+  };
+  const kept = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
+  return Object.keys(kept).length ? JSON.stringify(kept) : null;
 }
 
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null; url?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
@@ -254,6 +276,9 @@ export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id"
     pref_code: pref,
     city_code: venue?.city_code ?? null,
     url: httpUrl(raw.url, source.url),
+    ticket_url: httpUrl(raw.offers?.ticketUrl, source.url),
+    registration_url: httpUrl(raw.offers?.registrationUrl, source.url),
+    offers: offersJson(raw.offers),
     confidence,
   };
 }
@@ -331,6 +356,9 @@ async function absorbDuplicates(db: D1Database, keep: EventRow, dups: EventRow[]
     stmts.push(db.prepare("INSERT OR REPLACE INTO event_aliases (old_id, event_id, merged_at) VALUES (?1, ?2, ?3)").bind(d.id, keep.id, now));
     stmts.push(db.prepare("DELETE FROM events WHERE id = ?1").bind(d.id));
   }
+  // 消した側の版履歴は event_versions に残す。残す側には、まとめた ID と最も古い発見日時を持つ版を足す
+  const firstSeen = [keep.created_at, ...dups.map((d) => d.created_at)].sort()[0];
+  stmts.push(versionStmt(db, keep.id, "merged", now, { ids: dups.map((d) => d.id), firstSeen }));
   await db.batch(stmts);
   console.log(JSON.stringify({ dedup_absorbed: { keep: keep.id, merged: dups.map((d) => d.id) } }));
 }
@@ -353,6 +381,38 @@ const DUP_SCAN_LIMIT = 500;
  * 数百件ある日には本物の重複が 200 件の外に落ち、同じソースの再巡回のたびに別 ID のイベントが増えていた（Issue 80）。
  * いまは当たりやすい順に、索引の効く狭い条件で段階的に引く: URL → 正規化した名前 → 会場 → 主催者 → 同じ開始日
  */
+/**
+ * 会期が動いた催し（延期・日程の訂正）を同じ催しとして追う（Issue #134: 1 月に 10/10、3 月に 10/17 と観測したら同じ催しの版にする）。
+ * findDuplicate は会期が重なるものしか見ないので、日付が動くと別の催しができ、古い日付の行が残っていた。
+ * 同じ情報源が前に観測した、同じ公式 URL・似た名前で、開始日が前後 90 日以内のものに限る。
+ * 今回の一覧に古い日付のものもまだ載っていれば（毎年の回など）別の催しなので、まとめない。
+ * 古い日付がもう過ぎているもの（終わった回の次の回）もまとめない。
+ */
+async function findMovedEvent(db: D1Database, ev: NormalizedEvent, source: SourceRow, raws: RawEvent[], today: string): Promise<{ hit: EventRow; extras: EventRow[] } | null> {
+  // 一覧ページそのものの URL を付けているもの（毎月の講座など）は、URL で同じ催しとは言えない
+  if (!ev.url || (source.url && stripUrl(ev.url) === stripUrl(source.url))) return null;
+  const variants = urlVariants(ev.url);
+  const rows = (
+    await db
+      .prepare(
+        `SELECT e.* FROM events e JOIN observations o ON o.event_id = e.id AND o.source_id = ?1
+         WHERE e.url IN (${variants.map((_, i) => `?${i + 4}`).join(",")})
+           AND e.start_date BETWEEN date(?2, '-90 days') AND date(?2, '+90 days') AND e.start_date != ?2 AND e.end_date >= ?3
+         ORDER BY abs(julianday(e.start_date) - julianday(?2)) LIMIT 3`,
+      )
+      .bind(source.id, ev.start_date, today, ...variants)
+      .all<EventRow>()
+  ).results;
+  const sameUrl = (u: string | undefined) => !!u && stripUrl(u) === stripUrl(ev.url!);
+  for (const r of rows) {
+    if (nameSimilarity(r.normalized_name, ev.normalized_name) < 0.6 && !containsName(r.normalized_name, ev.normalized_name)) continue;
+    // 古い日付の回が今回の一覧にもまだあれば、別の回
+    if (raws.some((x) => sameUrl(x.url) && x.start === r.start_date)) continue;
+    return { hit: r, extras: [] };
+  }
+  return null;
+}
+
 async function findDuplicate(db: D1Database, ev: NormalizedEvent, urlDecides = true): Promise<{ hit: EventRow; extras: EventRow[] } | null> {
   // 段階ごとに索引の効く狭い条件で引き、UNION ALL で 1 回の問い合わせにまとめる（D1 の問い合わせ回数の上限があるため）
   const binds: unknown[] = [ev.end_date, ev.start_date];
@@ -406,18 +466,17 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   // 同時開催の展示会が 1 つの公式サイトを共有するなど、一覧の中で同じ URL が複数の催しに付いているときは、URL の一致だけで同じ催しとはみなさない
   const urlCount = new Map<string, number>();
   for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
+  const skipRestricted = safeJson(source.config).skipRestrictedSchedule === true;
   for (const raw of raws) {
-    // 観光一覧の限定開催を連日開催として配信しない。開催日単位で扱えるまで保存対象外。
-    if ((source.id === "s-narashikanko" || source.id === "s-wakayama-kanko") &&
-        /毎週|第[1-5一二三四五][月火水木金土日]|土日|土曜・日曜|日祝|平日のみ|[月火水木金土日]曜日?(?:のみ|限定)|を除[くき]|除外日|休[館園業]日/.test(
-          (raw.dateText ?? "").normalize("NFKC").replace(/\s+/g, "")
-        )) {
-      res.skipped++;
-      continue;
-    }
     const rawSourceUrl = httpUrl(raw.sourceUrl) ?? sourceUrl;
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
+      res.skipped++;
+      continue;
+    }
+    // 観光一覧の限定開催（土日のみ・毎週・休館日あり）や途中で切れた会期を、連日開催として配信しない。
+    // 開催日単位で扱えるまで保存対象外（src/ingest/schedule.ts）
+    if (skipRestricted && scheduleProblem(raw, ev.start_date, ev.end_date)) {
       res.skipped++;
       continue;
     }
@@ -430,7 +489,7 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
 
     // 集約サイトの参照URL は広報誌の PDF など、1 つの URL に多くの催しが載っていることが多いので、URL の一致だけでは同じとみなさない
     const urlDecides = raw.extractor !== "aggregator:jsonld" && (!ev.url || (urlCount.get(stripUrl(ev.url)) ?? 0) <= 1);
-    const found = await findDuplicate(db, ev, urlDecides);
+    const found = (await findDuplicate(db, ev, urlDecides)) ?? (urlDecides ? await findMovedEvent(db, ev, source, raws, refDate) : null);
     if (found?.extras.length) await absorbDuplicates(db, found.hit, found.extras, now);
     const dup = found?.hit ?? null;
     let eventId: string;
@@ -438,20 +497,21 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
       // 会場・正規化した名前・開始日から ID を決める。万一ぶつかったら ULID にする
       eventId = await stableEventId(`${ev.venue_id ?? ev.venue_name ?? ""}|${ev.normalized_name}|${ev.start_date}`);
       if (await db.prepare("SELECT 1 FROM events WHERE id = ?1").bind(eventId).first()) eventId = ulid();
-      await db
+      const insert = db
         .prepare(
           `INSERT INTO events (id, name, normalized_name, summary, genres, primary_genre, tags, audience, admission, attendance_mode, status,
              start_date, end_date, start_time, end_time, timezone, venue_id, venue_name, hall, organizer_id, organizer_name, pref_code, city_code,
-             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason, genre_version)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26, ?27)`,
+             url, source_url, fetched_at, confidence, sequence, created_at, updated_at, hold_reason, genre_version, ticket_url, registration_url, offers)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'Asia/Tokyo', ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, 0, ?24, ?24, ?26, ?27, ?28, ?29, ?30)`,
         )
         .bind(
           eventId, ev.name, ev.normalized_name, ev.summary, JSON.stringify(ev.genres), ev.primary_genre, ev.audience, ev.admission, ev.attendance_mode, ev.status,
           ev.start_date, ev.end_date, ev.start_time, ev.end_time, ev.venue_id, ev.venue_name, ev.hall, ev.organizer_id, ev.organizer_name, ev.pref_code, ev.city_code,
           ev.url, rawSourceUrl, now, ev.confidence, isLongPeriod(ev.start_date, ev.end_date) ? "long_period" : null, GENRE_VERSION,
-        )
-        .run();
-      await recordChange(db, eventId, "created", [], now);
+          ev.ticket_url, ev.registration_url, ev.offers,
+        );
+      // イベント・変更の記録・初版を 1 つの batch で書く
+      await db.batch([insert, changeStmt(db, eventId, "created", [], now), versionStmt(db, eventId, "created", now)]);
       res.created++;
     } else {
       eventId = dup.id;
@@ -459,23 +519,34 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
       if (changed) res.updated++;
       else res.unchanged++;
     }
-    await db
-      .prepare(
-        `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(source_id, event_id) DO UPDATE SET external_id = COALESCE(excluded.external_id, observations.external_id), extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url`,
-      )
-      .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now)
-      .run();
+    // 取得元ごとの観測の変化を残す（同じ内容の再取得では増やさない）
+    const snapshot = observationSnapshot(ev);
+    const prev = await db.prepare("SELECT snapshot FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(source.id, eventId).first<{ snapshot: string | null }>();
+    const obsStmts = [
+      db
+        .prepare(
+          `INSERT INTO observations (id, source_id, event_id, source_url, external_id, extractor, extracted, fetched_at, snapshot)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           ON CONFLICT(source_id, event_id) DO UPDATE SET external_id = COALESCE(excluded.external_id, observations.external_id), extracted = excluded.extracted, fetched_at = excluded.fetched_at, source_url = excluded.source_url, snapshot = excluded.snapshot`,
+        )
+        .bind(ulid(), source.id, eventId, rawSourceUrl, raw.externalId ?? null, raw.extractor, JSON.stringify(raw), now, snapshot),
+    ];
+    if (prev?.snapshot !== snapshot) {
+      obsStmts.push(
+        db
+          .prepare("INSERT INTO observation_versions (id, source_id, event_id, source_url, snapshot, recorded_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+          .bind(ulid(), source.id, eventId, rawSourceUrl, snapshot, now),
+      );
+    }
+    await db.batch(obsStmts);
   }
   return res;
 }
 
-async function recordChange(db: D1Database, eventId: string, type: string, fields: string[], at: string) {
-  await db
+function changeStmt(db: D1Database, eventId: string, type: string, fields: string[], at: string): D1PreparedStatement {
+  return db
     .prepare("INSERT INTO event_changes (id, event_id, change_type, fields, changed_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-    .bind(ulid(), eventId, type, JSON.stringify(fields), at)
-    .run();
+    .bind(ulid(), eventId, type, JSON.stringify(fields), at);
 }
 
 /** サイトの単位（www. を除いたホスト名）。同じ主催者の地域別の一覧などは独立した確認とみなさない */
@@ -576,6 +647,21 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     // 公開に回る（または外れる）ので、差分の取得で拾えるよう変更として扱う
     changed.push("hold_reason");
   }
+  // 申込・購入（#68）。申込先・購入先が変わったときと、受付状況が変わったとき（完売・受付終了など）は変更として通知する
+  for (const k of ["ticket_url", "registration_url"] as const) {
+    const nv = ev[k];
+    const ov = (cur as any)[k] ?? null;
+    if (nv && nv !== ov && (ov === null || preferNew)) {
+      next[k] = nv;
+      changed.push(k);
+    }
+  }
+  if (ev.offers && ev.offers !== ((cur as any).offers ?? null) && (!(cur as any).offers || preferNew)) {
+    next.offers = ev.offers;
+    const avail = (j: string | null | undefined) => (j ? (JSON.parse(j) as { availability?: string }).availability : undefined);
+    const na = avail(ev.offers);
+    if (na !== undefined && na !== avail((cur as any).offers)) changed.push("availability");
+  }
   // 中止・延期は照合度にかかわらず反映する
   if (ev.status !== "scheduled" && ev.status !== cur.status && !changed.includes("status")) {
     next.status = ev.status;
@@ -605,15 +691,14 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     sets.updated_at = now;
   }
   const keys = Object.keys(sets);
-  await db
-    .prepare(`UPDATE events SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`)
-    .bind(cur.id, ...keys.map((k) => sets[k] as any))
-    .run();
+  const update = db.prepare(`UPDATE events SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(", ")} WHERE id = ?1`).bind(cur.id, ...keys.map((k) => sets[k] as any));
   if (changed.length > 0) {
     const type = next.status === "cancelled" ? "cancelled" : next.status === "postponed" ? "postponed" : "updated";
-    await recordChange(db, cur.id, type, changed, now);
+    // 現行の行・変更の記録・版を 1 つの batch で書く（片方だけ残らないように）
+    await db.batch([update, changeStmt(db, cur.id, type, changed, now), versionStmt(db, cur.id, type, now)]);
     return true;
   }
+  await update.run();
   return false;
 }
 
@@ -634,6 +719,7 @@ export async function cancelCalendarEvents(db: D1Database, sourceId: string, ids
         db.prepare("UPDATE events SET status='cancelled', sequence=sequence+1, updated_at=?2 WHERE id=?1").bind(event_id, at),
         db.prepare("INSERT INTO event_changes (id,event_id,change_type,fields,changed_at) VALUES (?1,?2,'cancelled',?3,?4)")
           .bind(ulid(), event_id, JSON.stringify(["status"]), at),
+        versionStmt(db, event_id, "cancelled", at),
       ]);
       count++;
     }

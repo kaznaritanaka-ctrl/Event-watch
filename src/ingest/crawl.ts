@@ -31,6 +31,8 @@ export interface SourceConfig {
   prefectures?: string[];
   /** defaultPref の府県の催しだけを載せる一覧（府県の観光協会など）。題名の地名で府県を変えない */
   pinPref?: boolean;
+  /** 「土日のみ」「毎週日曜」「休館日を除く」など飛び飛びの開催と読める催しを保存しない（観光一覧。src/ingest/schedule.ts） */
+  skipRestrictedSchedule?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
   /** API の最大ページ数（Doorkeeper 既定 10、connpass は全問い合わせの合計で既定 20） */
@@ -716,7 +718,11 @@ function describeError(e: unknown): string {
     if (BLOCKED_STATUSES.has(e.status)) return `HTTP ${e.status}（サイトに拒否された。回避せず 30 日後に確認し直す）`;
     if (GONE_STATUSES.has(e.status)) return `HTTP ${e.status}（ページが無い。URL の確認が要る）`;
   }
-  return String((e as Error)?.message ?? e).slice(0, 500);
+  // 接続の失敗は「error」「Network connection lost.」のように短い文だけのことがあるので、例外の種類も残す（京都リサーチパークの「error」）
+  const msg = String((e as Error)?.message ?? e);
+  const name = (e as Error)?.name;
+  const label = name && name !== "Error" && !(e instanceof HttpStatusError) && !msg.startsWith(name) ? `${name}: ${msg}` : msg;
+  return label.slice(0, 500);
 }
 
 /**
@@ -794,9 +800,12 @@ export async function purgeExpired(db: D1Database, today: string): Promise<numbe
     const ids = (await db.prepare("SELECT o.event_id AS id FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1 AND e.end_date < ?2").bind(s.id, cutoff).all<{ id: string }>()).results.map((r) => r.id);
     for (const id of ids) {
       await db.prepare("DELETE FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
+      // 利用条件で保存の期間が決まっている情報源なので、その取得元の観測の履歴も消す
+      await db.prepare("DELETE FROM observation_versions WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
       const others = await db.prepare("SELECT 1 FROM observations WHERE event_id = ?1 LIMIT 1").bind(id).first();
       if (!others) {
         await db.prepare("DELETE FROM event_changes WHERE event_id = ?1").bind(id).run();
+        await db.prepare("DELETE FROM event_versions WHERE event_id = ?1").bind(id).run();
         await db.prepare("DELETE FROM events WHERE id = ?1").bind(id).run();
         removed++;
       }
