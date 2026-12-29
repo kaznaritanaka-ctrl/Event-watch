@@ -672,8 +672,8 @@ export async function crawlSource(
     .run();
   // 失敗の種類と、人の確認の理由（理由が変わったときだけ開始日時を更新する）
   const since = failed ? (source.failure_kind === failureKind && source.failure_since ? source.failure_since : started) : null;
-  const sets: string[] = ["failure_kind = ?2", "failure_since = ?3", failed ? "last_ok_at = last_ok_at" : "last_ok_at = ?4"];
-  const vals: unknown[] = [source.id, failed ? failureKind : null, since, started];
+  const sets: string[] = ["failure_kind = ?2", "failure_since = ?3", "last_ok_at = COALESCE(?4, last_ok_at)"];
+  const vals: unknown[] = [source.id, failed ? failureKind : null, since, failed ? null : started];
   if (review !== undefined) {
     sets.push("review_reason = ?5", "review_detail = ?6", "review_since = ?7");
     vals.push(review?.reason ?? null, review?.detail ?? null, review ? (source.review_reason === review.reason && source.review_since ? source.review_since : started) : null);
