@@ -16,6 +16,8 @@ export interface VenueRow {
   url: string | null;
   calendar_urls: string;
   wikidata_id: string | null;
+  /** 公式のアクセス案内（#163） */
+  access_url?: string | null;
 }
 
 export interface OrganizerRow {
