@@ -397,3 +397,33 @@ describe("沖縄コンベンションセンターの印刷用ページ（期日�
     expect(ev[2].name).toContain("医療DXセミナー");
   });
 });
+
+describe("学会の行事表（#36）", () => {
+  it("開催年の列が年の最初の行にしか無い表は、前の行の年を引き継ぐ（日本生化学会）", () => {
+    const html = `<table><thead><tr><th>開催年</th><th>開催月日</th><th>集会名称</th><th>本会の共催・協賛・後援</th></tr></thead><tbody>
+      <tr><td>2027年</td><td>11月21日～11月25日</td><td><a href="/calendar_list/ips2027">第17回国際ペプチドシンポジウム</a></td><td>共催</td></tr>
+      <tr><td></td><td>9月19日～9月23日</td><td><a href="/calendar_list/iubmb">The 27th IUBMB Congress 2027</a></td><td></td></tr>
+      <tr><td>2026年</td><td>12月22日</td><td><a href="/calendar_list/jsps">男女共同参画推進シンポジウム</a></td><td></td></tr>
+    </tbody></table>`;
+    const ev = extractCalendar(html, { mode: "table" }, { url: "https://www.jbsoc.or.jp/calendar", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["第17回国際ペプチドシンポジウム", "2027-11-21", "2027-11-25"],
+      ["The 27th IUBMB Congress 2027", "2027-09-19", "2027-09-23"],
+      ["男女共同参画推進シンポジウム", "2026-12-22", "2026-12-22"],
+    ]);
+  });
+
+  it("「日程・研究会・会場」の研究会の日程表を読む（日本音響学会）", () => {
+    const html = `<table><thead><tr><th>日程</th><th>研究会</th><th>会場</th></tr></thead><tbody>
+      <tr><td>4月</td></tr>
+      <tr><td>2027/4/22</td><td>建築音響研究会</td><td><p>オンライン開催(Zoom)</p></td></tr>
+      <tr><td>2027/6/5-6/6</td><td>超音波研究会</td><td><p>日本大学（駿河台キャンパス）</p></td></tr>
+    </tbody></table>`;
+    const ev = extractCalendar(html, { mode: "table" }, { url: "https://acoustics.jp/events/schedule/", refDate: "2026-12-28" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["建築音響研究会", "2027-04-22", "2027-04-22"],
+      ["超音波研究会", "2027-06-05", "2027-06-06"],
+    ]);
+    expect(ev[1].hall).toContain("日本大学");
+  });
+});
