@@ -31,7 +31,7 @@
 -- 出展・協賛・登壇の関係。1 行 = 1 つの告知で確認できた 1 つの関係
 CREATE TABLE event_participations (
   id TEXT PRIMARY KEY,
-  event_id TEXT NOT NULL,                 -- events.id（統合で消えた ID は event_versions の merged_from でたどる）
+  event_id TEXT NOT NULL,                 -- events.id（統合で消えた ID は event_aliases の old_id → event_id でたどる）
   organizer_id TEXT NOT NULL,             -- organizers.id（企業・団体の台帳）
   role TEXT NOT NULL,                     -- exhibitor | sponsor | speaker
   booth TEXT,                             -- 小間番号（告知にあれば）
@@ -53,7 +53,7 @@ CREATE INDEX idx_participations_org ON event_participations(organizer_id);
 - **`confidence` は対応づけの確からしさ**: リリースの「〇〇展に出展します」から催しを特定するのは名寄せなので、催しの照合度とは別に持つ。会期と会場名が文中にあり既存の催しと一致すれば高く、名前だけなら低くする。低いものは公開しない。
 - **催しの照合度は上げない**: #30 のとおり、出展告知は日時・会場の裏取りにしない。
 - **主催者の出展者一覧を優先**: 主催者が出展者一覧を構造化して出しているなら（JSON・表）、それが一番確か。企業のリリースは一覧が無い催しの補完。
-- **取り下げ**: 出展者一覧から消えたら `withdrawn_at` を入れる。行は消さない（変更履歴と同じ考え方）。
+- **取り下げ**: 明示的な取り下げ告知がある場合、または全ページ取得・解析に成功した同じ対象範囲の一覧で連続2回不掲載を確認した場合のみ、該当出典の `withdrawn_at` を入れる。巡回失敗・途中打ち切り・件数急減時は判断を保留し、再掲載時は撤回を解除する。行は消さない（変更履歴と同じ考え方）。
 
 ### 取得の順番（案）
 
