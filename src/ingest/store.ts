@@ -2,6 +2,7 @@
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
+import { scheduleProblem } from "./schedule";
 import { parseDateRange } from "./dates";
 import { classify, GENRE_VERSION } from "./classify";
 import { cleanText, normalizeName, nameSimilarity, containsName, truncate } from "../lib/text";
@@ -406,18 +407,17 @@ export async function storeEvents(db: D1Database, source: SourceRow, raws: RawEv
   // 同時開催の展示会が 1 つの公式サイトを共有するなど、一覧の中で同じ URL が複数の催しに付いているときは、URL の一致だけで同じ催しとはみなさない
   const urlCount = new Map<string, number>();
   for (const r of raws) if (r.url) urlCount.set(stripUrl(r.url), (urlCount.get(stripUrl(r.url)) ?? 0) + 1);
+  const skipRestricted = safeJson(source.config).skipRestrictedSchedule === true;
   for (const raw of raws) {
-    // 観光一覧の限定開催を連日開催として配信しない。開催日単位で扱えるまで保存対象外。
-    if ((source.id === "s-narashikanko" || source.id === "s-wakayama-kanko") &&
-        /毎週|第[1-5一二三四五][月火水木金土日]|土日|土曜・日曜|日祝|平日のみ|[月火水木金土日]曜日?(?:のみ|限定)|を除[くき]|除外日|休[館園業]日/.test(
-          (raw.dateText ?? "").normalize("NFKC").replace(/\s+/g, "")
-        )) {
-      res.skipped++;
-      continue;
-    }
     const rawSourceUrl = httpUrl(raw.sourceUrl) ?? sourceUrl;
     const ev = normalizeEvent(raw, source, lookup, refDate);
     if (!ev) {
+      res.skipped++;
+      continue;
+    }
+    // 観光一覧の限定開催（土日のみ・毎週・休館日あり）や途中で切れた会期を、連日開催として配信しない。
+    // 開催日単位で扱えるまで保存対象外（src/ingest/schedule.ts）
+    if (skipRestricted && scheduleProblem(raw, ev.start_date, ev.end_date)) {
       res.skipped++;
       continue;
     }
