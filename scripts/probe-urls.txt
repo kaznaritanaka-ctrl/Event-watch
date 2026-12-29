@@ -1,3 +1,6 @@
-#quiet
-src:s-shinkabukiza
-src:s-nmao
+gcal:s-pacifico-yokohama
+gcal:s-pacifico-yokohama-concerts
+gcal:s-pacifico-yokohama-academic
+gcal:s-pacifico-yokohama-sales
+gcal:s-pacifico-yokohama-ceremony
+gcal:s-pacifico-yokohama-lectures
