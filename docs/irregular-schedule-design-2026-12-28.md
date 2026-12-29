@@ -72,16 +72,16 @@ ALTER TABLE events ADD COLUMN schedule_note TEXT; -- 「期間中の土日」な
 | `continuous` | 連日 | 作らない | 今のまま 1 件 | 今のまま |
 | `weekly` | 土日祝・毎週日曜・第2・4土曜 | 展開して入れる | `RRULE:FREQ=WEEKLY;BYDAY=SA,SU;UNTIL=…` と `EXDATE`。祝日を足すものは日ごとに 1 件（`RDATE` は Google カレンダーが読まないことがあるため使わない） | 「期間中の土日祝」と開催日の一覧 |
 | `listed` | 日付の列挙 | 列挙した日 | 日ごとに 1 件（UID は `id-日付`） | 日付の一覧 |
-| `with_closures` | 休館日あり・除外日あり | 休みを除いた日 | 1 件の会期のまま、休みを `DESCRIPTION` に書く（カレンダーが休館日で埋まらないように） | 「休館日: 1/18・1/25」 |
+| `with_closures` | 休館日あり・除外日あり | 休みを除いた日 | 連続する開催日ごとに分割（休館日は含めない） | 「休館日: 1/18・1/25」 |
 
-`with_closures` は、検索では休みの日を外し、カレンダーには 1 件で渡す。美術館の企画展のように「ほぼ毎日開いている」ものを日ごとに分けると、利用者のカレンダーが埋まるため。
+`with_closures` は、検索では休みの日を外し、カレンダーも同じ開催日だけを返す。
 
 ### API・MCP の出力
 
 ```json
 {
-  "start_date": "2026-12-19",
-  "end_date": "2027-03-28",
+  "start": "2026-12-19",
+  "end": "2027-03-28",
   "schedule": {
     "kind": "weekly",
     "note": "期間中の土日",
@@ -90,7 +90,7 @@ ALTER TABLE events ADD COLUMN schedule_note TEXT; -- 「期間中の土日」な
 }
 ```
 
-- `schedule` は飛び飛びの催しにだけ付ける（連日は省く）。`dates` は 60 日を上限にし、超えたら `dates_truncated: true`。
+- `schedule` は飛び飛びの催しにだけ付ける（連日は省く）。`dates` は省略せず全開催日を返す。
 - MCP の `search_events` の説明に「`schedule.kind` が continuous 以外は `schedule.dates` の日だけ開く」と書く。`from` / `to` の重なり判定は開催日で行う、と OpenAPI にも書く。
 - `starts_from` / `starts_to` は「最初の開催日」のまま。「この期間に開催日があるもの」は `from` / `to` で引ける。
 
