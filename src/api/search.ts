@@ -200,6 +200,7 @@ export function parseAttendanceModes(input: string | undefined): string[] | null
 export interface EventWithVenue extends EventRow {
   v_name: string | null;
   v_address: string | null;
+  v_geo_precision?: string | null;
   v_lat: number | null;
   v_lng: number | null;
   v_area_id: string | null;
@@ -211,7 +212,7 @@ export interface EventWithVenue extends EventRow {
   access_match?: AccessMatch;
 }
 
-export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_address, v.lat AS v_lat, v.lng AS v_lng, v.area_id AS v_area_id, v.url AS v_url,
+export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_address, v.geo_precision AS v_geo_precision, v.lat AS v_lat, v.lng AS v_lng, v.area_id AS v_area_id, v.url AS v_url,
   o.name AS o_name, o.url AS o_url,
   (SELECT COUNT(DISTINCT source_id) FROM observations ob WHERE ob.event_id = e.id) AS source_count
   FROM events e LEFT JOIN venues v ON v.id = e.venue_id LEFT JOIN organizers o ON o.id = e.organizer_id`;
