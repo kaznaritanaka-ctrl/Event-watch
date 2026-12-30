@@ -92,3 +92,21 @@ describe("追加した巡回先の設定", () => {
     expect(src("s-citycal-minamiuonuma")).toBeUndefined();
   });
 });
+
+describe("イオンモールの開催日と件数", () => {
+  const s = src("s-aeonmall-itami");
+  const event = item("1", "展示会", "2026-12-31", "2027-01-03");
+  function readGroup(upcomingEvents: unknown) {
+    const data = { index: { ongoingEvents: { total: 1, items: [event] }, upcomingEvents } };
+    return extractJsonList(page(devalue({ data })), s.config.jsonList, { url: s.url, refDate: "2026-12-30" });
+  }
+  it("繰り返し・日付なし・重複を除き、年越しは保持", () => {
+    expect(readGroup({ total: 3, items: [event, { ...event, id: "2", isRepeat: true }, { ...event, id: "3", isEventDate: false }] }))
+      .toMatchObject([{ externalId: "1", start: "2026-12-31", end: "2027-01-03" }]);
+  });
+  it("部分取得を成功扱いしない", () => {
+    expect(() => readGroup({ total: 2, items: [event] })).toThrow(/Incomplete/);
+    expect(() => readGroup(null)).toThrow(/Incomplete/);
+    expect(readGroup({ total: 0, items: [] })).toHaveLength(1);
+  });
+});

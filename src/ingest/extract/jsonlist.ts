@@ -90,13 +90,26 @@ function at(obj: unknown, path: string | undefined): unknown {
 }
 
 /** itemsPath の項目を集める。「,」で区切ると複数の場所をつなぐ。「*」はその階層のどのキーでもよい（キーにページの ID が入るときなど） */
-function collect(obj: unknown, path: string | undefined): unknown {
+function collect(obj: unknown, path: string | undefined, checkTotals = false): unknown {
   if (!path || (!path.includes(",") && !path.includes("*"))) return at(obj, path);
   const out: unknown[] = [];
   for (const one of path.split(",").map((p) => p.trim()).filter(Boolean)) {
     let curs: unknown[] = [obj];
-    for (const k of one.split(".")) {
+    const keys = one.split(".");
+    if (checkTotals && keys.pop() !== "items") throw new Error("Invalid Nuxt items path");
+    for (const k of keys) {
       curs = curs.flatMap((c: any) => (c && typeof c === "object" ? (k === "*" ? Object.values(c) : [c[k]]) : []));
+    }
+    if (checkTotals) {
+      const groups = curs.filter(c => c !== undefined);
+      if (!groups.length) throw new Error("Missing Nuxt group: " + one);
+      for (const group of groups) {
+        const items = at(group, "items");
+        if (!Array.isArray(items) || at(group, "total") !== items.length)
+          throw new Error("Incomplete Nuxt group: " + one);
+        out.push(...items);
+      }
+      continue;
     }
     for (const c of curs) if (Array.isArray(c)) out.push(...c);
   }
@@ -118,7 +131,7 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
   let data: unknown;
   if (cfg.embedded === "nuxt") {
     data = decodeNuxtData(body);
-    if (data === undefined) return [];
+    if (data === undefined) throw new Error("Missing Nuxt data");
   } else {
     try {
       data = JSON.parse(body);
@@ -126,7 +139,7 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
       return [];
     }
   }
-  let items = collect(data, cfg.itemsPath);
+  let items = collect(data, cfg.itemsPath, cfg.embedded === "nuxt");
   if (cfg.itemsByDate && items && typeof items === "object" && !Array.isArray(items)) {
     items = Object.values(items as Record<string, unknown>).flatMap((v) => (Array.isArray(v) ? v : []));
   }
@@ -135,6 +148,10 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
   const seenIds = new Set<string>();
   const exclude = cfg.excludePattern ? new RegExp(cfg.excludePattern, "i") : undefined;
   for (const it of items) {
+    if (cfg.embedded === "nuxt") {
+      if (cfg.id && !str(at(it, cfg.id))) throw new Error("Missing Nuxt event ID");
+      if (at(it, "isRepeat") === true || at(it, "isEventDate") === false || at(it, "repeatFrequency")) continue;
+    }
     const name = str(at(it, cfg.name));
     if (!name || exclude?.test(name)) continue;
     let start = cfg.start ? ymd(str(at(it, cfg.start))) : undefined;
@@ -169,7 +186,7 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
     if (org) ev.organizerName = org;
     const id = cfg.id ? str(at(it, cfg.id)) : "";
     if (id) {
-      if (cfg.itemsByDate && seenIds.has(id)) continue;
+      if ((cfg.itemsByDate || cfg.embedded === "nuxt") && seenIds.has(id)) continue;
       seenIds.add(id);
       ev.externalId = id;
     }
