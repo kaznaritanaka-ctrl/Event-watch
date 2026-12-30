@@ -130,11 +130,17 @@ describe("巡回での扱い", () => {
   });
 
   it("別のサイトへの移転・トップページへの転送は採らず、確認に回す", async () => {
-    await crawl({ [base]: { status: 301, location: "https://other.example/events/" }, "https://other.example/events/": table(["2027年4月10日", "春の技術展"]) });
+    await crawl({ [base]: { status: 301, location: "https://other.example/events/" }, "https://other.example/events/": table(["2027年4月10日", "春の技術展"], ["2027年9月9日", "別サイトの見本市"]) });
     let s = await source();
     expect(s.url_override).toBeNull();
     expect(s.review_reason).toBe("moved_other_site");
     expect(s.review_detail).toContain("https://other.example/events/");
+    // 確認が済むまで転送先の催しは保存せず、件数の記録も前回のまま
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE name = '別サイトの見本市'").first<number>("n")).toBe(0);
+    expect(s.last_count).toBe(3);
+    const run = await env.DB.prepare("SELECT outcome, message FROM crawl_runs WHERE source_id = 's-test-status' ORDER BY started_at DESC, rowid DESC LIMIT 1").first<{ outcome: string; message: string }>();
+    expect(run?.outcome).toBe("skipped");
+    expect(run?.message).toContain("確認待ち");
     await crawl({ [base]: { status: 308, location: "https://hall.example/" }, "https://hall.example/": "<html><body>ようこそ</body></html>" });
     s = await source();
     expect(s.review_reason).toBe("moved_to_top");

@@ -572,6 +572,7 @@ export async function crawlSource(
   let review: { reason: string; detail?: string } | null | undefined; // undefined: 変えない / null: 外す
   let urlOverride: string | null | undefined;
   let retrySoon = false;
+  let holdForReview = false;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
     // メンテナンス中の案内だけが返ったときは、0 件として保存せず一時的な失敗にする
@@ -586,6 +587,8 @@ export async function crawlSource(
         console.warn(JSON.stringify({ alert: "source_url_updated", source: source.id, from: source.url, to: r.movedTo, evidence: j.evidence }));
       } else {
         review = { reason: j.review!, detail: `${r.movedTo}（${j.evidence}）` };
+        // 別のサイト・トップページへの転送は、誤った先の催しを載せかねないので、確認が済むまで保存しない
+        if (j.review === "moved_other_site" || j.review === "moved_to_top") holdForReview = true;
       }
     }
     if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
@@ -602,6 +605,9 @@ export async function crawlSource(
       await env.DB.prepare("UPDATE sources SET robots_status = 'disallowed' WHERE id = ?1").bind(source.id).run();
     } else if (r.notModified) {
       outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: 304 };
+    } else if (holdForReview) {
+      // 件数・内容の記録（last_count・content_hash）は前回のまま残し、人が転送先を確かめてから読み直す
+      outcome = { sourceId: source.id, outcome: "skipped", extracted: 0, message: `転送先の確認待ちのため保存しない（${review?.reason}）`, httpStatus: r.httpStatus };
     } else {
       // 分類や抽出の規則を変えたら PARSE_VERSION を上げる。ページが前回と同じでも一度は読み直して保存し直す
       const hash = await sha256Hex(`${PARSE_VERSION}\n${r.hashInput}`);
