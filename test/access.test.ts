@@ -117,9 +117,15 @@ describe("駅名・徒歩分数で探す", () => {
     expect(u.searchParams.get("travelmode")).toBe("transit");
     expect(transitUrl(null, null, 100, 135)).toBeNull();
     expect(new URL(transitUrl(null, null, 35, 135)!).searchParams.get("destination")).toBe("35,135");
-    const venue = async () => (await search("station=桜木町")).body.items[0].venue;
+    const venue = async () => {
+      const { body } = await search("venue_id=v-pacifico-yokohama&attendance_mode=all");
+      expect(ids(body)).toEqual(["ev-pacifico"]);
+      return body.items[0].venue;
+    };
     expect((await venue()).transit_url).toContain("travelmode=transit");
     await env.DB.prepare("UPDATE events SET attendance_mode='online' WHERE id='ev-pacifico'").run();
+    // 駅指定の既定検索ではオンライン開催は対象外。
+    expect(ids((await search("station=桜木町")).body)).toEqual([]);
     expect((await venue()).transit_url).toBeNull();
   });
 
