@@ -15,7 +15,7 @@ import { cancelCalendarEvents, storeEvents, loadLookup, type StoreResult } from 
 import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate, addDays } from "../lib/time";
 import { parseDateRange } from "./dates";
-import { normalizeName } from "../lib/text";
+import { normalizeEvent } from "./store";
 import { classifyFailure, judgeMove, listCandidates, looksLikeMaintenance, MaintenanceError, LONG_OUTAGE_DAYS, TEMPORARY_KINDS, type FailureKind } from "./source-status";
 
 export interface SourceConfig {
@@ -157,7 +157,7 @@ interface ExtractResult {
   maintenance?: boolean;
 }
 
-async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
+async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false, probe = false): Promise<ExtractResult> {
   const refDate = jstDate();
   const events: RawEvent[] = [];
   let hashInput = "";
@@ -382,6 +382,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         : cfg.render
           ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
           : await fetcher.get(url, valid ? { etag: valid.etag, lastModified: valid.last_modified } : undefined);
+      if (probe && r.finalUrl !== url) return { events: [], hashInput, pageUrl: source.url };
       if (first) {
         // 304 でもソース全体が変わっていないとは限らない（他のページが変わり得る）。変化の有無は内容ハッシュで決める
         meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, movedTo: r.permanentRedirect && r.finalUrl !== url ? r.finalUrl : undefined };
@@ -426,7 +427,9 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       const nextUrl = foundNext && foundNext !== url ? foundNext : undefined;
       // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
       const eventsJson = JSON.stringify(pageEvents);
-      if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
+      if (probe || meta.movedTo) {
+        // Do not mutate cache before a move has been verified.
+      } else if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
         await env.DB.prepare(
           `INSERT INTO page_cache (url, source_id, etag, last_modified, body_hash, events, next_url, parse_key, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
            ON CONFLICT(url) DO UPDATE SET source_id = excluded.source_id, etag = excluded.etag, last_modified = excluded.last_modified, body_hash = excluded.body_hash, events = excluded.events, next_url = excluded.next_url, parse_key = excluded.parse_key, fetched_at = excluded.fetched_at`,
@@ -579,7 +582,7 @@ export async function crawlSource(
     if (r.maintenance && r.events.length === 0) throw new MaintenanceError();
     // 移転（301・308）: 新しい先を自動で採るか、人の確認に回すか。前回と同じ催しの数は保存の前に数える
     if (r.movedTo && r.movedTo !== source.url) {
-      const overlap = await knownOverlap(env.DB, source.id, r.events);
+      const overlap = await knownOverlap(env.DB, source, r.events);
       const j = judgeMove(source.url, r.movedTo, r.events.length, source.last_count, overlap);
       if (j.apply) {
         urlOverride = r.movedTo;
@@ -587,8 +590,8 @@ export async function crawlSource(
         console.warn(JSON.stringify({ alert: "source_url_updated", source: source.id, from: source.url, to: r.movedTo, evidence: j.evidence }));
       } else {
         review = { reason: j.review!, detail: `${r.movedTo}（${j.evidence}）` };
-        // 別のサイト・トップページへの転送は、誤った先の催しを載せかねないので、確認が済むまで保存しない
-        if (j.review === "moved_other_site" || j.review === "moved_to_top") holdForReview = true;
+        // 審査を通らなかった転送は、誤った先の催しを載せかねないので、確認が済むまで保存しない
+        holdForReview = true;
       }
     }
     if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
@@ -679,7 +682,7 @@ export async function crawlSource(
   // 失敗の種類と、人の確認の理由（理由が変わったときだけ開始日時を更新する）
   const since = failed ? (source.failure_kind === failureKind && source.failure_since ? source.failure_since : started) : null;
   const sets: string[] = ["failure_kind = ?2", "failure_since = ?3", "last_ok_at = COALESCE(?4, last_ok_at)"];
-  const vals: unknown[] = [source.id, failed ? failureKind : null, since, failed ? null : started];
+  const vals: unknown[] = [source.id, failed ? failureKind : null, since, failed || holdForReview ? null : started];
   if (review !== undefined) {
     sets.push("review_reason = ?5", "review_detail = ?6", "review_since = ?7");
     vals.push(review?.reason ?? null, review?.detail ?? null, review ? (source.review_reason === review.reason && source.review_since ? source.review_since : started) : null);
@@ -989,13 +992,22 @@ export async function runScheduledCrawl(
 }
 
 
-/** この回に取れた催しのうち、前回までにこのソースで見た催しと同じ名前のものの数（移転先が同じ一覧かの手がかり） */
-async function knownOverlap(db: D1Database, sourceId: string, events: RawEvent[]): Promise<number> {
-  if (!events.length) return 0;
-  const known = new Set(
-    (await db.prepare("SELECT DISTINCT e.normalized_name AS n FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1").bind(sourceId).all<{ n: string }>()).results.map((r) => r.n),
-  );
-  return new Set(events.map((e) => normalizeName(e.name)).filter((n) => known.has(n))).size;
+/** 直近の保存バッチだけを、正規化名・会期・会場で照合する。 */
+async function knownOverlap(db: D1Database, source: SourceRow, events: RawEvent[]): Promise<number> {
+  if (!events.length || !source.last_count) return 0;
+  const rows = (await db.prepare(`SELECT e.normalized_name, e.start_date, e.end_date, e.venue_id, e.venue_name
+    FROM observations o JOIN events e ON e.id = o.event_id
+    WHERE o.source_id = ?1 AND o.fetched_at = (SELECT MAX(fetched_at) FROM observations WHERE source_id = ?1)`)
+    .bind(source.id).all<Pick<import("../db").EventRow, "normalized_name" | "start_date" | "end_date" | "venue_id" | "venue_name">>()).results;
+  const key = (e: typeof rows[number]) => JSON.stringify([e.normalized_name, e.start_date, e.end_date, e.venue_id || e.venue_name]);
+  const known = new Set(rows.filter(e => e.venue_id || e.venue_name).map(key));
+  const lookup = await loadLookup(db);
+  const matches = new Set<string>();
+  for (const raw of events) {
+    const e = normalizeEvent(raw, source, lookup, jstDate());
+    if (e && known.has(key(e))) matches.add(key(e));
+  }
+  return matches.size;
 }
 
 async function recordUrlChange(db: D1Database, sourceId: string, oldUrl: string, newUrl: string, reason: "redirect" | "discovered", applied: boolean, evidence: string, at: string) {
@@ -1025,12 +1037,12 @@ async function discoverReplacement(env: Env, source: SourceRow, cfg: SourceConfi
     if (fetcher.budget.remaining < 3) break;
     let r: ExtractResult;
     try {
-      r = await extractSource({ ...source, url: cand, config: JSON.stringify(probeCfg) }, probeCfg, fetcher, env, true);
+      r = await extractSource({ ...source, url: cand, config: JSON.stringify(probeCfg) }, probeCfg, fetcher, env, true, true);
     } catch {
       continue;
     }
     if (r.disallowed || !r.events.length) continue;
-    const overlap = await knownOverlap(env.DB, source.id, r.events);
+    const overlap = await knownOverlap(env.DB, source, r.events);
     const j = judgeMove(source.url, cand, r.events.length, source.last_count, overlap);
     await recordUrlChange(env.DB, source.id, source.url, cand, "discovered", j.apply, j.evidence, at);
     if (j.apply) {

@@ -36,7 +36,9 @@ describe("失敗の切り分け", () => {
 
 describe("移転先を自動で採るかの判断", () => {
   it("同じサイトで、催しが取れて、前回と同じ催しがあるときだけ採る", () => {
-    expect(judgeMove("https://hall.example/events/", "https://www.hall.example/event/list/", 8, 10, 3).apply).toBe(true);
+    expect(judgeMove("https://hall.example/events/", "https://www.hall.example/event/list/", 8, 10, 5).apply).toBe(true);
+    expect(judgeMove("https://hall.example/events/", "https://hall.example/new/", 8, 10, 1).apply).toBe(false);
+    expect(judgeMove("https://hall.example/events/", "https://hall.example/new/", 3, 0, 0).apply).toBe(false);
     expect(judgeMove("http://hall.example/events/", "https://hall.example/events/", 2, 3, 0).apply).toBe(true);
     expect(judgeMove("https://hall.example/events/", "https://other.example/events/", 8, 10, 3).review).toBe("moved_other_site");
     expect(judgeMove("https://hall.example/events/", "https://hall.example/", 8, 10, 3).review).toBe("moved_to_top");
@@ -147,6 +149,13 @@ describe("巡回での扱い", () => {
     expect(s.url_override).toBeNull();
   });
 
+  it("同じサイトでも日付の違う転送先を保存しない", async () => {
+    const before = await source();
+    const next = "https://hall.example/other/";
+    await crawl({ [base]: { status: 301, location: next }, [next]: table(["2027年9月9日", "春の技術展"], ["2027年9月10日", "ロボット展"]) });
+    expect(await source()).toMatchObject({ review_reason: "moved_few_events", url_override: null, last_count: 3, content_hash: before.content_hash, last_ok_at: before.last_ok_at });
+  });
+
   it("前回 3 件以上あったのに 0 件になったら、構造が変わった疑いとして確認に回し、催しが戻ったら外す", async () => {
     await crawl({ [base]: "<html><body><div class='new-layout'>春の技術展 4/10</div></body></html>" });
     let s = await source();
@@ -161,7 +170,7 @@ describe("巡回での扱い", () => {
   it("404 が 2 回続いたら同じサイトのトップから代わりの一覧を探し、前回と同じ催しがあれば自動で採る", async () => {
     const top = "https://hall.example/";
     const cand = "https://hall.example/schedule/events/";
-    const pages = { [top]: `<html><body><a href="/schedule/events/">イベント情報</a><a href="/access/">アクセス</a></body></html>`, [cand]: table(["2027年5月10日", "ロボット展"], ["2027年8月1日", "秋の展示会"]) };
+    const pages = { [top]: `<html><body><a href="/schedule/events/">イベント情報</a><a href="/access/">アクセス</a></body></html>`, [cand]: table(["2027年5月10日", "ロボット展"], ["2027年4月10日", "春の技術展"]) };
     await crawl(pages);
     let s = await source();
     expect([s.failure_kind, s.review_reason, s.url_override]).toEqual(["gone", null, null]);

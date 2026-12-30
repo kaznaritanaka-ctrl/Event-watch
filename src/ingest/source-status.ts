@@ -79,18 +79,17 @@ export interface MoveJudgement {
 
 /**
  * 移転先を自動で採るかどうか。
- * 採る条件: 同じサイト・トップページではない（元がトップなら可）・催しが 1 件以上・前回が 5 件以上なら半分以上・前回と同じ催しが 1 件以上
- * （前回の件数が 0 か記録が無いときは、同じ催しの条件は問わない）
+ * 一覧の変更には直近と今回の双方の半数以上、最低2件の一致を求める。
  */
 export function judgeMove(oldUrl: string, newUrl: string, count: number, lastCount: number | null, overlap: number): MoveJudgement {
   const evidence = `件数 ${count}（前回 ${lastCount ?? "記録なし"}）、前回と同じ催し ${overlap} 件`;
-  if (!sameSite(oldUrl, newUrl)) return { apply: false, review: "moved_other_site", evidence };
+  if (!sameSite(oldUrl, newUrl) || (oldUrl.startsWith("https:") && !newUrl.startsWith("https:"))) return { apply: false, review: "moved_other_site", evidence };
   // http→https・www の付け外し・末尾の / だけの違いは同じページとみなし、催しが取れれば採る
-  const bare = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "").toLowerCase();
+  const bare = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
   if (bare(oldUrl) === bare(newUrl)) return count >= 1 ? { apply: true, evidence } : { apply: false, review: "moved_few_events", evidence };
   if (isTopPage(newUrl) && !isTopPage(oldUrl)) return { apply: false, review: "moved_to_top", evidence };
   const enough = count >= 1 && (lastCount === null || lastCount < 5 || count * 2 >= lastCount);
-  const known = !lastCount || overlap >= 1;
+  const known = !!lastCount && overlap >= 2 && overlap * 2 >= Math.max(count, lastCount);
   if (!enough || !known) return { apply: false, review: "moved_few_events", evidence };
   return { apply: true, evidence };
 }
