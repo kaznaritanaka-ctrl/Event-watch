@@ -498,3 +498,25 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number): numb
   const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(a));
 }
+
+
+// 地域ハブとサイトマップで共有。月をまたぐ会期も含め、公開条件は検索と同じ。
+export async function publishedMonths(db: D1Database, area: string, first: string, last: string) {
+  const { where, binds } = buildWhere({ area, attendance_mode: "all", from: first, to: last });
+  const sql = `WITH RECURSIVE months(day) AS (
+    SELECT ?${binds.length + 1} UNION ALL SELECT date(day,'+1 month') FROM months WHERE date(day,'+1 month') <= ?${binds.length + 2}
+  ) SELECT substr(day,1,7) AS ym, count(*) AS total FROM months
+    JOIN events e ON e.start_date < date(day,'+1 month') AND e.end_date >= day
+    WHERE ${where.join(" AND ")} GROUP BY day ORDER BY day`;
+  return (await db.prepare(sql).bind(...binds, first, last).all<{ ym: string; total: number }>()).results;
+}
+
+export async function monthPage(db: D1Database, area: string, from: string, to: string, offset: number, size: number) {
+  const params = { area, attendance_mode: "all", from, to };
+  const { where, binds } = buildWhere(params);
+  const total = await countEvents(db, params);
+  if (offset >= total) return { items: [], total };
+  const sql = `${EVENT_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.start_date, e.id LIMIT ? OFFSET ?`;
+  const items = (await db.prepare(sql).bind(...binds, size, offset).all<EventWithVenue>()).results;
+  return { items, total };
+}

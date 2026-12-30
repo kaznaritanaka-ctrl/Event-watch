@@ -1,3 +1,5 @@
+import { publishedMonths, monthPage } from "./search";
+import { national, regional, monthly, regionPath, pagePath, regions, shift, size } from "../web/months";
 // 公開 REST API。MCP・iCal・一覧ページはすべてここの関数を通る。
 import type { Env } from "../env";
 import { searchEvents, countEvents, eventIds, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
@@ -78,6 +80,34 @@ function csvCell(value: string): string {
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 
+function calendarRange() {
+  const first = jstDate().slice(0,7);
+  return [first+"-01", shift(first,12)+"-01"] as const;
+}
+function calendarMonths(db: D1Database, id: string) {
+  const [first, end] = calendarRange();
+  const last = new Date(Date.parse(end)-86400000).toISOString().slice(0,10);
+  return publishedMonths(db,id,first,last);
+}
+route("GET", "/events/", async (req,env) => html(national(baseUrl(env,req))));
+route("GET", "/events/{region}/", async (req,env,p) => {
+  const region = regions.find(a=>a.id==="jp-"+p.region);
+  if (!region) return error(404,"地域が不正です");
+  return html(regional(baseUrl(env,req),region,await calendarMonths(env.DB,region.id)));
+});
+const showMonth: Handler = async (req,env,p) => {
+  const region = regions.find(a=>a.id==="jp-"+p.region);
+  if (!region || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(p.ym) ||
+      (p.page !== undefined && (!/^[1-9]\d{0,5}$/.test(p.page) || p.page==="1"))) return error(404,"地域・年月・ページが不正です");
+  const n = Number(p.page ?? 1);
+  const from = p.ym+"-01";
+  const to = new Date(Date.UTC(+p.ym.slice(0,4),+p.ym.slice(5),0)).toISOString().slice(0,10);
+  const { items,total } = await monthPage(env.DB,region.id,from,to,(n-1)*size,size);
+  if (n>1 && !items.length) return error(404,"ページがありません");
+  return html(monthly(baseUrl(env,req),region,p.ym,n,items,total));
+};
+route("GET", "/events/{region}/{ym}/", showMonth);
+route("GET", "/events/{region}/{ym}/page/{page}/", showMonth);
 route("GET", "/events/{region}/{file}", async (req, env, p) => {
   const region = AREAS.find(a => a.level === "region" && a.id === "jp-" + p.region);
   const match = /^(20\d{2})-(0[1-9]|1[0-2])\.(txt|csv)$/.exec(p.file);
@@ -695,7 +725,16 @@ route("GET", "/sitemap.xml", async (req, env) => {
   for (let i = 1; i <= Math.max(1, Math.ceil(total / SITEMAP_CHUNK)); i++) parts.push(`${base}/sitemap-events-${i}.xml`);
   return xml(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${parts.map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join("\n")}\n</sitemapindex>\n`);
 });
-route("GET", "/sitemap-pages.xml", async (req, env) => xml(urlset(STATIC_PATHS.map((x) => baseUrl(env, req) + x))));
+route("GET", "/sitemap-pages.xml", async (req, env) => {
+  const paths = [...STATIC_PATHS, "/events/"];
+  for (const region of regions) {
+    const months = await calendarMonths(env.DB,region.id);
+    if (!months.length) continue;
+    paths.push(regionPath(region.id));
+    for (const m of months) paths.push(pagePath(region.id,m.ym));
+  }
+  return xml(urlset(paths.map(x=>baseUrl(env,req)+x)));
+});
 route("GET", "/sitemap-events-{n}.xml", async (req, env, { n }) => {
   const i = Number(n);
   if (!Number.isInteger(i) || i < 1 || i > 1000) return error(404, "not found");
