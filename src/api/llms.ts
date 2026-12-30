@@ -23,6 +23,7 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 - 毎日すべてを取り直さず、updated_since で差分を取る。中止（status=cancelled）も差分に含まれる。
 - 日時は Asia/Tokyo。start_time が null のものは終日（会期）として扱う。
 - 照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質ではない。会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上（source_count は確認できた情報源の数）。
+- 駅から探すときは station（駅名）・line（路線）・max_walk_minutes（徒歩分数の上限）・covered（駅直結か屋根の下で行ける）を使う。会場の公式アクセス案内にある経路だけで判定し、該当した駅・路線・徒歩分数を access_match で返す。徒歩分数が公式に無い会場は max_walk_minutes では出ない。アクセス情報がある会場はまだ一部（/v1/venues の access で確認できる）。
 - 申し込み・購入は利用者のエージェントが行う。公式ページが示していれば ticket_url（購入先）・registration_url（事前申込・来場登録先）・offers（価格・受付状況 availability・販売期間）を返す（JSON-LD では schema.org の offers）。無ければ url の公式ページで確かめる。
 
 ## API

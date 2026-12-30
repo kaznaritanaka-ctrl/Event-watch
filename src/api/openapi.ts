@@ -19,6 +19,10 @@ export function openApiSpec(base: string) {
     { name: "attendance_mode", in: "query", description: "開催形態（カンマ区切り可）: offline（現地）/ online / mixed（ハイブリッド）/ in_person（= offline,mixed）/ all。area・pref・near を指定したときの既定は in_person（オンラインのみの催しを含めない）。オンラインも含めるなら all", schema: { type: "string" } },
     { name: "include_cancelled", in: "query", schema: { type: "boolean" } },
     { name: "pending", in: "query", description: "保留中のイベントの扱い。exclude（既定）/ include / only。保留は 2 種類: 会場未定（pref_code が null）と、会期が 1 年を超えていて別のサイトで確認できていないもの（hold_reason が long_period）", schema: { type: "string", enum: ["exclude", "include", "only"] } },
+    { name: "station", in: "query", description: "最寄り駅の名前（例: 桜木町、国際展示場）。会場の公式アクセス案内に載っている駅で絞る。同じ名前の駅が別の府県・路線にあるときは line か pref で区別する（応答の query.station_matches に候補）", schema: { type: "string" } },
+    { name: "line", in: "query", description: "路線（部分一致。例: 阪神、JR大阪環状線）", schema: { type: "string" } },
+    { name: "max_walk_minutes", in: "query", description: "駅からの徒歩分数の上限（分、上限ちょうどを含む）。station と一緒なら、その駅からの分数で判定する。公式に徒歩分数が無い経路は含めない（直線距離から推定しない）", schema: { type: "integer", minimum: 0, maximum: 120 } },
+    { name: "covered", in: "query", description: "true で、駅直結か屋根の下（雨にぬれず）を歩いて行ける経路がある会場だけ", schema: { type: "boolean" } },
     { name: "limit", in: "query", description: "件数（1〜100、既定 20）", schema: { type: "integer" } },
     { name: "cursor", in: "query", description: "前の応答の next_cursor", schema: { type: "string" } },
   ];
@@ -64,6 +68,7 @@ export function openApiSpec(base: string) {
       fetched_at: { type: "string", format: "date-time" },
       confidence: { type: "number", minimum: 0, maximum: 1, description: "照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。" },
       source_count: { type: "integer" },
+      access_match: { type: "object", description: "station・line・max_walk_minutes・covered で絞ったときだけ。当てはまった経路のうち徒歩分数が短いもの: station, lines, pref_code, exit, destination, walk_minutes（null は未確認、「すぐ」は walk_text に記録）, walk_text, direct_connection, covered, step_free, source_url, checked_at" },
       updated_at: { type: "string", format: "date-time" },
       links: { type: "object" },
     },

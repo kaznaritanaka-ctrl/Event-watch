@@ -1,0 +1,65 @@
+{
+  "note": "会場のアクセス情報（#163）。公式のアクセス案内に書いてあることだけを入れる。分からない値は null（「なし」や徒歩 0 分と区別する）。直線距離から徒歩分数を推定しない。「すぐ」は walk_minutes null、walk_text に原文。direct / covered / step_free は 1（あり）・0（なし）・null（未確認）",
+  "venues": [
+    {
+      "venue_id": "v-pacifico-yokohama",
+      "access_url": "https://www.pacifico.co.jp/access",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "みなとみらい", "lines": ["みなとみらい線"], "walk_minutes": 5, "walk_text": "徒歩5分", "step_free": 1, "note": "エレベーターとスロープを利用して行ける（公式のバリアフリー案内）", "source_url": "https://www.pacifico.co.jp/access" },
+        { "station": "桜木町", "lines": ["JR京浜東北線", "横浜市営地下鉄"], "walk_minutes": 12, "walk_text": "徒歩12分", "covered": 1, "note": "動く歩道からランドマークプラザ（3F）・クイーンズスクエア（2F）を通り、クイーンモール橋を渡る。雨天時は1Fを通ると雨にぬれない（公式）", "source_url": "https://www.pacifico.co.jp/access" }
+      ],
+      "facilities": { "elevator": 1, "accessible_toilet": 1, "accessible_parking_spaces": 11, "parking_available": 1, "parking_capacity": 1154, "notes": "地下の「みなとみらい公共駐車場」1,154台。車いす用はB1Fに7・B2Fに4。障がい者割引あり。ほかに臨港パーク・バス大型車・ノースの駐車場（公式）", "source_urls": ["https://www.pacifico.co.jp/access", "https://www.pacifico.co.jp/faq"] }
+    },
+    {
+      "venue_id": "v-tokyo-bigsight",
+      "access_url": "https://www.bigsight.jp/visitor/access/",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "東京ビッグサイト", "lines": ["ゆりかもめ"], "walk_minutes": 3, "walk_text": "徒歩約3分", "source_url": "https://www.bigsight.jp/visitor/access/" },
+        { "station": "国際展示場", "lines": ["りんかい線"], "walk_minutes": 7, "walk_text": "徒歩約7分", "source_url": "https://www.bigsight.jp/visitor/access/" }
+      ],
+      "facilities": { "parking_available": 1, "notes": "周辺道路と駐車場は混雑が見込まれる。公共交通機関の利用を案内している（公式）", "source_urls": ["https://www.bigsight.jp/visitor/access/"] }
+    },
+    {
+      "venue_id": "v-makuhari-messe",
+      "access_url": "https://www.m-messe.co.jp/access/",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "海浜幕張", "lines": ["JR京葉線"], "walk_minutes": 5, "walk_text": "徒歩で約5分", "note": "海浜幕張駅からの車いす用ルートマップあり（公式のバリアフリー案内）", "source_url": "https://www.m-messe.co.jp/faq/" }
+      ],
+      "facilities": { "wheelchair_rental": 1, "accessible_toilet": 1, "accessible_parking_spaces": 51, "parking_available": 1, "notes": "車いすは無料・台数に限りあり・予約不可。障害者手帳などを持つ人が乗る車は駐車料金が無料（公式）", "source_urls": ["https://www.m-messe.co.jp/barrierfree/"] }
+    },
+    {
+      "venue_id": "v-gco",
+      "access_url": "https://www.gco.co.jp/visitor/access/",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "中之島（大阪国際会議場）", "lines": ["京阪中之島線"], "exit": "2番出口", "walk_minutes": null, "walk_text": "すぐ", "source_url": "https://www.gco.co.jp/visitor/access/" },
+        { "station": "新福島", "lines": ["JR東西線"], "exit": "3番出口", "walk_minutes": 10, "walk_text": "徒歩約10分", "source_url": "https://www.gco.co.jp/visitor/access/" },
+        { "station": "福島", "lines": ["阪神本線"], "exit": "3番出口", "walk_minutes": 10, "walk_text": "徒歩約10分", "source_url": "https://www.gco.co.jp/visitor/access/" },
+        { "station": "福島", "lines": ["JR大阪環状線"], "walk_minutes": 15, "walk_text": "徒歩約15分", "source_url": "https://www.gco.co.jp/visitor/access/" },
+        { "station": "阿波座", "lines": ["大阪メトロ中央線", "大阪メトロ千日前線"], "exit": "中央線1号出口・千日前線9号出口", "walk_minutes": 15, "walk_text": "徒歩約15分", "source_url": "https://www.gco.co.jp/visitor/access/" }
+      ],
+      "facilities": { "elevator": 1, "wheelchair_rental": 1, "accessible_toilet": 1, "parking_available": 1, "parking_capacity": 304, "notes": "1時間510円、8:00〜22:00、車高2.1m・車長5.0mまで。障がい者手帳などを持つ利用者は駐車料金免除。車いすは1階受付で無料貸出。各階に多目的トイレ（公式）", "source_urls": ["https://www.gco.co.jp/visitor/access/", "https://www.gco.co.jp/visitor/barrier-free/"] }
+    },
+    {
+      "venue_id": "v-icc-kyoto",
+      "access_url": "https://www.icckyoto.or.jp/access/getting_here/",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "国際会館", "lines": ["地下鉄烏丸線"], "exit": "4-2", "walk_minutes": 5, "walk_text": "徒歩5分", "covered": 1, "note": "改札から地下通路を通り出入口4-2へ。出入口からは歩廊に沿って雨に濡れずに正面玄関まで行ける（公式）", "source_url": "https://www.icckyoto.or.jp/access/getting_here/" }
+      ],
+      "facilities": { "wheelchair_rental": 1, "accessible_toilet": 1, "accessible_parking_spaces": 5, "parking_available": 1, "parking_capacity": 110, "notes": "南駐車場110台、普通車1日1,000円。貸切の場合は会議の参加者・関係者以外は利用できない。北駐車場は閉鎖中。車いす使用者用は正面玄関2台・南駐車場3台（公式）", "source_urls": ["https://www.icckyoto.or.jp/access/getting_here/", "https://www.icckyoto.or.jp/facility/accessibility/"] }
+    },
+    {
+      "venue_id": "v-aichi-sky-expo",
+      "access_url": "https://www.aichiskyexpo.com/access/",
+      "checked_at": "2026-12-29",
+      "routes": [
+        { "station": "中部国際空港", "lines": ["名鉄"], "note": "公式は駅からの案内図だけで、徒歩分数の記載なし（「中部国際空港セントレアから徒歩5分」は空港からの案内）", "source_url": "https://www.aichiskyexpo.com/access/" }
+      ],
+      "facilities": { "wheelchair_rental": 1, "accessible_toilet": 1, "accessible_parking_spaces": 40, "parking_available": 1, "notes": "車いすは総合案内で無料・4台・予約不可。障がい者用は第1駐車場（有料）に40台、ヘルプマーク用3台、各館入口まで段差なし（公式）", "source_urls": ["https://www.aichiskyexpo.com/visitors/barrier-free/"] }
+    }
+  ]
+}

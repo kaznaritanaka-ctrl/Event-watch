@@ -107,6 +107,8 @@ export function toEventJson(e: EventWithVenue, base: string) {
     fetched_at: e.fetched_at,
     confidence: e.confidence,
     source_count: e.source_count,
+    // 駅・徒歩分数で絞ったときだけ: 当てはまった経路（駅・路線・徒歩分数・出典）（#163）
+    ...(e.access_match ? { access_match: e.access_match } : {}),
     updated_at: e.updated_at,
     links: {
       self: `${base}/v1/events/${e.id}`,

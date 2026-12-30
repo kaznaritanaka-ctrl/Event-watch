@@ -217,6 +217,26 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
   if (q) venues = venues.filter((v) => [v.name, ...parseJsonArray(v.aliases), v.address ?? ""].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
   if (pref) venues = venues.filter((v) => v.pref_code === pref.padStart(2, "0"));
   const base = baseUrl(env, req);
+  // アクセス情報（#163）。公式の案内から入れた会場だけ。分からない値は null。経路は「すぐ」→徒歩分数の短い順→未確認の順
+  const tri = (x: number | null) => (x === null ? null : x === 1);
+  const routesByVenue = new Map<string, any[]>();
+  for (const r of (await env.DB.prepare("SELECT * FROM venue_access_routes ORDER BY venue_id, CASE WHEN walk_minutes IS NULL AND walk_text LIKE '%すぐ%' THEN 0 WHEN walk_minutes IS NULL THEN 2 ELSE 1 END, walk_minutes, id").all<any>()).results) {
+    const list = routesByVenue.get(r.venue_id) ?? [];
+    list.push({
+      station: r.station, lines: parseJsonArray(r.lines), pref_code: r.pref_code, exit: r.exit, destination: r.destination,
+      walk_minutes: r.walk_minutes, walk_text: r.walk_text, direct_connection: tri(r.direct_connection), covered: tri(r.covered), step_free: tri(r.step_free),
+      note: r.note, source_url: r.source_url, checked_at: r.checked_at,
+    });
+    routesByVenue.set(r.venue_id, list);
+  }
+  const facilities = new Map<string, any>();
+  for (const f of (await env.DB.prepare("SELECT * FROM venue_facilities").all<any>()).results) {
+    facilities.set(f.venue_id, {
+      elevator: tri(f.elevator), wheelchair_rental: tri(f.wheelchair_rental), accessible_toilet: tri(f.accessible_toilet),
+      accessible_parking_spaces: f.accessible_parking_spaces, parking_available: tri(f.parking_available), parking_capacity: f.parking_capacity,
+      notes: f.notes, source_urls: parseJsonArray(f.source_urls), checked_at: f.checked_at,
+    });
+  }
   return json({
     items: venues.map((v) => ({
       id: v.id,
@@ -231,6 +251,9 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
       area_id: v.area_id,
       venue_type: v.venue_type,
       url: v.url,
+      access_url: v.access_url ?? null,
+      access: routesByVenue.get(v.id) ?? [],
+      facilities: facilities.get(v.id) ?? null,
       events: `${base}/v1/venues/${v.id}/events`,
     })),
   });
