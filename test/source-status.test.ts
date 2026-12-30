@@ -169,6 +169,18 @@ describe("巡回での扱い", () => {
     expect(change).toEqual({ reason: "discovered", applied: 1 });
   });
 
+  it("接続の失敗のあとの 1 回目の 404 では、まだ代わりの一覧を探さない（404 が 2 回続いたときだけ）", async () => {
+    const top = "https://hall.example/";
+    const cand = "https://hall.example/schedule/events/";
+    const pages = { [top]: `<a href="/schedule/events/">イベント情報</a>`, [cand]: table(["2027年5月10日", "ロボット展"]) };
+    await env.DB.prepare("UPDATE sources SET consecutive_failures = 1, failure_kind = 'network', failure_since = '2026-12-20T00:00:00Z' WHERE id = 's-test-status'").run();
+    await crawl(pages);
+    const s = await source();
+    expect([s.failure_kind, s.url_override, s.review_reason]).toEqual(["gone", null, null]);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM source_url_changes WHERE source_id = 's-test-status'").first<number>("n");
+    expect(n).toBe(0);
+  });
+
   it("代わりの候補に前回と同じ催しが無ければ、採らずに候補として確認に回す", async () => {
     const top = "https://hall.example/";
     const cand = "https://hall.example/news/events/";

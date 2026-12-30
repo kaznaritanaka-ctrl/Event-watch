@@ -643,8 +643,8 @@ export async function crawlSource(
     if (failureKind === "blocked") review = { reason: "blocked", detail: outcome.message };
     else if (TEMPORARY_KINDS.has(failureKind) && Date.parse(started) - Date.parse(since) >= LONG_OUTAGE_DAYS * 86400_000) {
       review = { reason: "long_outage", detail: `${failureKind}（${since.slice(0, 10)} から）` };
-    } else if (failureKind === "gone" && source.consecutive_failures >= 1 && ["html", "ics", "rss"].includes(source.kind)) {
-      // 2 回続けて無い（7 日以上空けて確かめた）一覧は、同じサイトのトップから代わりの一覧を探す
+    } else if (failureKind === "gone" && source.failure_kind === "gone" && ["html", "ics", "rss"].includes(source.kind)) {
+      // 2 回続けて無い（前回も 404・410 で、7 日以上空けて確かめた）一覧は、同じサイトのトップから代わりの一覧を探す
       const found = await discoverReplacement(env, source, cfg, fetcher, started);
       if (found?.apply) {
         urlOverride = found.url;
