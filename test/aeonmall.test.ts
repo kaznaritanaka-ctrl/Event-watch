@@ -55,7 +55,7 @@ describe("Nuxt の埋め込みデータ", () => {
     const ev = extractJsonList(itami, s.config.jsonList, { url: s.url, refDate: "2026-12-30" });
     expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
       ["【年越しそば販売会】", "2026-12-30", "2026-12-31"],
-      ["イオンモールde歌舞伎＆日本文化", "2027-01-01", "2027-01-01"],
+      ["イオンモールde歌舞伎&日本文化", "2027-01-01", "2027-01-01"],
       ["Sanrio Games 親子でたのしむゲームフェスタ", "2027-01-09", "2027-01-10"],
     ]);
     expect(ev[1].url).toBe("https://itami.aeonmall.jp/event/586678ee");
