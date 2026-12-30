@@ -14,10 +14,12 @@ export function extractMonthTable(html: string, ctx: ExtractContext): RawEvent[]
   if (!ym) return [];
   const year = Number(ym[1]);
   const month = Number(ym[2]);
+  if (month < 1 || month > 12) return [];
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const out: RawEvent[] = [];
   for (const row of root.querySelectorAll("tr")) {
     const day = Number(txt(row.querySelector("td.date")).normalize("NFKC").match(/^(\d{1,2})/)?.[1]);
-    if (!(day >= 1 && day <= 31)) continue;
+    if (!(day >= 1 && day <= lastDay)) continue;
     const date = `${year}-${pad(month)}-${pad(day)}`;
     for (const a of row.querySelectorAll("td.einfo a")) {
       const name = txt(a);

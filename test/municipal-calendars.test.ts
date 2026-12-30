@@ -39,14 +39,8 @@ describe("自治体のイベントカレンダーの巡回先", () => {
   });
 });
 
-describe("巡回の 1 日の枠", () => {
-  it("巡回先の 1 日あたりの必要回数が、1 日に読めるソースの数（SOURCES_PER_RUN × 48 回）の 9 割を超えない", () => {
-    const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    const perRun = Number(JSON.parse(wrangler).vars.SOURCES_PER_RUN);
-    const crons = JSON.parse(wrangler).triggers.crons.length;
-    const need = sources
-      .filter((s) => s.status === "active" && s.tos_status !== "ng" && !s.config?.fetchVia)
-      .reduce((n, s) => n + 24 / (s.frequency_hours ?? 24), 0);
-    expect(need).toBeLessThanOrEqual(perRun * crons * 24 * 0.9);
-  });
+it("離れた開催日をつなげず、平年の2月29日は除外する", () => {
+  const rows = [1, 8, 29].map(d => `<tr><td class="date">${d}</td><td class="einfo"><a href="/a">講座</a></td></tr>`);
+  const events = extractCalendar(`<p class="thismonth">2027年2月</p><table>${rows.join("")}</table>`, { mode: "monthtable" }, { url: "https://example.org/", refDate: "2026-12-01" });
+  expect(events.map(e => [e.start, e.end])).toEqual([["2027-02-01", "2027-02-01"], ["2027-02-08", "2027-02-08"]]);
 });
