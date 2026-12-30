@@ -533,6 +533,13 @@ async function sourcesReport(env: Env) {
       last_count: s.last_count,
       last_error: s.last_error === null ? null : /robots/i.test(s.last_error) ? "robots" : /\bhttp(?:\/[\d.]+)?[\s:_-]*[1-5]\d{2}\b|\bstatus(?:\s+code)?[\s:=_-]*[1-5]\d{2}\b/i.test(s.last_error) ? "http" : /timeout|timed out/i.test(s.last_error) ? "timeout" : /response too large/i.test(s.last_error) ? "too_large" : /^HTTP 0\b|network|connection|socket|fetch failed|aborted/i.test(s.last_error) ? "network" : "error",
       moved_to: s.moved_to ?? null,
+      // 移転先を自動で採ったときに巡回で読んでいる URL（url は data/sources.json の設定のまま）
+      crawl_url: s.url_override ?? s.url,
+      // 失敗の種類: temporary / maintenance / network は一時的、gone / blocked / client_error / other は要確認になりうる
+      failure: s.failure_kind ? { kind: s.failure_kind, since: s.failure_since ?? null, consecutive: s.consecutive_failures } : null,
+      last_ok_at: s.last_ok_at ?? null,
+      // 人の確認が要る理由（moved_other_site / moved_to_top / moved_few_events / gone / gone_candidate / blocked / long_outage / zero_events）
+      review: s.review_reason ? { reason: s.review_reason, detail: s.review_detail ?? null, since: s.review_since ?? null } : null,
       events_observed: byId.get(s.id) ?? 0,
       health: healthOf(s),
     })),

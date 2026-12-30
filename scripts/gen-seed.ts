@@ -26,6 +26,9 @@ function upsert(table: string, cols: string[], values: unknown[]): string {
   if (table === "sources") {
     const changed = "sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config";
     sets = `next_fetch_at = CASE WHEN ${changed} THEN NULL ELSE sources.next_fetch_at END, content_hash = CASE WHEN ${changed} THEN NULL ELSE sources.content_hash END, etag = CASE WHEN ${changed} THEN NULL ELSE sources.etag END, last_modified = CASE WHEN ${changed} THEN NULL ELSE sources.last_modified END, moved_to = CASE WHEN ${changed} THEN NULL ELSE sources.moved_to END, unchanged_streak = CASE WHEN ${changed} THEN 0 ELSE sources.unchanged_streak END, ${sets}`;
+    // 人が URL を書き換えたら、自動で採った移転先と、確認待ちの理由を外す（人の判断を優先する）
+    const urlChanged = "sources.url IS NOT excluded.url";
+    sets = `url_override = CASE WHEN ${urlChanged} THEN NULL ELSE sources.url_override END, review_reason = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_reason END, review_detail = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_detail END, review_since = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_since END, ${sets}`;
   }
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }
