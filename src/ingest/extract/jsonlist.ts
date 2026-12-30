@@ -26,6 +26,58 @@ export interface JsonListConfig {
   venueStrip?: string;
   organizer?: string;
   id?: string;
+  /**
+   * 催しの URL の作り方（「/event/{id}」など）。{キー} を項目の値で置き換え、一覧のページからの相対で解決する。
+   * url キーが無い（項目に ID しかない）サイトで使う
+   */
+  urlTemplate?: string;
+  /**
+   * 一覧が JSON ではなく、HTML に埋め込まれたデータにあるとき。"nuxt": Nuxt の <script id="__NUXT_DATA__">（devalue 形式）を
+   * 元のオブジェクトに戻してから itemsPath で項目を探す（イオンモールの各店のイベント一覧など）
+   */
+  embedded?: "nuxt";
+}
+
+const NUXT_WRAPPERS = new Set(["Reactive", "ShallowReactive", "Ref", "ShallowRef"]);
+
+/** Nuxt の __NUXT_DATA__（devalue 形式の平らな配列）を元のオブジェクトに戻す。読めなければ undefined */
+export function decodeNuxtData(html: string): unknown {
+  const m = html.match(/<script[^>]*id=["']__NUXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return undefined;
+  let arr: unknown[];
+  try {
+    arr = JSON.parse(m[1]);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(arr) || !arr.length) return undefined;
+  const memo = new Map<number, unknown>();
+  const hydrate = (i: unknown, depth: number): unknown => {
+    if (typeof i !== "number" || i < 0 || i >= arr.length || depth > 60) return undefined; // 負の数は undefined などの特別な値
+    if (memo.has(i)) return memo.get(i);
+    const v = arr[i];
+    let out: unknown = v;
+    if (Array.isArray(v)) {
+      if (typeof v[0] === "string" && NUXT_WRAPPERS.has(v[0])) out = hydrate(v[1], depth + 1);
+      else if (v[0] === "Date") out = v[1];
+      else if (v[0] === "Set") out = v.slice(1).map((x) => hydrate(x, depth + 1));
+      else if (typeof v[0] === "string" && v.length === 2 && /^(EmptyRef|EmptyShallowRef|NuxtError|Island)$/.test(v[0])) out = undefined;
+      else {
+        const list: unknown[] = [];
+        memo.set(i, list);
+        for (const x of v) list.push(hydrate(x, depth + 1));
+        return list;
+      }
+    } else if (v && typeof v === "object") {
+      const obj: Record<string, unknown> = {};
+      memo.set(i, obj);
+      for (const [k, x] of Object.entries(v)) obj[k] = hydrate(x, depth + 1);
+      return obj;
+    }
+    memo.set(i, out);
+    return out;
+  };
+  return hydrate(0, 0);
 }
 
 function at(obj: unknown, path: string | undefined): unknown {
@@ -33,6 +85,20 @@ function at(obj: unknown, path: string | undefined): unknown {
   let cur: any = obj;
   for (const k of path.split(".")) cur = cur?.[k];
   return cur;
+}
+
+/** itemsPath の項目を集める。「,」で区切ると複数の場所をつなぐ。「*」はその階層のどのキーでもよい（キーにページの ID が入るときなど） */
+function collect(obj: unknown, path: string | undefined): unknown {
+  if (!path || (!path.includes(",") && !path.includes("*"))) return at(obj, path);
+  const out: unknown[] = [];
+  for (const one of path.split(",").map((p) => p.trim()).filter(Boolean)) {
+    let curs: unknown[] = [obj];
+    for (const k of one.split(".")) {
+      curs = curs.flatMap((c: any) => (c && typeof c === "object" ? (k === "*" ? Object.values(c) : [c[k]]) : []));
+    }
+    for (const c of curs) if (Array.isArray(c)) out.push(...c);
+  }
+  return out;
 }
 
 const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? cleanText(String(v)) : "");
@@ -48,12 +114,17 @@ const ymd = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : unde
 
 export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractContext): RawEvent[] {
   let data: unknown;
-  try {
-    data = JSON.parse(body);
-  } catch {
-    return [];
+  if (cfg.embedded === "nuxt") {
+    data = decodeNuxtData(body);
+    if (data === undefined) return [];
+  } else {
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return [];
+    }
   }
-  let items = at(data, cfg.itemsPath);
+  let items = collect(data, cfg.itemsPath);
   if (cfg.itemsByDate && items && typeof items === "object" && !Array.isArray(items)) {
     items = Object.values(items as Record<string, unknown>).flatMap((v) => (Array.isArray(v) ? v : []));
   }
@@ -75,7 +146,11 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
     if (!start) continue;
     let venue = cfg.venue ? str(at(it, cfg.venue)) : "";
     if (venue && cfg.venueStrip) venue = cleanText(venue.replace(new RegExp(cfg.venueStrip), ""));
-    const href = cfg.url ? str(at(it, cfg.url)) : "";
+    const href = cfg.url
+      ? str(at(it, cfg.url))
+      : cfg.urlTemplate
+        ? cfg.urlTemplate.replace(/\{([^}]+)\}/g, (_, k: string) => encodeURIComponent(str(at(it, k))))
+        : "";
     let url: string | undefined;
     try {
       url = href ? new URL(href, ctx.url).toString() : undefined;

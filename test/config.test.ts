@@ -16,7 +16,7 @@ const CALENDAR = new Set([
   "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "dateAttribute", "venueSelector", "venuePattern", "yearSelector", "dateScope", "urlParam",
   "dateInItem", "datePartSelectors", "datePartJoin", "datePrevSibling", "rangeFromName",
 ]);
-const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id"]);
+const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id", "urlTemplate", "embedded"]);
 const SITEMAP = new Set(["include", "maxPagesPerRun", "refetchAfterDays"]);
 const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]), gcal: new Set(["pageUrl"]) };
 const PATTERNS = ["stripFromName", "linkPattern", "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "venuePattern"];
