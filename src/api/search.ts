@@ -258,7 +258,7 @@ export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxL
 
 const tri = (x: number | null) => (x === null || x === undefined ? null : x === 1);
 
-/** 各イベントの会場の経路から、条件に合うものを 1 本選んで付ける（徒歩分数の短い順、未確認は後ろ） */
+/** 各イベントの会場の経路から、条件に合うものを 1 本選んで付ける（「すぐ」が先、次に徒歩分数の短い順、未確認は後ろ） */
 async function attachAccessMatches(db: D1Database, items: EventWithVenue[], f: AccessFilter): Promise<void> {
   const venueIds = [...new Set(items.map((e) => e.venue_id).filter((v): v is string => !!v))];
   if (!venueIds.length) return;
@@ -270,7 +270,7 @@ async function attachAccessMatches(db: D1Database, items: EventWithVenue[], f: A
   const conds = [`r.venue_id IN (${venueIds.map(bind).join(",")})`, ...accessConditions(f, bind)];
   const rows = (
     await db
-      .prepare(`SELECT r.* FROM venue_access_routes r WHERE ${conds.join(" AND ")} ORDER BY r.venue_id, r.walk_minutes IS NULL, r.walk_minutes, r.id`)
+      .prepare(`SELECT r.* FROM venue_access_routes r WHERE ${conds.join(" AND ")} ORDER BY r.venue_id, CASE WHEN r.walk_minutes IS NULL AND r.walk_text LIKE '%すぐ%' THEN 0 WHEN r.walk_minutes IS NULL THEN 2 ELSE 1 END, r.walk_minutes, r.id`)
       .bind(...binds)
       .all<any>()
   ).results;

@@ -48,7 +48,7 @@
       "access_url": "https://www.icckyoto.or.jp/access/getting_here/",
       "checked_at": "2026-12-29",
       "routes": [
-        { "station": "国際会館", "lines": ["地下鉄烏丸線"], "exit": "4-2", "walk_minutes": 5, "walk_text": "徒歩5分", "direct": 1, "covered": 1, "note": "改札から地下通路を通り出入口4-2へ。出入口からは歩廊に沿って雨に濡れずに正面玄関まで行ける（公式）", "source_url": "https://www.icckyoto.or.jp/access/getting_here/" }
+        { "station": "国際会館", "lines": ["地下鉄烏丸線"], "exit": "4-2", "walk_minutes": 5, "walk_text": "徒歩5分", "covered": 1, "note": "改札から地下通路を通り出入口4-2へ。出入口からは歩廊に沿って雨に濡れずに正面玄関まで行ける（公式）", "source_url": "https://www.icckyoto.or.jp/access/getting_here/" }
       ],
       "facilities": { "wheelchair_rental": 1, "accessible_toilet": 1, "accessible_parking_spaces": 5, "parking_available": 1, "parking_capacity": 110, "notes": "南駐車場110台、普通車1日1,000円。貸切の場合は会議の参加者・関係者以外は利用できない。北駐車場は閉鎖中。車いす使用者用は正面玄関2台・南駐車場3台（公式）", "source_urls": ["https://www.icckyoto.or.jp/access/getting_here/", "https://www.icckyoto.or.jp/facility/accessibility/"] }
     },

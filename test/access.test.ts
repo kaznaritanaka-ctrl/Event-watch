@@ -120,7 +120,8 @@ describe("駅名・徒歩分数で探す", () => {
     const res = await handleApi(new Request("https://expograph.example/v1/venues?q=グランキューブ"), env);
     const v = ((await res!.json()) as any).items[0];
     expect(v.access_url).toBe("https://www.gco.co.jp/visitor/access/");
-    expect(v.access.find((a: any) => a.station.startsWith("中之島"))).toMatchObject({ station: "中之島（大阪国際会議場）", exit: "2番出口", walk_minutes: null });
+    // 「すぐ」は徒歩分数を持たないが、いちばん近い経路として先頭に並べる（会場検索の一覧は先頭 3 本だけを出すため）
+    expect(v.access[0]).toMatchObject({ station: "中之島（大阪国際会議場）", exit: "2番出口", walk_minutes: null, walk_text: "すぐ" });
     expect(v.access).toHaveLength(5);
     expect(v.facilities).toMatchObject({ elevator: true, wheelchair_rental: true, parking_capacity: 304, accessible_parking_spaces: null });
   });

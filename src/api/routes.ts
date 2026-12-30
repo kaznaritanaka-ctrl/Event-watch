@@ -217,10 +217,10 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
   if (q) venues = venues.filter((v) => [v.name, ...parseJsonArray(v.aliases), v.address ?? ""].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
   if (pref) venues = venues.filter((v) => v.pref_code === pref.padStart(2, "0"));
   const base = baseUrl(env, req);
-  // アクセス情報（#163）。公式の案内から入れた会場だけ。分からない値は null
+  // アクセス情報（#163）。公式の案内から入れた会場だけ。分からない値は null。経路は「すぐ」→徒歩分数の短い順→未確認の順
   const tri = (x: number | null) => (x === null ? null : x === 1);
   const routesByVenue = new Map<string, any[]>();
-  for (const r of (await env.DB.prepare("SELECT * FROM venue_access_routes ORDER BY venue_id, walk_minutes IS NULL, walk_minutes, id").all<any>()).results) {
+  for (const r of (await env.DB.prepare("SELECT * FROM venue_access_routes ORDER BY venue_id, CASE WHEN walk_minutes IS NULL AND walk_text LIKE '%すぐ%' THEN 0 WHEN walk_minutes IS NULL THEN 2 ELSE 1 END, walk_minutes, id").all<any>()).results) {
     const list = routesByVenue.get(r.venue_id) ?? [];
     list.push({
       station: r.station, lines: parseJsonArray(r.lines), pref_code: r.pref_code, exit: r.exit, destination: r.destination,
