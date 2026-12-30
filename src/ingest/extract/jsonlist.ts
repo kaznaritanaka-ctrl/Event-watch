@@ -31,6 +31,8 @@ export interface JsonListConfig {
    * url キーが無い（項目に ID しかない）サイトで使う
    */
   urlTemplate?: string;
+  /** 題名がこの正規表現に合う項目は催しではないとして除く（営業時間・駐車場・クーポンのお知らせなど） */
+  excludePattern?: string;
   /**
    * 一覧が JSON ではなく、HTML に埋め込まれたデータにあるとき。"nuxt": Nuxt の <script id="__NUXT_DATA__">（devalue 形式）を
    * 元のオブジェクトに戻してから itemsPath で項目を探す（イオンモールの各店のイベント一覧など）
@@ -131,9 +133,10 @@ export function extractJsonList(body: string, cfg: JsonListConfig, ctx: ExtractC
   if (!Array.isArray(items)) return [];
   const out: RawEvent[] = [];
   const seenIds = new Set<string>();
+  const exclude = cfg.excludePattern ? new RegExp(cfg.excludePattern, "i") : undefined;
   for (const it of items) {
     const name = str(at(it, cfg.name));
-    if (!name) continue;
+    if (!name || exclude?.test(name)) continue;
     let start = cfg.start ? ymd(str(at(it, cfg.start))) : undefined;
     let end = cfg.end ? ymd(str(at(it, cfg.end))) : undefined;
     start ??= fromParts(it, cfg.startParts);

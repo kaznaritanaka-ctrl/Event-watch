@@ -16,7 +16,7 @@ const CALENDAR = new Set([
   "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "dateAttribute", "venueSelector", "venuePattern", "yearSelector", "dateScope", "urlParam",
   "dateInItem", "datePartSelectors", "datePartJoin", "datePrevSibling", "rangeFromName",
 ]);
-const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id", "urlTemplate", "embedded"]);
+const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id", "urlTemplate", "embedded", "excludePattern"]);
 const SITEMAP = new Set(["include", "maxPagesPerRun", "refetchAfterDays"]);
 const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]), gcal: new Set(["pageUrl"]) };
 const PATTERNS = ["stripFromName", "linkPattern", "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "venuePattern"];
@@ -36,7 +36,7 @@ describe("ソースの設定", () => {
     const bad: string[] = [];
     for (const s of sources) {
       const c = s.config ?? {};
-      const values = [...PATTERNS.map((k) => [`calendar.${k}`, c.calendar?.[k]]), ["jsonList.venueStrip", c.jsonList?.venueStrip]];
+      const values = [...PATTERNS.map((k) => [`calendar.${k}`, c.calendar?.[k]]), ["jsonList.venueStrip", c.jsonList?.venueStrip], ["jsonList.excludePattern", c.jsonList?.excludePattern]];
       for (const [k, v] of values) {
         if (v === undefined) continue;
         try {

@@ -34,7 +34,7 @@ const itami = page(
     data: {
       "event-index-1011-/event/": {
         categories: [],
-        ongoingEvents: { total: 1, items: [item("82d35f95", "【年越しそば販売会】", "2026-12-30T00:00:00", "2026-12-31T23:59:00")] },
+        ongoingEvents: { total: 3, items: [item("82d35f95", "【年越しそば販売会】", "2026-12-30T00:00:00", "2026-12-31T23:59:00"), item("aa000001", "【年末年始】営業時間のお知らせ", "2026-12-31T00:00:00", "2027-01-03T23:59:00"), item("aa000002", "イオンモールアプリ グルメクーポン！", "2026-12-01T00:00:00", "2027-01-31T23:59:00")] },
         upcomingEvents: { total: 2, items: [item("586678ee", "イオンモールde歌舞伎＆日本文化", "2027-01-01T00:00:00", "2027-01-01T23:59:00"), item("df60dee5", "2027新春 大抽選会", "2027-01-03T10:00:00", "2027-01-04T18:00:00")] },
       },
     },
@@ -50,7 +50,7 @@ describe("Nuxt の埋め込みデータ", () => {
     expect(decodeNuxtData(page("not json"))).toBeUndefined();
   });
 
-  it("イオンモールの店の一覧から、開催中とこれからの催しを全部読み、催しのページの URL を作る", () => {
+  it("イオンモールの店の一覧から、開催中とこれからの催しを読み（営業時間・クーポンのお知らせは除く）、催しのページの URL を作る", () => {
     const s = src("s-aeonmall-itami");
     const ev = extractJsonList(itami, s.config.jsonList, { url: s.url, refDate: "2026-12-30" });
     expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
