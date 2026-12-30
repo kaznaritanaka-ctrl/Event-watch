@@ -1,7 +1,7 @@
 // 公開 REST API。MCP・iCal・一覧ページはすべてここの関数を通る。
 import type { Env } from "../env";
 import { searchEvents, countEvents, eventIds, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
-import { toEventJson, toJsonLd } from "./format";
+import { toEventJson, toJsonLd, transitUrl } from "./format";
 import { buildIcal } from "./ical";
 import { GENRES, GENRE_VERSION } from "../ingest/classify";
 import { allVenues, allOrganizers, parseJsonArray, sourceCategory, SOURCE_CATEGORIES, type SourceRow } from "../db";
@@ -214,6 +214,8 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
   const q = url.searchParams.get("q")?.normalize("NFKC").toLowerCase();
   const pref = url.searchParams.get("pref");
   let venues = await allVenues(env.DB);
+  const venueId = url.searchParams.get("venue_id");
+  if (venueId !== null) venues = venues.filter((v) => v.id === venueId);
   if (q) venues = venues.filter((v) => [v.name, ...parseJsonArray(v.aliases), v.address ?? ""].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
   if (pref) venues = venues.filter((v) => v.pref_code === pref.padStart(2, "0"));
   const base = baseUrl(env, req);
@@ -251,6 +253,7 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
       area_id: v.area_id,
       venue_type: v.venue_type,
       url: v.url,
+      transit_url: transitUrl(v.name, v.address, v.lat, v.lng),
       access_url: v.access_url ?? null,
       access: routesByVenue.get(v.id) ?? [],
       facilities: facilities.get(v.id) ?? null,

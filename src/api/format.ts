@@ -68,6 +68,22 @@ export function toSchemaOffers(e: EventWithVenue): Record<string, unknown>[] | u
   return [offer];
 }
 
+/** Public destination only. Venue coordinates are not entrance coordinates. */
+export function transitUrl(name: string | null, address: string | null, lat: number | null, lng: number | null): string | null {
+  const destination = address?.trim()
+    ? [address.trim(), name?.trim()].filter(Boolean).join(" ")
+    : lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      ? `${lat},${lng}` : null;
+  if (!destination) return null;
+  const query = new URLSearchParams({ api: "1", destination, travelmode: "transit" });
+  const url = "https://www.google.com/maps/dir/?" + query;
+  return url.length <= 2048 ? url : null;
+}
+
+export function eventTransitUrl(e: EventWithVenue) {
+  return e.venue_id && e.attendance_mode !== "online" ? transitUrl(e.v_name, e.v_address, e.v_lat, e.v_lng) : null;
+}
+
 export function toEventJson(e: EventWithVenue, base: string) {
   const genres = parseJsonArray(e.genres);
   return {
@@ -84,7 +100,7 @@ export function toEventJson(e: EventWithVenue, base: string) {
     start: isoStart(e),
     end: isoEnd(e),
     venue: e.venue_id
-      ? { id: e.venue_id, name: e.v_name, address: e.v_address, lat: e.v_lat, lng: e.v_lng, area_id: e.v_area_id, url: e.v_url }
+      ? { id: e.venue_id, name: e.v_name, address: e.v_address, lat: e.v_lat, lng: e.v_lng, area_id: e.v_area_id, url: e.v_url, geo_precision: e.v_geo_precision ?? null, transit_url: eventTransitUrl(e) }
       : e.venue_name
         ? { id: null, name: e.venue_name }
         : null,

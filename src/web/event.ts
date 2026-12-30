@@ -1,6 +1,6 @@
 // イベントごとのページ（固定 URL）。note などから張ったときにリンクカードが出るよう OGP を付ける。
 import type { EventWithVenue } from "../api/search";
-import { googleCalendarUrl, toJsonLd } from "../api/format";
+import { eventTransitUrl, googleCalendarUrl, toJsonLd } from "../api/format";
 import { h, head, siteHeader, siteFooter, jaDateRange, hallLabel, venueLabel, genreNames, eventPath, SITE_NAME } from "./common";
 
 export interface EventPageOptions {
@@ -51,6 +51,8 @@ export function renderEventPage(e: EventWithVenue, base: string, opts: EventPage
   ];
   if (org) rows.push(["主催", organizerUrl ? `<a href="${h(organizerUrl)}" rel="noopener">${h(org)}</a>` : h(org)]);
   const genres = genreNames(e, 4);
+  const transit = eventTransitUrl(e);
+  if (transit) rows.push(["アクセス", `<a href="${h(transit)}" target="_blank" rel="noopener noreferrer">Google マップで公共交通の経路を調べる ↗</a>`]);
   if (genres.length) rows.push(["ジャンル", genres.map((g) => `<span class="chip">${h(g)}</span>`).join("")]);
   rows.push(["出典", `${sourceUrl ? `<a href="${h(sourceUrl)}" rel="noopener">${h(sourceHost)}</a>` : h(sourceHost)} <span class="muted">（${h(e.fetched_at.slice(0, 10))} 取得）</span>`]);
 

@@ -1,3 +1,4 @@
+import { transitUrl } from "../src/api/format";
 // 会場のアクセス情報と、駅名・徒歩分数での検索（#163）
 import { describe, it, expect, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
@@ -109,6 +110,19 @@ describe("駅名・徒歩分数で探す", () => {
     expect(plain.body.items.every((e: any) => !("access_match" in e))).toBe(true);
   });
 
+  it("経路リンクは出発地を持たず、住所中の記号を保つ", async () => {
+    const u = new URL(transitUrl("A&B", "東京都 #1", null, null)!);
+    expect(u.searchParams.get("destination")).toContain("A&B");
+    expect(u.searchParams.has("origin")).toBe(false);
+    expect(u.searchParams.get("travelmode")).toBe("transit");
+    expect(transitUrl(null, null, 100, 135)).toBeNull();
+    expect(new URL(transitUrl(null, null, 35, 135)!).searchParams.get("destination")).toBe("35,135");
+    const venue = async () => (await search("station=桜木町")).body.items[0].venue;
+    expect((await venue()).transit_url).toContain("travelmode=transit");
+    await env.DB.prepare("UPDATE events SET attendance_mode='online' WHERE id='ev-pacifico'").run();
+    expect((await venue()).transit_url).toBeNull();
+  });
+
   it("iCal でも同じ条件で絞れる", async () => {
     const res = await handleApi(new Request("https://expograph.example/v1/events.ics?from=2027-01-01&station=国際展示場&max_walk_minutes=7"), env);
     const ics = await res!.text();
@@ -135,6 +149,16 @@ describe("駅名・徒歩分数で探す", () => {
     const res = await worker.fetch(req, env);
     const body = (await res.json()) as any;
     expect(body.result.content[0].text).toContain("桜木町駅（JR京浜東北線・横浜市営地下鉄） 徒歩12分");
+    const dest = body.result.structuredContent.items[0].destination;
+    expect(dest.venue_id).toBe("v-pacifico-yokohama");
+    const lookup = await worker.fetch(new Request("http://test.local/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "find_venues", arguments: { venue_id: dest.venue_id } } }),
+    }), env);
+    const venues = (await lookup.json() as any).result.structuredContent.items;
+    expect(venues).toHaveLength(1);
+    expect(venues[0]).toMatchObject({ id: dest.venue_id, transit_url: dest.transit_url });
     expect(body.result.structuredContent.items[0].access_match.walk_minutes).toBe(12);
   });
 });
