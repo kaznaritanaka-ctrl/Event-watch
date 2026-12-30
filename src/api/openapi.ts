@@ -68,7 +68,7 @@ export function openApiSpec(base: string) {
       fetched_at: { type: "string", format: "date-time" },
       confidence: { type: "number", minimum: 0, maximum: 1, description: "照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質を表すものではありません。1 つのサイトだけなら読み取り方により 0.5〜0.95、会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上です（source_count は確認できた情報源の数）。" },
       source_count: { type: "integer" },
-      access_match: { type: "object", description: "station・line・max_walk_minutes・covered で絞ったときだけ。当てはまった経路のうち徒歩分数が短いもの: station, lines, pref_code, exit, destination, walk_minutes（null は未確認、0 は「すぐ」）, walk_text, direct_connection, covered, step_free, source_url, checked_at" },
+      access_match: { type: "object", description: "station・line・max_walk_minutes・covered で絞ったときだけ。当てはまった経路のうち徒歩分数が短いもの: station, lines, pref_code, exit, destination, walk_minutes（null は未確認、「すぐ」は walk_text に記録）, walk_text, direct_connection, covered, step_free, source_url, checked_at" },
       updated_at: { type: "string", format: "date-time" },
       links: { type: "object" },
     },

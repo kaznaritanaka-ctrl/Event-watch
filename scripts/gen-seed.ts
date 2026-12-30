@@ -50,7 +50,12 @@ export function buildSeedSql(): string {
   // 会場のアクセス情報（#163）。経路の ID は会場・駅・路線・出口から作り、データから消えた経路は消す
   const prefOf = new Map(read("venues.json").venues.map((v: any) => [v.id, v.pref_code]));
   const tri = (x: unknown) => (x === true || x === 1 ? 1 : x === false || x === 0 ? 0 : null);
-  for (const a of read("venue-access.json").venues) {
+  const access = read("venue-access.json").venues;
+  const managed = access.map((a: any) => q(a.venue_id)).join(", ");
+  lines.push(`DELETE FROM venue_access_routes WHERE venue_id NOT IN (${managed});`);
+  lines.push(`DELETE FROM venue_facilities WHERE venue_id NOT IN (${managed});`);
+  lines.push(`UPDATE venues SET access_url = NULL WHERE access_url IS NOT NULL AND id NOT IN (${managed});`);
+  for (const a of access) {
     lines.push(`UPDATE venues SET access_url = ${q(a.access_url)} WHERE id = ${q(a.venue_id)};`);
     const ids: string[] = [];
     for (const r of a.routes ?? []) {
@@ -63,6 +68,7 @@ export function buildSeedSql(): string {
     }
     lines.push(`DELETE FROM venue_access_routes WHERE venue_id = ${q(a.venue_id)}${ids.length ? ` AND id NOT IN (${ids.map(q).join(", ")})` : ""};`);
     const f = a.facilities;
+    if (!f) lines.push(`DELETE FROM venue_facilities WHERE venue_id = ${q(a.venue_id)};`);
     if (f) {
       const cols = ["venue_id", "elevator", "wheelchair_rental", "accessible_toilet", "accessible_parking_spaces", "parking_available", "parking_capacity", "notes", "source_urls", "checked_at"];
       const vals = [a.venue_id, tri(f.elevator), tri(f.wheelchair_rental), tri(f.accessible_toilet), f.accessible_parking_spaces, tri(f.parking_available), f.parking_capacity, f.notes, JSON.stringify(f.source_urls ?? []), f.checked_at ?? a.checked_at];

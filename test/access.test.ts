@@ -71,11 +71,11 @@ describe("駅名・徒歩分数で探す", () => {
 
   it("駅を指定しなければ、どれかの駅から上限以内の会場が出て、いちばん近い経路を返す", async () => {
     const r = await search("max_walk_minutes=5");
-    expect(ids(r.body)).toEqual(["ev-bigsight", "ev-gco", "ev-icc", "ev-pacifico"]);
+    expect(ids(r.body)).toEqual(["ev-bigsight", "ev-icc", "ev-pacifico"]);
     const p = r.body.items.find((e: any) => e.id === "ev-pacifico");
     expect(p.access_match).toMatchObject({ station: "みなとみらい", walk_minutes: 5 });
-    // 「すぐ」は 0 分として扱い、原文も返す
-    expect(r.body.items.find((e: any) => e.id === "ev-gco").access_match).toMatchObject({ station: "中之島（大阪国際会議場）", walk_minutes: 0, walk_text: "すぐ" });
+    // 「すぐ」は上限検索から除き、駅指定時に原文を返す
+    expect((await search("station=中之島")).body.items[0].access_match).toMatchObject({ station: "中之島（大阪国際会議場）", walk_minutes: null, walk_text: "すぐ" });
   });
 
   it("徒歩分数が公式に無い経路は、上限の指定では出さない（駅名だけなら出す）", async () => {
@@ -120,7 +120,7 @@ describe("駅名・徒歩分数で探す", () => {
     const res = await handleApi(new Request("https://expograph.example/v1/venues?q=グランキューブ"), env);
     const v = ((await res!.json()) as any).items[0];
     expect(v.access_url).toBe("https://www.gco.co.jp/visitor/access/");
-    expect(v.access[0]).toMatchObject({ station: "中之島（大阪国際会議場）", exit: "2番出口", walk_minutes: 0 });
+    expect(v.access.find((a: any) => a.station.startsWith("中之島"))).toMatchObject({ station: "中之島（大阪国際会議場）", exit: "2番出口", walk_minutes: null });
     expect(v.access).toHaveLength(5);
     expect(v.facilities).toMatchObject({ elevator: true, wheelchair_rental: true, parking_capacity: 304, accessible_parking_spaces: null });
   });

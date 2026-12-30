@@ -82,7 +82,7 @@ const TOOLS: Tool[] = [
       const r = await ctx.api(`/v1/events${qs({ limit: 20, ...args }, [...Object.keys(searchProps), "limit", "cursor"])}`);
       if (r.status !== 200) return apiError(r);
       const items = r.body.items as any[];
-      const accessLabel = (m: any) => (m ? ` | ${m.station}駅${m.lines?.length ? `（${m.lines.join("・")}）` : ""}${m.walk_minutes === null ? " 徒歩分数は未確認" : m.walk_minutes === 0 ? ` ${m.walk_text ?? "すぐ"}` : ` 徒歩${m.walk_minutes}分`}` : "");
+      const accessLabel = (m: any) => (m ? ` | ${m.station}駅${m.lines?.length ? `（${m.lines.join("・")}）` : ""}${m.walk_minutes === null ? ` ${m.walk_text ?? "徒歩分数は未確認"}` : m.walk_minutes === 0 ? ` ${m.walk_text ?? "すぐ"}` : ` 徒歩${m.walk_minutes}分`}` : "");
       const lines = items.map(
         (e) =>
           toSummaryLine({
@@ -160,7 +160,7 @@ const TOOLS: Tool[] = [
       const access = (v: any) =>
         (v.access ?? [])
           .slice(0, 3)
-          .map((a: any) => `${a.station}駅${a.walk_minutes === null ? "（徒歩分数未確認）" : a.walk_minutes === 0 ? `（${a.walk_text ?? "すぐ"}）` : `（徒歩${a.walk_minutes}分）`}`)
+          .map((a: any) => `${a.station}駅${a.walk_minutes === null ? `（${a.walk_text ?? "徒歩分数未確認"}）` : a.walk_minutes === 0 ? `（${a.walk_text ?? "すぐ"}）` : `（徒歩${a.walk_minutes}分）`}`)
           .join("・");
       return { text: r.body.items.map((v: any) => `${v.id} | ${v.name} | ${v.address ?? ""}${v.access?.length ? ` | ${access(v)}` : ""}`).join("\n") || "該当なし", structured: r.body };
     },

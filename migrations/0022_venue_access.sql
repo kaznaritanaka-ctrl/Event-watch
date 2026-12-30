@@ -11,7 +11,7 @@ CREATE TABLE venue_access_routes (
   pref_code TEXT,                     -- 駅のある府県（同名駅の区別）
   exit TEXT,                          -- 出口
   destination TEXT,                   -- 行き先の建物・ホール（公式に書き分けがあるとき）
-  walk_minutes INTEGER,               -- 徒歩分数。NULL は未確認。「すぐ」は 0
+  walk_minutes INTEGER,               -- 徒歩分数。NULL は未確認。「すぐ」も NULL
   walk_text TEXT,                     -- 公式の表記（例: 徒歩約7分、すぐ）
   direct_connection INTEGER,          -- 駅直結 1 / 直結でない 0 / 未確認 NULL
   covered INTEGER,                    -- 屋根の下・雨にぬれずに行ける 1 / 0 / NULL
