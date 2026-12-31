@@ -1,3 +1,2 @@
 #quiet
-raw:https://www.zenkoubun.jp/robots.txt
-https://www.zenkoubun.jp/
+https://www.zenkoubun.jp/search/index.html
