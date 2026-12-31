@@ -163,7 +163,7 @@ for (const arg of args) {
       const { status, html, type } = await getHtml(u);
       const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
       const at = needle ? Math.max(0, body.indexOf(needle) - 1500) : 0;
-      console.log(`===== raw ${u} (HTTP ${status}, ${type})\n${body.slice(at, at + 6000)}`);
+      console.log(`===== raw ${u} (HTTP ${status}, ${type})\n${body.slice(at, at + 3000000)}`);
     } catch (e) {
       console.log(`===== raw ${arg.slice(4)} 取得失敗: ${(e as Error).message}`);
     }

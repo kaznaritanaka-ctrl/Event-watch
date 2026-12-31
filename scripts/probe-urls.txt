@@ -1,3 +1,1 @@
-#quiet
-src:s-shinkabukiza
-src:s-nmao
+raw:https://event.ai-investment-research.net/v1/sources
