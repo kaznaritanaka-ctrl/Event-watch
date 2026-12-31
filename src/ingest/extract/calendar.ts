@@ -5,12 +5,13 @@ import { PREFS } from "../../lib/prefs";
 // 会場ごとの設定（CalendarConfig）でセレクタを指定すれば、推測より優先する。
 import { parse, HTMLElement, Node } from "node-html-parser";
 import { extractDayList } from "./daylist";
+import { extractMonthTable } from "./monthtable";
 import type { RawEvent, ExtractContext } from "../types";
 import { parseDateRange, contextFromUrl, type DateContext } from "../dates";
 import { cleanText } from "../../lib/text";
 
 export interface CalendarConfig {
-  mode?: "auto" | "table" | "blocks" | "selectors" | "daylist";
+  mode?: "auto" | "table" | "blocks" | "selectors" | "daylist" | "monthtable";
   /** selectors モード: 1 件を囲む要素 */
   itemSelector?: string;
   nameSelector?: string;
@@ -516,6 +517,7 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   const mode = cfg.mode ?? "auto";
   let events: RawEvent[] = [];
   if (mode === "daylist") events = extractDayList(html, ctx);
+  else if (mode === "monthtable") events = extractMonthTable(html, ctx);
   else if (mode === "selectors") events = extractWithSelectors(root, cfg, ctx);
   else if (mode === "table") events = extractTables(root, ctx);
   else if (mode === "blocks") events = extractBlocks(root, ctx);

@@ -411,7 +411,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       const pageEvents: RawEvent[] = [];
       if (source.kind === "ics") pageEvents.push(...extractIcs(r.body, ctx));
       else if (source.kind === "rss") pageEvents.push(...extractRss(r.body, ctx));
-      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
+      else if (cfg.jsonList && (cfg.jsonList.embedded || /^\s*[\[{]/.test(r.body))) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
       else {
         // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
         const ld = extractJsonLd(r.body, ctx);
@@ -836,7 +836,7 @@ function isRenderSource(s: SourceRow): boolean {
 }
 
 /** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない。6: ページ送りは本文の a を head の link より先に見て、月の指定を落とすものはたどらない（page_cache の next_url を作り直す）） */
-export const PARSE_VERSION = 6;
+export const PARSE_VERSION = 7;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";

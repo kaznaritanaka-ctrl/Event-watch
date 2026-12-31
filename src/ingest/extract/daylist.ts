@@ -2,6 +2,7 @@
 // 月の見出し（<h2>2026年12月</h2>）の下に、1 日分ずつ dl.calendar_day が並ぶ。
 // 日付の欄（dt）には「20日」としか無く、催しの欄（.cal_event_box）には題名・開催期間・開催時間・開催場所がある。
 // 項目名は文字ではなく画像（<img alt="開催期間">）で書かれている。
+import { scheduleProblem } from "../schedule";
 import { parse, type HTMLElement } from "node-html-parser";
 import type { RawEvent, ExtractContext } from "../types";
 import { parseDateRange, type DateContext } from "../dates";
@@ -77,13 +78,15 @@ export function extractDayList(html: string, ctx: ExtractContext): RawEvent[] {
       if (!name) continue;
       const f = fieldsOf(box);
       const period = txt(f.get("開催期間"));
-      const time = jpTime(txt(f.get("開催時間")));
+      const scheduleNote = txt(f.get("開催時間"));
+      const time = jpTime(scheduleNote);
       // 期間が書かれていればそれを、無ければその日を会期にする。時刻は「午後2時～午後5時」の形なら読む
       const base = parseDateRange(period, dctx) ?? (dayText ? parseDateRange(dayText, dctx) : null);
-      if (!base) continue;
+      if (!base || scheduleProblem({ name, dateText: period, scheduleNote }, base.start, base.end)) continue;
       const withTime = time ? parseDateRange(`${dayText ?? `${base.start.slice(0, 4)}年${Number(base.start.slice(5, 7))}月${Number(base.start.slice(8, 10))}日`} ${time}`, dctx) : null;
       const place = txt(f.get("開催場所"));
-      const key = `${name}|${base.start}|${base.end}`;
+      const url = absUrl(a?.getAttribute("href"), ctx.url);
+      const key = JSON.stringify([name, base.start, base.end, url, place]);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
@@ -93,7 +96,7 @@ export function extractDayList(html: string, ctx: ExtractContext): RawEvent[] {
         end: base.end,
         startTime: withTime?.startTime ?? null,
         endTime: withTime?.endTime ?? null,
-        url: absUrl(a?.getAttribute("href"), ctx.url),
+        url,
         venueName: place ? place.slice(0, 100) : undefined,
         hints: box.querySelectorAll(".cal_event_icon span").map((s) => txt(s)).filter(Boolean),
         extractor: "html:daylist",
