@@ -627,6 +627,11 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
       }
     }
   }
+  // 名前に文字参照（&amp; など）が残ったまま保存された古い行は、読み直した名前に直す（#92）
+  if (next.name === undefined && cur.name !== ev.name && cleanText(cur.name) === ev.name) {
+    next.name = ev.name;
+    changed.push("name");
+  }
   // 会場未定で保留していたものに府県が分かったら公開に回る。差分の取得（updated_since）で拾えるよう変更として扱う
   if (!cur.pref_code && ev.pref_code) changed.push("pref_code");
   // 会期 1 年超の保留: 別のサイトで確認できたら解く。確認した側の会期が 1 年以内なら、そちらの会期を採る（記載誤りの訂正）
@@ -680,6 +685,8 @@ async function mergeInto(db: D1Database, cur: EventRow, ev: NormalizedEvent, sou
     venue_name: cur.venue_id ? cur.venue_name : cur.venue_name ?? ev.venue_name,
     confidence: mergedConfidence(cur.confidence, ev.confidence, corroborated),
   };
+  // 名前が同じなのに重複判定用の正規化名が古い（文字参照を直したマイグレーションの後など）ときは、正規化名だけ合わせる
+  if (cur.name === ev.name && cur.normalized_name !== ev.normalized_name) extra.normalized_name = ev.normalized_name;
   if (changed.length > 0) {
     next.normalized_name = ev.normalized_name;
     if (!keepAtc) next.summary = ev.summary;
