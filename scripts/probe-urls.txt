@@ -1,1 +1,1 @@
-rawjs:https://www.zenkoubun.jp/search/index.html@@search_form
+rawjs:https://www.zenkoubun.jp/search/search.js
