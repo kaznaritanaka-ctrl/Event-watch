@@ -1,7 +1,7 @@
 // 文化・観光の情報サイト（eventwatch.app との比較で出典に多かったもの）
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { extractCalendar } from "../src/ingest/extract/calendar";
+import { nextNumberedPage, extractCalendar } from "../src/ingest/extract/calendar";
 
 const sources = JSON.parse(readFileSync(new URL("../data/sources.json", import.meta.url), "utf8")).sources as any[];
 const src = (id: string) => sources.find((s) => s.id === id);
@@ -35,4 +35,23 @@ describe("追加した文化・観光サイトの設定", () => {
       expect(src(id).config.pinPref, id).toBe(true);
     }
   });
+});
+
+it("数字リンクで同じ一覧だけを追い、欠番を検出する", () => {
+  for (const id of ["s-kago-bunka", "s-i-oita"]) {
+    const { url, config } = src(id);
+    expect(config.numberedPages).toBe(true);
+    expect(config.maxPagesPerMonth).toBeGreaterThanOrEqual(19);
+    expect(config.extraPages).toBeUndefined();
+    const link = (n: number) => `<a href="/event/page/${n}/">${n}</a>`;
+    expect(nextNumberedPage(link(2), url)).toBe(url + "page/2/");
+    expect(nextNumberedPage(link(4) + link(9) + link(6), url + "page/5/")).toBe(url + "page/6/");
+    expect(nextNumberedPage(link(8) + '<a href="https://example.org/event/page/10/">10</a>', url + "page/9/")).toBeUndefined();
+    expect(() => nextNumberedPage(link(9), url)).toThrow(/欠番/);
+  }
+});
+
+it("5サイトで限定開催の除外を有効にする", () => {
+  for (const id of ["s-towakomyu", "s-bunkacky", "s-kago-bunka", "s-i-oita", "s-event-nagano"])
+    expect(src(id).config.skipRestrictedSchedule).toBe(true);
 });

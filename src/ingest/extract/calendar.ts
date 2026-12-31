@@ -657,3 +657,25 @@ export function applySocietyDetail(ev: RawEvent, html: string, refDate: string) 
     }
   }
 }
+
+// WordPress の数字だけのページ送り。別サイト・別一覧・前ページをたどらない。
+export function nextNumberedPage(html: string, current: string): string | undefined {
+  const base = new URL(current);
+  const match = base.pathname.match(/\/page\/(\d+)\/?$/);
+  const page = match ? Number(match[1]) : 1;
+  const prefix = base.pathname.replace(/\/page\/\d+\/?$/, "/").replace(/\/?$/, "/");
+  let gap = false;
+  for (const el of parse(html).querySelectorAll("a[href], link[rel=next]")) {
+    const href = absUrl(el.getAttribute("href"), current);
+    if (!href) continue;
+    const target = new URL(href);
+    if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) continue;
+    const m = target.pathname.slice(prefix.length).match(/^page\/(\d+)\/?$/);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (n === page + 1) return new URL(prefix + "page/" + n + "/", base.origin).href;
+    if (n > page + 1) gap = true;
+  }
+  if (gap) throw new Error("巡回: ページ送りに欠番があります");
+  return undefined;
+}
