@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["scripts/probe-urls.txt", "scripts/probe.ts"]
+    paths: ["scripts/probe-urls.txt", "scripts/probe.ts", "scripts/tmp-run.ts"]
 permissions:
   contents: read
 jobs:
   probe:
     # Playwright の Chrome が対応している OS に固定する
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -27,4 +27,4 @@ jobs:
           CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
           # 「gcal:」の行だけが使う（パシフィコ横浜の Google カレンダー API）
           GOOGLE_CALENDAR_API_KEY: ${{ secrets.GOOGLE_CALENDAR_API_KEY }}
-        run: PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts scripts/probe-urls.txt
+        run: if [ -f scripts/tmp-run.ts ]; then npx tsx scripts/tmp-run.ts; exit 0; fi; PROBE_QUIET=$(grep -q "^#quiet" scripts/probe-urls.txt && echo 1 || echo 0) npx tsx scripts/probe.ts scripts/probe-urls.txt
