@@ -8,7 +8,7 @@ import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
-import { applySocietyDetail, extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
+import { applySocietyDetail, extractCalendar, findNextPage, nextNumberedPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents, mapGoogleCalendar } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { cancelCalendarEvents, storeEvents, loadLookup, type StoreResult } from "./store";
@@ -29,6 +29,8 @@ export interface SourceConfig {
   /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
   maxPagesPerMonth?: number;
+  /** 同一一覧の /page/N/ を順に読み、途中までの結果は保存しない */
+  numberedPages?: boolean;
   venueFromHall?: boolean;
   prefectures?: string[];
   /** defaultPref の府県の催しだけを載せる一覧（府県の観光協会など）。題名の地名で府県を変えない */
@@ -423,7 +425,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       }
       events.push(...pageEvents);
       // 次のページは、たどらない設定（maxPagesPerMonth が 1）でも探して残す。上限で止めたのに続きがあったことを記録するため
-      const foundNext = findNextPage(r.body, url);
+      const foundNext = cfg.numberedPages ? nextNumberedPage(r.body, url) : findNextPage(r.body, url);
       const nextUrl = foundNext && foundNext !== url ? foundNext : undefined;
       // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
       const eventsJson = JSON.stringify(pageEvents);
@@ -594,12 +596,12 @@ export async function crawlSource(
         holdForReview = true;
       }
     }
-    if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
+    if ((cfg.numberedPages || source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
       health = await measureHealth(env.DB, source, cfg, r, jstDate());
       await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
       throw new Error("巡回: page_capped（未取得ページあり）");
     }
-    if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
+    if (r.truncated && (cfg.numberedPages || !opts.allowPartial)) throw new BudgetExhaustedError();
     if (r.truncated) console.warn(JSON.stringify({ alert: "crawl_truncated", source: source.id, extracted: r.events.length }));
     movedTo = r.movedTo ?? null;
     backlog = r.backlog;
