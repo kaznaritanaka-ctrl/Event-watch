@@ -172,12 +172,13 @@ for (const arg of args) {
     await new Promise((r) => setTimeout(r, Number(process.env.CONNPASS_WAIT_MS ?? "13000")));
     continue;
   }
-  if (arg.startsWith("raw:")) {
+  if (arg.startsWith("raw:") || arg.startsWith("rawjs:")) {
     try {
-      // 「raw:URL@@文字列」なら、その文字列の前後だけを出す
-      const [u, needle] = arg.slice(4).split("@@");
+      // 「raw:URL@@文字列」なら、その文字列の前後だけを出す。「rawjs:」は script を残す
+      const keepJs = arg.startsWith("rawjs:");
+      const [u, needle] = arg.slice(keepJs ? 6 : 4).split("@@");
       const { status, html, type } = await getHtml(u);
-      const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
+      const body = keepJs ? html : html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
       const at = needle ? Math.max(0, body.indexOf(needle) - 1500) : 0;
       console.log(`===== raw ${u} (HTTP ${status}, ${type})\n${body.slice(at, at + 3000000)}`);
     } catch (e) {
