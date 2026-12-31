@@ -409,7 +409,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       const pageEvents: RawEvent[] = [];
       if (source.kind === "ics") pageEvents.push(...extractIcs(r.body, ctx));
       else if (source.kind === "rss") pageEvents.push(...extractRss(r.body, ctx));
-      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
+      else if (cfg.jsonList && (cfg.jsonList.embedded || /^\s*[\[{]/.test(r.body))) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
       else {
         // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
         const ld = extractJsonLd(r.body, ctx);
