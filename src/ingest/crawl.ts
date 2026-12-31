@@ -8,13 +8,15 @@ import { extractJsonLd } from "./extract/jsonld";
 import { extractIcs } from "./extract/ics";
 import { extractRss } from "./extract/rss";
 import { extractJsonList, type JsonListConfig } from "./extract/jsonlist";
-import { applySocietyDetail, extractCalendar, findNextPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
+import { applySocietyDetail, extractCalendar, findNextPage, nextNumberedPage, type CalendarConfig, mergeDailyRepeats } from "./extract/calendar";
 import { mapDoorkeeper, mapConnpass, mapAxesCalendar, axesMonth, mapStudioEvents, mapAtcEvents, mapGoogleCalendar } from "./extract/apis";
 import { parseSitemap, extractAggregatorEventPage } from "./extract/sitemap";
 import { cancelCalendarEvents, storeEvents, loadLookup, type StoreResult } from "./store";
 import { sha256Hex, ulid } from "../lib/ids";
 import { nowIso, jstDate, addDays } from "../lib/time";
 import { parseDateRange } from "./dates";
+import { normalizeEvent } from "./store";
+import { classifyFailure, judgeMove, listCandidates, looksLikeMaintenance, MaintenanceError, LONG_OUTAGE_DAYS, TEMPORARY_KINDS, type FailureKind } from "./source-status";
 
 export interface SourceConfig {
   /** kind "studio": STUDIO CMS の公開検索 API のプロジェクト・スキーマと、対象施設の参照 UID */
@@ -27,10 +29,14 @@ export interface SourceConfig {
   /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
   months?: { template: string; count: number };
   maxPagesPerMonth?: number;
+  /** 同一一覧の /page/N/ を順に読み、途中までの結果は保存しない */
+  numberedPages?: boolean;
   venueFromHall?: boolean;
   prefectures?: string[];
   /** defaultPref の府県の催しだけを載せる一覧（府県の観光協会など）。題名の地名で府県を変えない */
   pinPref?: boolean;
+  /** 「土日のみ」「毎週日曜」「休館日を除く」など飛び飛びの開催と読める催しを保存しない（観光一覧。src/ingest/schedule.ts） */
+  skipRestrictedSchedule?: boolean;
   /** 利用規約でプログラムからの利用が認められた公式 API。API 用ドメインの robots.txt を適用しない（利用者の判断で個別に付ける） */
   officialApi?: boolean;
   /** API の最大ページ数（Doorkeeper 既定 10、connpass は全問い合わせの合計で既定 20） */
@@ -149,9 +155,11 @@ interface ExtractResult {
   pagesRead?: number;
   /** ページ送りの上限で止めたが、次のページがあった（最初の 1 つ） */
   unreadNextPage?: string;
+  /** 1 ページ目がメンテナンス中・一時停止の案内に見える */
+  maintenance?: boolean;
 }
 
-async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false): Promise<ExtractResult> {
+async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, env: Env, force = false, probe = false): Promise<ExtractResult> {
   const refDate = jstDate();
   const events: RawEvent[] = [];
   let hashInput = "";
@@ -350,6 +358,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
   let truncated = false;
   let pagesRead = 0;
   let unreadNextPage: string | undefined;
+  let maintenance = false;
   const pageSet = new Set(pages);
   const maxPages = cfg.maxPagesPerMonth ?? 1;
   for (const startUrl of pages) {
@@ -375,12 +384,14 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
         : cfg.render
           ? await fetcher.get(url, undefined, undefined, {}, { render: true, waitFor: cfg.renderWaitFor })
           : await fetcher.get(url, valid ? { etag: valid.etag, lastModified: valid.last_modified } : undefined);
+      if (probe && r.finalUrl !== url) return { events: [], hashInput, pageUrl: source.url };
       if (first) {
         // 304 でもソース全体が変わっていないとは限らない（他のページが変わり得る）。変化の有無は内容ハッシュで決める
         meta = { httpStatus: r.status, etag: r.etag, lastModified: r.lastModified, movedTo: r.permanentRedirect && r.finalUrl !== url ? r.finalUrl : undefined };
         first = false;
         if (r.disallowed) return { events, hashInput, disallowed: true, pageUrl: source.url };
         if (!r.notModified && !r.body) throw new HttpStatusError(r.status, r.retryAfterSec);
+        if (r.body && looksLikeMaintenance(r.body)) maintenance = true;
       }
       pagesRead++;
       if (r.notModified && valid) {
@@ -400,7 +411,7 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       const pageEvents: RawEvent[] = [];
       if (source.kind === "ics") pageEvents.push(...extractIcs(r.body, ctx));
       else if (source.kind === "rss") pageEvents.push(...extractRss(r.body, ctx));
-      else if (cfg.jsonList && /^\s*[\[{]/.test(r.body)) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
+      else if (cfg.jsonList && (cfg.jsonList.embedded || /^\s*[\[{]/.test(r.body))) pageEvents.push(...extractJsonList(r.body, cfg.jsonList, ctx));
       else {
         // JSON-LD があればそれを使い、なければ会場カレンダーとして読む
         const ld = extractJsonLd(r.body, ctx);
@@ -414,11 +425,13 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       }
       events.push(...pageEvents);
       // 次のページは、たどらない設定（maxPagesPerMonth が 1）でも探して残す。上限で止めたのに続きがあったことを記録するため
-      const foundNext = findNextPage(r.body, url);
+      const foundNext = cfg.numberedPages ? nextNumberedPage(r.body, url) : findNextPage(r.body, url);
       const nextUrl = foundNext && foundNext !== url ? foundNext : undefined;
       // 条件付き取得に使える値があるページだけ残す（無ければ次回も全部取るので残しても意味が無い）
       const eventsJson = JSON.stringify(pageEvents);
-      if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
+      if (probe || meta.movedTo) {
+        // Do not mutate cache before a move has been verified.
+      } else if (!cfg.render && !post && (r.etag || r.lastModified) && eventsJson.length <= PAGE_CACHE_MAX_CHARS) {
         await env.DB.prepare(
           `INSERT INTO page_cache (url, source_id, etag, last_modified, body_hash, events, next_url, parse_key, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
            ON CONFLICT(url) DO UPDATE SET source_id = excluded.source_id, etag = excluded.etag, last_modified = excluded.last_modified, body_hash = excluded.body_hash, events = excluded.events, next_url = excluded.next_url, parse_key = excluded.parse_key, fetched_at = excluded.fetched_at`,
@@ -448,8 +461,8 @@ async function extractSource(source: SourceRow, cfg: SourceConfig, fetcher: Fetc
       }
     }
   }
-  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
-  return { events, hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage };
+  if (source.kind === "html") return { events: dropLongPast(mergeDailyRepeats(events), refDate), hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage, maintenance };
+  return { events, hashInput, ...meta, pageUrl: source.url, truncated, pagesRead, unreadNextPage, maintenance };
 }
 
 interface SitemapCacheRow {
@@ -550,6 +563,8 @@ export async function crawlSource(
 ): Promise<CrawlOutcome> {
   const started = nowIso();
   const cfg: SourceConfig = JSON.parse(source.config || "{}");
+  // 移転先を自動で採ったソースは、その URL を読む（data/sources.json の URL を人が書き換えると、種データの投入で消える）
+  if (source.url_override) source = { ...source, url: source.url_override };
   // 描画は config.render のソースだけ。テストでは opts.renderer を差し込む
   const renderer: Renderer | undefined = cfg.render ? (opts.renderer ?? (env.BROWSER ? browserRenderer(env.BROWSER) : undefined)) : undefined;
   const fetcher = new Fetcher({ db: env.DB, contactUrl: env.CONTACT_URL, fetchFn: opts.fetchFn, budget: opts.budget, sleep: opts.sleep, renderer });
@@ -558,14 +573,35 @@ export async function crawlSource(
   let httpError: HttpStatusError | null = null;
   let backlog: number | undefined;
   let health: SourceHealth | null = null;
+  let failureKind: FailureKind | null = null;
+  let review: { reason: string; detail?: string } | null | undefined; // undefined: 変えない / null: 外す
+  let urlOverride: string | null | undefined;
+  let retrySoon = false;
+  let holdForReview = false;
   try {
     const r = await extractSource(source, cfg, fetcher, env, opts.force === true);
-    if ((source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
+    // メンテナンス中の案内だけが返ったときは、0 件として保存せず一時的な失敗にする
+    if (r.maintenance && r.events.length === 0) throw new MaintenanceError();
+    // 移転（301・308）: 新しい先を自動で採るか、人の確認に回すか。前回と同じ催しの数は保存の前に数える
+    if (r.movedTo && r.movedTo !== source.url) {
+      const overlap = await knownOverlap(env.DB, source, r.events);
+      const j = judgeMove(source.url, r.movedTo, r.events.length, source.last_count, overlap);
+      if (j.apply) {
+        urlOverride = r.movedTo;
+        await recordUrlChange(env.DB, source.id, source.url, r.movedTo, "redirect", true, j.evidence, started);
+        console.warn(JSON.stringify({ alert: "source_url_updated", source: source.id, from: source.url, to: r.movedTo, evidence: j.evidence }));
+      } else {
+        review = { reason: j.review!, detail: `${r.movedTo}（${j.evidence}）` };
+        // 審査を通らなかった転送は、誤った先の催しを載せかねないので、確認が済むまで保存しない
+        holdForReview = true;
+      }
+    }
+    if ((cfg.numberedPages || source.kind === "atc" || source.kind === "studio" || source.kind === "gcal") && r.unreadNextPage) {
       health = await measureHealth(env.DB, source, cfg, r, jstDate());
       await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
       throw new Error("巡回: page_capped（未取得ページあり）");
     }
-    if (r.truncated && !opts.allowPartial) throw new BudgetExhaustedError();
+    if (r.truncated && (cfg.numberedPages || !opts.allowPartial)) throw new BudgetExhaustedError();
     if (r.truncated) console.warn(JSON.stringify({ alert: "crawl_truncated", source: source.id, extracted: r.events.length }));
     movedTo = r.movedTo ?? null;
     backlog = r.backlog;
@@ -574,6 +610,9 @@ export async function crawlSource(
       await env.DB.prepare("UPDATE sources SET robots_status = 'disallowed' WHERE id = ?1").bind(source.id).run();
     } else if (r.notModified) {
       outcome = { sourceId: source.id, outcome: "not_modified", extracted: 0, httpStatus: 304 };
+    } else if (holdForReview) {
+      // 件数・内容の記録（last_count・content_hash）は前回のまま残し、人が転送先を確かめてから読み直す
+      outcome = { sourceId: source.id, outcome: "skipped", extracted: 0, message: `転送先の確認待ちのため保存しない（${review?.reason}）`, httpStatus: r.httpStatus };
     } else {
       // 分類や抽出の規則を変えたら PARSE_VERSION を上げる。ページが前回と同じでも一度は読み直して保存し直す
       const hash = await sha256Hex(`${PARSE_VERSION}\n${r.hashInput}`);
@@ -599,12 +638,31 @@ export async function crawlSource(
         if (health.flags.length) console.warn(JSON.stringify({ alert: "source_health", source: source.id, flags: health.flags }));
         await env.DB.prepare("UPDATE sources SET health = ?2 WHERE id = ?1").bind(source.id, JSON.stringify(health)).run();
       }
+      if (review === undefined) {
+        // 構造が変わった疑い: 前回 3 件以上あったのに 0 件（0 件が続く間は外さない）。催しが取れたら確認の理由を外す
+        if (r.events.length === 0 && ((source.last_count ?? 0) >= 3 || source.review_reason === "zero_events")) review = { reason: "zero_events", detail: `前回 ${source.last_count ?? 0} 件 → 0 件` };
+        else if (r.events.length > 0) review = null;
+      }
     }
   } catch (e) {
     // 枠切れはソースの失敗ではない。保存も失敗の回数も次回の予定も変えず、次の回にもう一度読む（finally で描画は閉じる）
     if (e instanceof BudgetExhaustedError) return recordBudgetSkip(env, source, started);
     if (e instanceof HttpStatusError) httpError = e;
     outcome = { sourceId: source.id, outcome: "error", extracted: 0, message: describeError(e), httpStatus: httpError?.status };
+    failureKind = classifyFailure(e);
+    const since = source.failure_kind === failureKind && source.failure_since ? source.failure_since : started;
+    if (failureKind === "blocked") review = { reason: "blocked", detail: outcome.message };
+    else if (TEMPORARY_KINDS.has(failureKind) && Date.parse(started) - Date.parse(since) >= LONG_OUTAGE_DAYS * 86400_000) {
+      review = { reason: "long_outage", detail: `${failureKind}（${since.slice(0, 10)} から）` };
+    } else if (failureKind === "gone" && source.failure_kind === "gone" && ["html", "ics", "rss"].includes(source.kind)) {
+      // 2 回続けて無い（前回も 404・410 で、7 日以上空けて確かめた）一覧は、同じサイトのトップから代わりの一覧を探す
+      const found = await discoverReplacement(env, source, cfg, fetcher, started);
+      if (found?.apply) {
+        urlOverride = found.url;
+        retrySoon = true;
+        review = null;
+      } else review = found ? { reason: "gone_candidate", detail: `${found.url}（${found.evidence}）` } : { reason: "gone", detail: outcome.message };
+    }
   } finally {
     if (renderer && !opts.renderer) await renderer.close();
   }
@@ -615,16 +673,29 @@ export async function crawlSource(
   const changed = outcome.outcome === "ok" && (outcome.store ? outcome.store.created + outcome.store.updated > 0 : true);
   const streak = failed ? source.unchanged_streak ?? 0 : changed ? 0 : (source.unchanged_streak ?? 0) + 1;
   if (backlog !== undefined) outcome.backlog = backlog;
-  // 読み残しのある sitemap ソースは、次の回（1 時間後）に続きを読む
-  const hours = !failed && backlog ? 1 : nextIntervalHours(source, { failed, failures, streak, httpStatus: httpError?.status, retryAfterSec: httpError?.retryAfterSec });
+  // 読み残しのある sitemap ソースは、次の回（1 時間後）に続きを読む。代わりの一覧を自動で採ったときも 1 時間後に読む
+  const hours = (!failed && backlog) || retrySoon ? 1 : nextIntervalHours(source, { failed, failures, streak, httpStatus: httpError?.status, retryAfterSec: httpError?.retryAfterSec });
   const next = new Date(Date.now() + hours * 3600 * 1000).toISOString();
   if (httpError && BLOCKED_STATUSES.has(httpError.status)) console.warn(JSON.stringify({ alert: "http_blocked", source: source.id, status: httpError.status }));
   if (movedTo && movedTo !== source.moved_to) console.warn(JSON.stringify({ alert: "moved_permanently", source: source.id, from: source.url, to: movedTo }));
   await env.DB.prepare("UPDATE sources SET last_fetched_at = ?2, next_fetch_at = ?3, last_error = ?4, consecutive_failures = ?5, unchanged_streak = ?6, moved_to = ?7 WHERE id = ?1")
     .bind(source.id, started, next, failed ? outcome.message ?? null : null, failures, streak, failed ? source.moved_to ?? null : movedTo)
     .run();
-  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message, health) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
-    .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null, health ? JSON.stringify(health) : null)
+  // 失敗の種類と、人の確認の理由（理由が変わったときだけ開始日時を更新する）
+  const since = failed ? (source.failure_kind === failureKind && source.failure_since ? source.failure_since : started) : null;
+  const sets: string[] = ["failure_kind = ?2", "failure_since = ?3", "last_ok_at = COALESCE(?4, last_ok_at)"];
+  const vals: unknown[] = [source.id, failed ? failureKind : null, since, failed || holdForReview ? null : started];
+  if (review !== undefined) {
+    sets.push("review_reason = ?5", "review_detail = ?6", "review_since = ?7");
+    vals.push(review?.reason ?? null, review?.detail ?? null, review ? (source.review_reason === review.reason && source.review_since ? source.review_since : started) : null);
+  }
+  if (urlOverride !== undefined) {
+    sets.push(`url_override = ?${vals.length + 1}`);
+    vals.push(urlOverride);
+  }
+  await env.DB.prepare(`UPDATE sources SET ${sets.join(", ")} WHERE id = ?1`).bind(...vals).run();
+  await env.DB.prepare("INSERT INTO crawl_runs (id, source_id, started_at, outcome, http_status, extracted, created, updated, message, health, failure_kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
+    .bind(ulid(), source.id, started, outcome.outcome, outcome.httpStatus ?? null, outcome.extracted, outcome.store?.created ?? 0, outcome.store?.updated ?? 0, outcome.message ?? null, health ? JSON.stringify(health) : null, failureKind)
     .run();
   console.log(JSON.stringify({ crawl: outcome }));
   return outcome;
@@ -716,7 +787,11 @@ function describeError(e: unknown): string {
     if (BLOCKED_STATUSES.has(e.status)) return `HTTP ${e.status}（サイトに拒否された。回避せず 30 日後に確認し直す）`;
     if (GONE_STATUSES.has(e.status)) return `HTTP ${e.status}（ページが無い。URL の確認が要る）`;
   }
-  return String((e as Error)?.message ?? e).slice(0, 500);
+  // 接続の失敗は「error」「Network connection lost.」のように短い文だけのことがあるので、例外の種類も残す（京都リサーチパークの「error」）
+  const msg = String((e as Error)?.message ?? e);
+  const name = (e as Error)?.name;
+  const label = name && name !== "Error" && !(e instanceof HttpStatusError) && !msg.startsWith(name) ? `${name}: ${msg}` : msg;
+  return label.slice(0, 500);
 }
 
 /**
@@ -761,7 +836,7 @@ function isRenderSource(s: SourceRow): boolean {
 }
 
 /** 抽出・分類の規則の版。上げるとページ不変のソースも次の巡回で保存し直す（2: 会場ジャンルでの分類、PR 60。3: イベント URL のスキーム検証。4: 閉じタグの無い <colgroup> を除いて表を読む、月別ページはその月にかかる催事だけ残す。5: 会場のカレンダーの館名を会場の中の場所として読む、名前のある場所は座標で会場に寄せない。6: ページ送りは本文の a を head の link より先に見て、月の指定を落とすものはたどらない（page_cache の next_url を作り直す）） */
-export const PARSE_VERSION = 6;
+export const PARSE_VERSION = 7;
 
 /** sitemap のソース（集約サイトの個別ページを少しずつ読む）は専用の Cron（SITEMAP_CRON）で回し、通常の巡回の枠を使わない */
 export const SITEMAP_CRON = "47 * * * *";
@@ -794,9 +869,12 @@ export async function purgeExpired(db: D1Database, today: string): Promise<numbe
     const ids = (await db.prepare("SELECT o.event_id AS id FROM observations o JOIN events e ON e.id = o.event_id WHERE o.source_id = ?1 AND e.end_date < ?2").bind(s.id, cutoff).all<{ id: string }>()).results.map((r) => r.id);
     for (const id of ids) {
       await db.prepare("DELETE FROM observations WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
+      // 利用条件で保存の期間が決まっている情報源なので、その取得元の観測の履歴も消す
+      await db.prepare("DELETE FROM observation_versions WHERE source_id = ?1 AND event_id = ?2").bind(s.id, id).run();
       const others = await db.prepare("SELECT 1 FROM observations WHERE event_id = ?1 LIMIT 1").bind(id).first();
       if (!others) {
         await db.prepare("DELETE FROM event_changes WHERE event_id = ?1").bind(id).run();
+        await db.prepare("DELETE FROM event_versions WHERE event_id = ?1").bind(id).run();
         await db.prepare("DELETE FROM events WHERE id = ?1").bind(id).run();
         removed++;
       }
@@ -913,4 +991,67 @@ export async function runScheduledCrawl(
     out.push(await crawlSource(env, s, { ...opts, budget, allowPartial: fullBudget }));
   }
   return out;
+}
+
+
+/** 直近の保存バッチだけを、正規化名・会期・会場で照合する。 */
+async function knownOverlap(db: D1Database, source: SourceRow, events: RawEvent[]): Promise<number> {
+  if (!events.length || !source.last_count) return 0;
+  const rows = (await db.prepare(`SELECT e.normalized_name, e.start_date, e.end_date, e.venue_id, e.venue_name
+    FROM observations o JOIN events e ON e.id = o.event_id
+    WHERE o.source_id = ?1 AND o.fetched_at = (SELECT MAX(fetched_at) FROM observations WHERE source_id = ?1)`)
+    .bind(source.id).all<Pick<import("../db").EventRow, "normalized_name" | "start_date" | "end_date" | "venue_id" | "venue_name">>()).results;
+  const key = (e: typeof rows[number]) => JSON.stringify([e.normalized_name, e.start_date, e.end_date, e.venue_id || e.venue_name]);
+  const known = new Set(rows.filter(e => e.venue_id || e.venue_name).map(key));
+  const lookup = await loadLookup(db);
+  const matches = new Set<string>();
+  for (const raw of events) {
+    const e = normalizeEvent(raw, source, lookup, jstDate());
+    if (e && known.has(key(e))) matches.add(key(e));
+  }
+  return matches.size;
+}
+
+async function recordUrlChange(db: D1Database, sourceId: string, oldUrl: string, newUrl: string, reason: "redirect" | "discovered", applied: boolean, evidence: string, at: string) {
+  await db
+    .prepare("INSERT INTO source_url_changes (id, source_id, old_url, new_url, reason, applied, evidence, changed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+    .bind(ulid(), sourceId, oldUrl, newUrl, reason, applied ? 1 : 0, evidence, at)
+    .run();
+}
+
+/**
+ * 一覧が 404・410 のとき、同じサイトのトップページのリンクから代わりの一覧を探す（候補は 3 件まで）。
+ * 同じ読み取り設定で催しが取れ、前回と同じ催しが見つかる候補は自動で採る。催しは取れるが同じ催しが無いものは人の確認に回す
+ */
+async function discoverReplacement(env: Env, source: SourceRow, cfg: SourceConfig, fetcher: Fetcher, at: string): Promise<{ url: string; apply: boolean; evidence: string } | null> {
+  // 候補を読むと月別ページなどの設定が合わないので、1 ページ目だけを同じ抽出で読む
+  const probeCfg: SourceConfig = { ...cfg, months: undefined, extraPages: undefined, listRequest: undefined, maxPagesPerMonth: 1 };
+  if (fetcher.budget.remaining < 6) return null;
+  let top: FetchResult;
+  try {
+    top = await fetcher.get(new URL("/", source.url).toString());
+  } catch {
+    return null;
+  }
+  if (!top.body || top.disallowed) return null;
+  let best: { url: string; apply: boolean; evidence: string } | null = null;
+  for (const cand of listCandidates(top.body, top.finalUrl, source.url)) {
+    if (fetcher.budget.remaining < 3) break;
+    let r: ExtractResult;
+    try {
+      r = await extractSource({ ...source, url: cand, config: JSON.stringify(probeCfg) }, probeCfg, fetcher, env, true, true);
+    } catch {
+      continue;
+    }
+    if (r.disallowed || !r.events.length) continue;
+    const overlap = await knownOverlap(env.DB, source, r.events);
+    const j = judgeMove(source.url, cand, r.events.length, source.last_count, overlap);
+    await recordUrlChange(env.DB, source.id, source.url, cand, "discovered", j.apply, j.evidence, at);
+    if (j.apply) {
+      console.warn(JSON.stringify({ alert: "source_url_updated", source: source.id, from: source.url, to: cand, evidence: j.evidence }));
+      return { url: cand, apply: true, evidence: j.evidence };
+    }
+    best ??= { url: cand, apply: false, evidence: j.evidence };
+  }
+  return best;
 }

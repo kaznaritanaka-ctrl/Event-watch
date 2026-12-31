@@ -18,6 +18,72 @@ export function dateLabel(e: EventWithVenue): string {
   return `${s}〜${e.end_date}`;
 }
 
+export interface OffersOut {
+  price_min?: number;
+  price_max?: number;
+  currency?: string;
+  availability?: "available" | "limited" | "sold_out" | "presale" | "ended";
+  sales_start?: string;
+  sales_end?: string;
+}
+
+export function parseOffers(e: Pick<EventWithVenue, "offers">): OffersOut | null {
+  if (!e.offers) return null;
+  try {
+    const v = JSON.parse(e.offers);
+    return v && typeof v === "object" ? (v as OffersOut) : null;
+  } catch {
+    return null;
+  }
+}
+
+const SCHEMA_AVAILABILITY: Record<string, string> = {
+  available: "https://schema.org/InStock",
+  limited: "https://schema.org/LimitedAvailability",
+  sold_out: "https://schema.org/SoldOut",
+  presale: "https://schema.org/PreSale",
+  ended: "https://schema.org/Discontinued",
+};
+
+/** schema.org の Offer。申込先・購入先か、価格・受付状況のどれかが分かったときだけ返す（購入するエージェントへの引き渡し、#68） */
+export function toSchemaOffers(e: EventWithVenue): Record<string, unknown>[] | undefined {
+  const o = parseOffers(e);
+  const url = e.ticket_url ?? e.registration_url ?? undefined;
+  if (!url && !o) return undefined;
+  const offer: Record<string, unknown> = { "@type": "Offer", url };
+  if (o?.price_min !== undefined) {
+    if (o.price_max !== undefined && o.price_max !== o.price_min) {
+      offer["@type"] = "AggregateOffer";
+      offer.lowPrice = o.price_min;
+      offer.highPrice = o.price_max;
+    } else offer.price = o.price_min;
+    offer.priceCurrency = o.currency ?? "JPY";
+  } else if (!e.ticket_url && e.registration_url && e.admission === "free") {
+    offer.price = 0;
+    offer.priceCurrency = "JPY";
+  }
+  if (o?.availability) offer.availability = SCHEMA_AVAILABILITY[o.availability];
+  if (o?.sales_start) offer.validFrom = o.sales_start;
+  if (o?.sales_end) offer.validThrough = o.sales_end;
+  return [offer];
+}
+
+/** Public destination only. Venue coordinates are not entrance coordinates. */
+export function transitUrl(name: string | null, address: string | null, lat: number | null, lng: number | null): string | null {
+  const destination = address?.trim()
+    ? [address.trim(), name?.trim()].filter(Boolean).join(" ")
+    : lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      ? `${lat},${lng}` : null;
+  if (!destination) return null;
+  const query = new URLSearchParams({ api: "1", destination, travelmode: "transit" });
+  const url = "https://www.google.com/maps/dir/?" + query;
+  return url.length <= 2048 ? url : null;
+}
+
+export function eventTransitUrl(e: EventWithVenue) {
+  return e.venue_id && e.attendance_mode !== "online" ? transitUrl(e.v_name, e.v_address, e.v_lat, e.v_lng) : null;
+}
+
 export function toEventJson(e: EventWithVenue, base: string) {
   const genres = parseJsonArray(e.genres);
   return {
@@ -34,7 +100,7 @@ export function toEventJson(e: EventWithVenue, base: string) {
     start: isoStart(e),
     end: isoEnd(e),
     venue: e.venue_id
-      ? { id: e.venue_id, name: e.v_name, address: e.v_address, lat: e.v_lat, lng: e.v_lng, area_id: e.v_area_id, url: e.v_url }
+      ? { id: e.venue_id, name: e.v_name, address: e.v_address, lat: e.v_lat, lng: e.v_lng, area_id: e.v_area_id, url: e.v_url, geo_precision: e.v_geo_precision ?? null, transit_url: eventTransitUrl(e) }
       : e.venue_name
         ? { id: null, name: e.venue_name }
         : null,
@@ -49,10 +115,16 @@ export function toEventJson(e: EventWithVenue, base: string) {
     admission: e.admission,
     attendance_mode: e.attendance_mode,
     url: e.url,
+    // 申込・購入（#68）。公式ページが構造化して示したときだけ値が入る。申し込み・購入は利用者のエージェントが行う
+    ticket_url: e.ticket_url ?? null,
+    registration_url: e.registration_url ?? null,
+    offers: parseOffers(e),
     source_url: e.source_url,
     fetched_at: e.fetched_at,
     confidence: e.confidence,
     source_count: e.source_count,
+    // 駅・徒歩分数で絞ったときだけ: 当てはまった経路（駅・路線・徒歩分数・出典）（#163）
+    ...(e.access_match ? { access_match: e.access_match } : {}),
     updated_at: e.updated_at,
     links: {
       self: `${base}/v1/events/${e.id}`,
@@ -124,6 +196,7 @@ export function toJsonLd(e: EventWithVenue, base: string) {
     organizer: e.o_name ?? e.organizer_name ? { "@type": "Organization", name: e.o_name ?? e.organizer_name, url: e.o_url ?? undefined } : undefined,
     url: e.url ?? undefined,
     isAccessibleForFree: e.admission === "free" ? true : undefined,
+    offers: toSchemaOffers(e),
     additionalProperty: [
       { "@type": "PropertyValue", name: "genres", value: parseJsonArray(e.genres).join(",") },
       { "@type": "PropertyValue", name: "area_id", value: e.v_area_id ?? (e.pref_code ? `jp-${e.pref_code}` : null) },

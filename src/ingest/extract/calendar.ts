@@ -5,12 +5,13 @@ import { PREFS } from "../../lib/prefs";
 // 会場ごとの設定（CalendarConfig）でセレクタを指定すれば、推測より優先する。
 import { parse, HTMLElement, Node } from "node-html-parser";
 import { extractDayList } from "./daylist";
+import { extractMonthTable } from "./monthtable";
 import type { RawEvent, ExtractContext } from "../types";
 import { parseDateRange, contextFromUrl, type DateContext } from "../dates";
 import { cleanText } from "../../lib/text";
 
 export interface CalendarConfig {
-  mode?: "auto" | "table" | "blocks" | "selectors" | "daylist";
+  mode?: "auto" | "table" | "blocks" | "selectors" | "daylist" | "monthtable";
   /** selectors モード: 1 件を囲む要素 */
   itemSelector?: string;
   nameSelector?: string;
@@ -62,8 +63,8 @@ export interface CalendarConfig {
 }
 
 const HEADER_PATTERNS: Record<"date" | "name" | "organizer" | "hall" | "category", RegExp> = {
-  date: /開催日|会期|日程|期間|日時|日付|期日|開催年月日|^date|period|schedule/i,
-  name: /催事名|催し物|イベント名|行事名|展示会名|学会名|大会名|会議名|名称|タイトル|^event|title|催事/i,
+  date: /開催日|会期|日程|期間|日時|日付|期日|開催年月日|開催月日|^月日$|^date|period|schedule/i,
+  name: /催事名|催し物|イベント名|行事名|展示会名|学会名|大会名|会議名|名称|タイトル|^event|title|催事|^研究会$|集会名/i,
   organizer: /主催|organizer|host/i,
   hall: /会場|ホール|場所|施設|venue|hall|room/i,
   category: /種別|分類|ジャンル|カテゴリ|category|type/i,
@@ -164,11 +165,19 @@ export function extractTables(root: HTMLElement, ctx: ExtractContext): RawEvent[
       }
     });
     if (col.date === undefined || col.name === undefined) continue;
+    // 「開催年」の列は年の最初の行にだけ書いてあることが多い（日本生化学会の学術集会カレンダー）。空の行は前の行の年を引き継ぐ
+    const yearCol = h.cells.findIndex((c) => /^(開催)?年$/.test(txt(c)));
+    let carryYear: string | null = null;
     for (const tr of table.querySelectorAll("tr")) {
       if (tr === h.headerRow || isAncestor(h.headerRow, tr)) continue;
       const cells = tr.querySelectorAll("td, th").filter((c) => c.parentNode === tr);
       if (cells.length < 2) continue;
-      const dateText = dateTextOf(cells[col.date], dctx);
+      if (yearCol >= 0) {
+        const y = txt(cells[yearCol]).match(/(\d{4})\s*年?/);
+        if (y) carryYear = y[1];
+      }
+      let dateText = dateTextOf(cells[col.date], dctx);
+      if (carryYear && dateText && !/\d{4}/.test(dateText)) dateText = `${carryYear}年${dateText}`;
       const nameCell = cells[col.name];
       const name = txt(nameCell);
       if (!name || !dateText) continue;
@@ -320,6 +329,7 @@ export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[
       endTime: range.endTime,
       url: title.href,
       hints: title.hints.length ? title.hints : undefined,
+      scheduleNote: noteOf(k),
       extractor: "html:blocks",
     });
   }
@@ -349,6 +359,12 @@ function labeledFields(item: HTMLElement): { label: string; el: HTMLElement }[] 
 }
 
 /** 要素の文字列から、中に入っている別の項目（日付・分類）の文字列を除く */
+/** 1 件の地の文（開催日の条件を見るため。長い説明は先頭だけ） */
+function noteOf(el: HTMLElement): string | undefined {
+  const t = txt(el).slice(0, 400);
+  return t || undefined;
+}
+
 function textWithout(el: HTMLElement | null, exclude: (HTMLElement | null)[]): string {
   if (!el) return "";
   let t = el.text;
@@ -478,6 +494,7 @@ export function extractWithSelectors(root: HTMLElement, cfg: CalendarConfig, ctx
       hall: (hallEl ? cleanText(hallEl.structuredText) : "") || undefined,
       // 分類の表示が複数並ぶ（「資源・エネルギー」「大阪」など）ときは全部を手がかりにする
       hints: cfg.categorySelector ? item.querySelectorAll(cfg.categorySelector).map((c) => txt(c)).filter(Boolean) : catEl ? [txt(catEl)].filter(Boolean) : undefined,
+      scheduleNote: noteOf(item),
       extractor: "html:selectors",
     };
     if (venue?.venueName) ev.venueName = venue.venueName;
@@ -500,6 +517,7 @@ export function extractCalendar(html: string, cfg: CalendarConfig, ctx: ExtractC
   const mode = cfg.mode ?? "auto";
   let events: RawEvent[] = [];
   if (mode === "daylist") events = extractDayList(html, ctx);
+  else if (mode === "monthtable") events = extractMonthTable(html, ctx);
   else if (mode === "selectors") events = extractWithSelectors(root, cfg, ctx);
   else if (mode === "table") events = extractTables(root, ctx);
   else if (mode === "blocks") events = extractBlocks(root, ctx);
@@ -640,4 +658,26 @@ export function applySocietyDetail(ev: RawEvent, html: string, refDate: string) 
       }
     }
   }
+}
+
+// WordPress の数字だけのページ送り。別サイト・別一覧・前ページをたどらない。
+export function nextNumberedPage(html: string, current: string): string | undefined {
+  const base = new URL(current);
+  const match = base.pathname.match(/\/page\/(\d+)\/?$/);
+  const page = match ? Number(match[1]) : 1;
+  const prefix = base.pathname.replace(/\/page\/\d+\/?$/, "/").replace(/\/?$/, "/");
+  let gap = false;
+  for (const el of parse(html).querySelectorAll("a[href], link[rel=next]")) {
+    const href = absUrl(el.getAttribute("href"), current);
+    if (!href) continue;
+    const target = new URL(href);
+    if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) continue;
+    const m = target.pathname.slice(prefix.length).match(/^page\/(\d+)\/?$/);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (n === page + 1) return new URL(prefix + "page/" + n + "/", base.origin).href;
+    if (n > page + 1) gap = true;
+  }
+  if (gap) throw new Error("巡回: ページ送りに欠番があります");
+  return undefined;
 }

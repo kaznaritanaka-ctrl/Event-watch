@@ -14,7 +14,7 @@ MCP や REST API を使えなければ、地域・月別の TXT を直接開く�
 - [関西の月別一覧（TXT）](${base}/events/kansai/2027-01.txt)
 - [同じ一覧（CSV）](${base}/events/kansai/2027-01.csv)
 
-URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkaido, tohoku, kanto, chubu, kansai, chugoku, shikoku, kyushu。対象月に会期が重なる催事とオンライン開催を含み、中止は除く。現地参加なら開催形式と会場を確認する。
+地域・月別の HTML は ${base}/events/ から選択。${base}/events/{region}/{YYYY-MM}/ は100件ずつ。続きは「次のページ」をたどる。\n全件の URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkaido, tohoku, kanto, chubu, kansai, chugoku, shikoku, kyushu。対象月に会期が重なる催事とオンライン開催を含み、中止は除く。現地参加なら開催形式と会場を確認する。
 
 ## 使い方の要点
 
@@ -23,6 +23,9 @@ URL は ${base}/events/{region}/{YYYY-MM}.txt または .csv。region は hokkai
 - 毎日すべてを取り直さず、updated_since で差分を取る。中止（status=cancelled）も差分に含まれる。
 - 日時は Asia/Tokyo。start_time が null のものは終日（会期）として扱う。
 - 照合度（confidence）は日時・会場を正しく読み取れているかの目安で、内容の真偽や催しの質ではない。会場と主催者など別々のサイトで同じ日程を確認できたものは 0.9 以上（source_count は確認できた情報源の数）。
+- 移動時間は外部の経路探索サービスで確認する。イベントを venue.id ごとにまとめ、/v1/venues?venue_id=...（MCP は find_venues）で駅・路線・出口を取得。座標は会場の代表点で、入口とは限らない。出発地は ExpoGraph に送らない。駅まで検索した場合のみ公式の徒歩分数を加算し、不明なら未確認とする。会場までの検索では徒歩を二重加算しない。venue.transit_url は Google マップで公共交通の経路を開くリンク。
+- 駅から探すときは station（駅名）・line（路線）・max_walk_minutes（徒歩分数の上限）・covered（駅直結か屋根の下で行ける）を使う。会場の公式アクセス案内にある経路だけで判定し、該当した駅・路線・徒歩分数を access_match で返す。徒歩分数が公式に無い会場は max_walk_minutes では出ない。アクセス情報がある会場はまだ一部（/v1/venues の access で確認できる）。
+- 申し込み・購入は利用者のエージェントが行う。公式ページが示していれば ticket_url（購入先）・registration_url（事前申込・来場登録先）・offers（価格・受付状況 availability・販売期間）を返す（JSON-LD では schema.org の offers）。無ければ url の公式ページで確かめる。
 
 ## API
 

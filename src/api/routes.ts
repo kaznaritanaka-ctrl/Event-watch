@@ -1,7 +1,9 @@
+import { publishedMonths, monthPage } from "./search";
+import { national, regional, monthly, regionPath, pagePath, regions, shift, size } from "../web/months";
 // 公開 REST API。MCP・iCal・一覧ページはすべてここの関数を通る。
 import type { Env } from "../env";
 import { searchEvents, countEvents, eventIds, getEvent, BadRequest, SEARCH_PARAM_NAMES, AREAS, AREA_VERSION, type SearchParams, EVENT_SELECT, type EventWithVenue } from "./search";
-import { toEventJson, toJsonLd } from "./format";
+import { toEventJson, toJsonLd, transitUrl } from "./format";
 import { buildIcal } from "./ical";
 import { GENRES, GENRE_VERSION } from "../ingest/classify";
 import { allVenues, allOrganizers, parseJsonArray, sourceCategory, SOURCE_CATEGORIES, type SourceRow } from "../db";
@@ -78,6 +80,34 @@ function csvCell(value: string): string {
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 
+function calendarRange() {
+  const first = jstDate().slice(0,7);
+  return [first+"-01", shift(first,12)+"-01"] as const;
+}
+function calendarMonths(db: D1Database, id: string) {
+  const [first, end] = calendarRange();
+  const last = new Date(Date.parse(end)-86400000).toISOString().slice(0,10);
+  return publishedMonths(db,id,first,last);
+}
+route("GET", "/events/", async (req,env) => html(national(baseUrl(env,req))));
+route("GET", "/events/{region}/", async (req,env,p) => {
+  const region = regions.find(a=>a.id==="jp-"+p.region);
+  if (!region) return error(404,"地域が不正です");
+  return html(regional(baseUrl(env,req),region,await calendarMonths(env.DB,region.id)));
+});
+const showMonth: Handler = async (req,env,p) => {
+  const region = regions.find(a=>a.id==="jp-"+p.region);
+  if (!region || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(p.ym) ||
+      (p.page !== undefined && (!/^[1-9]\d{0,5}$/.test(p.page) || p.page==="1"))) return error(404,"地域・年月・ページが不正です");
+  const n = Number(p.page ?? 1);
+  const from = p.ym+"-01";
+  const to = new Date(Date.UTC(+p.ym.slice(0,4),+p.ym.slice(5),0)).toISOString().slice(0,10);
+  const { items,total } = await monthPage(env.DB,region.id,from,to,(n-1)*size,size);
+  if (n>1 && !items.length) return error(404,"ページがありません");
+  return html(monthly(baseUrl(env,req),region,p.ym,n,items,total));
+};
+route("GET", "/events/{region}/{ym}/", showMonth);
+route("GET", "/events/{region}/{ym}/page/{page}/", showMonth);
 route("GET", "/events/{region}/{file}", async (req, env, p) => {
   const region = AREAS.find(a => a.level === "region" && a.id === "jp-" + p.region);
   const match = /^(20\d{2})-(0[1-9]|1[0-2])\.(txt|csv)$/.exec(p.file);
@@ -214,9 +244,31 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
   const q = url.searchParams.get("q")?.normalize("NFKC").toLowerCase();
   const pref = url.searchParams.get("pref");
   let venues = await allVenues(env.DB);
+  const venueId = url.searchParams.get("venue_id");
+  if (venueId !== null) venues = venues.filter((v) => v.id === venueId);
   if (q) venues = venues.filter((v) => [v.name, ...parseJsonArray(v.aliases), v.address ?? ""].some((n) => n.normalize("NFKC").toLowerCase().includes(q)));
   if (pref) venues = venues.filter((v) => v.pref_code === pref.padStart(2, "0"));
   const base = baseUrl(env, req);
+  // アクセス情報（#163）。公式の案内から入れた会場だけ。分からない値は null。経路は「すぐ」→徒歩分数の短い順→未確認の順
+  const tri = (x: number | null) => (x === null ? null : x === 1);
+  const routesByVenue = new Map<string, any[]>();
+  for (const r of (await env.DB.prepare("SELECT * FROM venue_access_routes ORDER BY venue_id, CASE WHEN walk_minutes IS NULL AND walk_text LIKE '%すぐ%' THEN 0 WHEN walk_minutes IS NULL THEN 2 ELSE 1 END, walk_minutes, id").all<any>()).results) {
+    const list = routesByVenue.get(r.venue_id) ?? [];
+    list.push({
+      station: r.station, lines: parseJsonArray(r.lines), pref_code: r.pref_code, exit: r.exit, destination: r.destination,
+      walk_minutes: r.walk_minutes, walk_text: r.walk_text, direct_connection: tri(r.direct_connection), covered: tri(r.covered), step_free: tri(r.step_free),
+      note: r.note, source_url: r.source_url, checked_at: r.checked_at,
+    });
+    routesByVenue.set(r.venue_id, list);
+  }
+  const facilities = new Map<string, any>();
+  for (const f of (await env.DB.prepare("SELECT * FROM venue_facilities").all<any>()).results) {
+    facilities.set(f.venue_id, {
+      elevator: tri(f.elevator), wheelchair_rental: tri(f.wheelchair_rental), accessible_toilet: tri(f.accessible_toilet),
+      accessible_parking_spaces: f.accessible_parking_spaces, parking_available: tri(f.parking_available), parking_capacity: f.parking_capacity,
+      notes: f.notes, source_urls: parseJsonArray(f.source_urls), checked_at: f.checked_at,
+    });
+  }
   return json({
     items: venues.map((v) => ({
       id: v.id,
@@ -231,6 +283,10 @@ route("GET", "/v1/venues", async (req, env, _p, url) => {
       area_id: v.area_id,
       venue_type: v.venue_type,
       url: v.url,
+      transit_url: transitUrl(v.name, v.address, v.lat, v.lng),
+      access_url: v.access_url ?? null,
+      access: routesByVenue.get(v.id) ?? [],
+      facilities: facilities.get(v.id) ?? null,
       events: `${base}/v1/venues/${v.id}/events`,
     })),
   });
@@ -510,6 +566,13 @@ async function sourcesReport(env: Env) {
       last_count: s.last_count,
       last_error: s.last_error === null ? null : /robots/i.test(s.last_error) ? "robots" : /\bhttp(?:\/[\d.]+)?[\s:_-]*[1-5]\d{2}\b|\bstatus(?:\s+code)?[\s:=_-]*[1-5]\d{2}\b/i.test(s.last_error) ? "http" : /timeout|timed out/i.test(s.last_error) ? "timeout" : /response too large/i.test(s.last_error) ? "too_large" : /^HTTP 0\b|network|connection|socket|fetch failed|aborted/i.test(s.last_error) ? "network" : "error",
       moved_to: s.moved_to ?? null,
+      // 移転先を自動で採ったときに巡回で読んでいる URL（url は data/sources.json の設定のまま）
+      crawl_url: s.url_override ?? s.url,
+      // 失敗の種類: temporary / maintenance / network は一時的、gone / blocked / client_error / other は要確認になりうる
+      failure: s.failure_kind ? { kind: s.failure_kind, since: s.failure_since ?? null, consecutive: s.consecutive_failures } : null,
+      last_ok_at: s.last_ok_at ?? null,
+      // 人の確認が要る理由（moved_other_site / moved_to_top / moved_few_events / gone / gone_candidate / blocked / long_outage / zero_events）
+      review: s.review_reason ? { reason: s.review_reason, detail: s.review_detail ?? null, since: s.review_since ?? null } : null,
       events_observed: byId.get(s.id) ?? 0,
       health: healthOf(s),
     })),
@@ -662,7 +725,16 @@ route("GET", "/sitemap.xml", async (req, env) => {
   for (let i = 1; i <= Math.max(1, Math.ceil(total / SITEMAP_CHUNK)); i++) parts.push(`${base}/sitemap-events-${i}.xml`);
   return xml(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${parts.map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join("\n")}\n</sitemapindex>\n`);
 });
-route("GET", "/sitemap-pages.xml", async (req, env) => xml(urlset(STATIC_PATHS.map((x) => baseUrl(env, req) + x))));
+route("GET", "/sitemap-pages.xml", async (req, env) => {
+  const paths = [...STATIC_PATHS, "/events/"];
+  for (const region of regions) {
+    const months = await calendarMonths(env.DB,region.id);
+    if (!months.length) continue;
+    paths.push(regionPath(region.id));
+    for (const m of months) paths.push(pagePath(region.id,m.ym));
+  }
+  return xml(urlset(paths.map(x=>baseUrl(env,req)+x)));
+});
 route("GET", "/sitemap-events-{n}.xml", async (req, env, { n }) => {
   const i = Number(n);
   if (!Number.isInteger(i) || i < 1 || i > 1000) return error(404, "not found");

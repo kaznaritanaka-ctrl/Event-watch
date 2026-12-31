@@ -3,6 +3,7 @@ import areasData from "../../data/areas.json";
 import { GENRES, expandGenre } from "../ingest/classify";
 import { jstDate } from "../lib/time";
 import type { EventRow } from "../db";
+import { normStation } from "../lib/station";
 
 export interface SearchParams {
   area?: string;
@@ -30,14 +31,76 @@ export interface SearchParams {
   attendance_mode?: string;
   /** 会場未定（府県が分からない）で保留中のイベント: exclude（既定）/ include / only */
   pending?: string;
+  /** 最寄り駅の名前（#163）。「駅」やかっこ書きは付けても付けなくてもよい */
+  station?: string;
+  /** 路線（部分一致。同名の駅を区別する。例: 阪神、JR大阪環状線） */
+  line?: string;
+  /** 駅からの徒歩分数の上限。station と一緒なら、その駅からの分数で判定する。徒歩分数が未確認の経路は含めない */
+  max_walk_minutes?: string;
+  /** true: 駅直結か、屋根の下（雨にぬれず）を歩いて行ける経路があるものだけ */
+  covered?: string;
   limit?: string;
   cursor?: string;
 }
 
 export const SEARCH_PARAM_NAMES: (keyof SearchParams)[] = [
   "area", "pref", "near", "radius_km", "genre", "audience", "admission", "free", "from", "to", "starts_from", "starts_to", "sort", "q", "min_confidence",
-  "updated_since", "include_cancelled", "venue_id", "organizer_id", "attendance_mode", "pending", "limit", "cursor",
+  "updated_since", "include_cancelled", "venue_id", "organizer_id", "attendance_mode", "pending", "station", "line", "max_walk_minutes", "covered", "limit", "cursor",
 ];
+
+/** 駅・路線・徒歩分数・屋根の条件（#163）。会場の経路（venue_access_routes）の 1 本でも満たせば該当する */
+export interface AccessFilter {
+  station?: string;
+  line?: string;
+  maxWalk?: number;
+  covered?: boolean;
+}
+
+export function accessFilter(p: SearchParams): AccessFilter | null {
+  const f: AccessFilter = {};
+  if (p.station) {
+    const st = normStation(p.station);
+    if (!st) throw new BadRequest("station が空です");
+    f.station = st;
+  }
+  if (p.line) f.line = p.line.normalize("NFKC").trim();
+  if (p.max_walk_minutes !== undefined) {
+    const n = Number(p.max_walk_minutes);
+    if (!Number.isInteger(n) || n < 0 || n > 120) throw new BadRequest("max_walk_minutes は 0〜120 の整数（分）");
+    f.maxWalk = n;
+  }
+  if (p.covered !== undefined) {
+    if (!["true", "1", "false", "0"].includes(p.covered)) throw new BadRequest("covered は true / false");
+    if (p.covered === "true" || p.covered === "1") f.covered = true;
+  }
+  return Object.keys(f).length ? f : null;
+}
+
+/** 経路の条件を SQL にする（r は venue_access_routes の別名） */
+export function accessConditions(f: AccessFilter, bind: (v: unknown) => string): string[] {
+  const c: string[] = [];
+  if (f.station) c.push(`r.station_norm = ${bind(f.station)}`);
+  if (f.line) c.push(`instr(r.lines, ${bind(f.line)}) > 0`);
+  if (f.maxWalk !== undefined) c.push(`r.walk_minutes IS NOT NULL AND r.walk_minutes <= ${bind(f.maxWalk)}`);
+  if (f.covered) c.push(`(r.covered = 1 OR r.direct_connection = 1)`);
+  return c;
+}
+
+/** 検索に当てはまった経路（イベントごとに 1 本。徒歩分数の短いもの） */
+export interface AccessMatch {
+  station: string;
+  lines: string[];
+  pref_code: string | null;
+  exit: string | null;
+  destination: string | null;
+  walk_minutes: number | null;
+  walk_text: string | null;
+  direct_connection: boolean | null;
+  covered: boolean | null;
+  step_free: boolean | null;
+  source_url: string;
+  checked_at: string;
+}
 
 export class BadRequest extends Error {}
 
@@ -137,6 +200,7 @@ export function parseAttendanceModes(input: string | undefined): string[] | null
 export interface EventWithVenue extends EventRow {
   v_name: string | null;
   v_address: string | null;
+  v_geo_precision?: string | null;
   v_lat: number | null;
   v_lng: number | null;
   v_area_id: string | null;
@@ -144,9 +208,11 @@ export interface EventWithVenue extends EventRow {
   o_name: string | null;
   o_url: string | null;
   source_count: number;
+  /** 駅・徒歩分数で絞ったときだけ: 当てはまった経路 */
+  access_match?: AccessMatch;
 }
 
-export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_address, v.lat AS v_lat, v.lng AS v_lng, v.area_id AS v_area_id, v.url AS v_url,
+export const EVENT_SELECT = `SELECT e.*, v.name AS v_name, v.address AS v_address, v.geo_precision AS v_geo_precision, v.lat AS v_lat, v.lng AS v_lng, v.area_id AS v_area_id, v.url AS v_url,
   o.name AS o_name, o.url AS o_url,
   (SELECT COUNT(DISTINCT source_id) FROM observations ob WHERE ob.event_id = e.id) AS source_count
   FROM events e LEFT JOIN venues v ON v.id = e.venue_id LEFT JOIN organizers o ON o.id = e.organizer_id`;
@@ -177,7 +243,60 @@ export async function searchEvents(db: D1Database, p: SearchParams, opts: { maxL
   }
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
+  const af = accessFilter(p);
+  if (af) {
+    await attachAccessMatches(db, items, af);
+    // 同じ名前の駅が別の府県や路線にあるときは、絞り込みの手がかりとして候補を返す
+    if (af.station) {
+      const cands = (
+        await db.prepare("SELECT DISTINCT station, lines, pref_code FROM venue_access_routes WHERE station_norm = ?1 ORDER BY pref_code, lines").bind(af.station).all<{ station: string; lines: string; pref_code: string | null }>()
+      ).results;
+      applied.station_matches = cands.map((c) => ({ station: c.station, lines: JSON.parse(c.lines) as string[], pref_code: c.pref_code }));
+    }
+  }
   return { items, next_cursor: hasMore ? encodeCursor(items[items.length - 1], mode) : null, applied };
+}
+
+const tri = (x: number | null) => (x === null || x === undefined ? null : x === 1);
+
+/** 各イベントの会場の経路から、条件に合うものを 1 本選んで付ける（「すぐ」が先、次に徒歩分数の短い順、未確認は後ろ） */
+async function attachAccessMatches(db: D1Database, items: EventWithVenue[], f: AccessFilter): Promise<void> {
+  const venueIds = [...new Set(items.map((e) => e.venue_id).filter((v): v is string => !!v))];
+  if (!venueIds.length) return;
+  const binds: unknown[] = [];
+  const bind = (v: unknown) => {
+    binds.push(v);
+    return `?${binds.length}`;
+  };
+  const conds = [`r.venue_id IN (${venueIds.map(bind).join(",")})`, ...accessConditions(f, bind)];
+  const rows = (
+    await db
+      .prepare(`SELECT r.* FROM venue_access_routes r WHERE ${conds.join(" AND ")} ORDER BY r.venue_id, CASE WHEN r.walk_minutes IS NULL AND r.walk_text LIKE '%すぐ%' THEN 0 WHEN r.walk_minutes IS NULL THEN 2 ELSE 1 END, r.walk_minutes, r.id`)
+      .bind(...binds)
+      .all<any>()
+  ).results;
+  const best = new Map<string, AccessMatch>();
+  for (const r of rows) {
+    if (best.has(r.venue_id)) continue;
+    best.set(r.venue_id, {
+      station: r.station,
+      lines: JSON.parse(r.lines),
+      pref_code: r.pref_code,
+      exit: r.exit,
+      destination: r.destination,
+      walk_minutes: r.walk_minutes,
+      walk_text: r.walk_text,
+      direct_connection: tri(r.direct_connection),
+      covered: tri(r.covered),
+      step_free: tri(r.step_free),
+      source_url: r.source_url,
+      checked_at: r.checked_at,
+    });
+  }
+  for (const e of items) {
+    const m = e.venue_id ? best.get(e.venue_id) : undefined;
+    if (m) e.access_match = m;
+  }
 }
 
 /** 条件に合う件数（cursor は無視する）。near は概算（四角の範囲で数える） */
@@ -260,7 +379,8 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
   // 開催形態。エリア・府県・地点で絞るときの既定は現地開催（offline / mixed）だけ。
   // 以前はエリア指定でもオンラインの催しを全部混ぜていて、「関西」で探すとウェビナーばかりになっていた（Issue 81）
   const modes = parseAttendanceModes(p.attendance_mode);
-  const placeFilter = !!(p.area || p.pref || p.near);
+  const af = accessFilter(p);
+  const placeFilter = !!(p.area || p.pref || p.near || af);
   const effectiveModes = modes ?? (placeFilter ? ["offline", "mixed"] : null);
   if (effectiveModes) {
     where.push(`e.attendance_mode IN (${effectiveModes.map(bind).join(",")})`);
@@ -331,6 +451,14 @@ function buildWhere(p: SearchParams): { where: string[]; binds: unknown[]; appli
     where.push(`e.organizer_id = ${bind(p.organizer_id)}`);
     applied.organizer_id = p.organizer_id;
   }
+  // 駅・徒歩分数・屋根（#163）。経路が何本当てはまっても EXISTS なのでイベントは 1 回だけ出る
+  if (af) {
+    where.push(`EXISTS (SELECT 1 FROM venue_access_routes r WHERE r.venue_id = e.venue_id AND ${["1 = 1", ...accessConditions(af, bind)].join(" AND ")})`);
+    if (af.station) applied.station = af.station;
+    if (af.line) applied.line = af.line;
+    if (af.maxWalk !== undefined) applied.max_walk_minutes = af.maxWalk;
+    if (af.covered) applied.covered = true;
+  }
   let near: { lat: number; lng: number; r: number } | null = null;
   if (p.radius_km !== undefined && !p.near) throw new BadRequest("radius_km には near が必要です");
   if (p.near) {
@@ -369,4 +497,26 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number): numb
   const toRad = (d: number) => (d * Math.PI) / 180;
   const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(a));
+}
+
+
+// 地域ハブとサイトマップで共有。月をまたぐ会期も含め、公開条件は検索と同じ。
+export async function publishedMonths(db: D1Database, area: string, first: string, last: string) {
+  const { where, binds } = buildWhere({ area, attendance_mode: "all", from: first, to: last });
+  const sql = `WITH RECURSIVE months(day) AS (
+    SELECT ?${binds.length + 1} UNION ALL SELECT date(day,'+1 month') FROM months WHERE date(day,'+1 month') <= ?${binds.length + 2}
+  ) SELECT substr(day,1,7) AS ym, count(*) AS total FROM months
+    JOIN events e ON e.start_date < date(day,'+1 month') AND e.end_date >= day
+    WHERE ${where.join(" AND ")} GROUP BY day ORDER BY day`;
+  return (await db.prepare(sql).bind(...binds, first, last).all<{ ym: string; total: number }>()).results;
+}
+
+export async function monthPage(db: D1Database, area: string, from: string, to: string, offset: number, size: number) {
+  const params = { area, attendance_mode: "all", from, to };
+  const { where, binds } = buildWhere(params);
+  const total = await countEvents(db, params);
+  if (offset >= total) return { items: [], total };
+  const sql = `${EVENT_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.start_date, e.id LIMIT ? OFFSET ?`;
+  const items = (await db.prepare(sql).bind(...binds, size, offset).all<EventWithVenue>()).results;
+  return { items, total };
 }

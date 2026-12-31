@@ -13,6 +13,10 @@ const q = (v: unknown): string => {
   return `'${String(v).replace(/'/g, "''")}'`;
 };
 const now = "2026-12-13T00:00:00Z";
+/** src/lib/station.ts の normStation と同じ（node --experimental-strip-types で直接動かすため、ここに写しを置く。一致はテストで確かめる） */
+export function normStation(name: string): string {
+  return name.normalize("NFKC").replace(/\([^)]*\)/g, "").replace(/\s+/g, "").replace(/駅$/, "").trim();
+}
 
 /** INSERT ... ON CONFLICT(id) DO UPDATE。created_at は最初の値を残す */
 function upsert(table: string, cols: string[], values: unknown[]): string {
@@ -22,6 +26,9 @@ function upsert(table: string, cols: string[], values: unknown[]): string {
   if (table === "sources") {
     const changed = "sources.url IS NOT excluded.url OR sources.config IS NOT excluded.config";
     sets = `next_fetch_at = CASE WHEN ${changed} THEN NULL ELSE sources.next_fetch_at END, content_hash = CASE WHEN ${changed} THEN NULL ELSE sources.content_hash END, etag = CASE WHEN ${changed} THEN NULL ELSE sources.etag END, last_modified = CASE WHEN ${changed} THEN NULL ELSE sources.last_modified END, moved_to = CASE WHEN ${changed} THEN NULL ELSE sources.moved_to END, unchanged_streak = CASE WHEN ${changed} THEN 0 ELSE sources.unchanged_streak END, ${sets}`;
+    // 人が URL を書き換えたら、自動で採った移転先と、確認待ちの理由を外す（人の判断を優先する）
+    const urlChanged = "sources.url IS NOT excluded.url";
+    sets = `url_override = CASE WHEN ${urlChanged} THEN NULL ELSE sources.url_override END, review_reason = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_reason END, review_detail = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_detail END, review_since = CASE WHEN ${urlChanged} THEN NULL ELSE sources.review_since END, ${sets}`;
   }
   return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${values.map(q).join(", ")}) ON CONFLICT(id) DO UPDATE SET ${sets};`;
 }
@@ -42,6 +49,34 @@ export function buildSeedSql(): string {
         v.id, v.name, JSON.stringify(v.aliases ?? []), v.address, v.lat, v.lng, v.geo_precision ?? "approx", v.pref_code, v.city_code, area, v.venue_type,
         JSON.stringify(v.default_genres ?? []), v.url, JSON.stringify(v.calendar_urls ?? []), now, now,
       ]));
+  }
+  // 会場のアクセス情報（#163）。経路の ID は会場・駅・路線・出口から作り、データから消えた経路は消す
+  const prefOf = new Map(read("venues.json").venues.map((v: any) => [v.id, v.pref_code]));
+  const tri = (x: unknown) => (x === true || x === 1 ? 1 : x === false || x === 0 ? 0 : null);
+  const access = read("venue-access.json").venues;
+  const managed = access.map((a: any) => q(a.venue_id)).join(", ");
+  lines.push(`DELETE FROM venue_access_routes WHERE venue_id NOT IN (${managed});`);
+  lines.push(`DELETE FROM venue_facilities WHERE venue_id NOT IN (${managed});`);
+  lines.push(`UPDATE venues SET access_url = NULL WHERE access_url IS NOT NULL AND id NOT IN (${managed});`);
+  for (const a of access) {
+    lines.push(`UPDATE venues SET access_url = ${q(a.access_url)} WHERE id = ${q(a.venue_id)};`);
+    const ids: string[] = [];
+    for (const r of a.routes ?? []) {
+      const id = [a.venue_id, normStation(r.station), (r.lines ?? []).join("・"), r.exit ?? "", r.destination ?? ""].join("|");
+      ids.push(id);
+      lines.push(upsert("venue_access_routes", ["id", "venue_id", "station", "station_norm", "lines", "pref_code", "exit", "destination", "walk_minutes", "walk_text", "direct_connection", "covered", "step_free", "note", "source_url", "checked_at"], [
+          id, a.venue_id, r.station, normStation(r.station), JSON.stringify(r.lines ?? []), r.pref_code ?? prefOf.get(a.venue_id), r.exit, r.destination, r.walk_minutes, r.walk_text,
+          tri(r.direct), tri(r.covered), tri(r.step_free), r.note, r.source_url, r.checked_at ?? a.checked_at,
+        ]));
+    }
+    lines.push(`DELETE FROM venue_access_routes WHERE venue_id = ${q(a.venue_id)}${ids.length ? ` AND id NOT IN (${ids.map(q).join(", ")})` : ""};`);
+    const f = a.facilities;
+    if (!f) lines.push(`DELETE FROM venue_facilities WHERE venue_id = ${q(a.venue_id)};`);
+    if (f) {
+      const cols = ["venue_id", "elevator", "wheelchair_rental", "accessible_toilet", "accessible_parking_spaces", "parking_available", "parking_capacity", "notes", "source_urls", "checked_at"];
+      const vals = [a.venue_id, tri(f.elevator), tri(f.wheelchair_rental), tri(f.accessible_toilet), f.accessible_parking_spaces, tri(f.parking_available), f.parking_capacity, f.notes, JSON.stringify(f.source_urls ?? []), f.checked_at ?? a.checked_at];
+      lines.push(`INSERT INTO venue_facilities (${cols.join(", ")}) VALUES (${vals.map(q).join(", ")}) ON CONFLICT(venue_id) DO UPDATE SET ${cols.slice(1).map((c) => `${c} = excluded.${c}`).join(", ")};`);
+    }
   }
   for (const o of read("organizers.json").organizers) {
     lines.push(upsert("organizers", ["id", "name", "aliases", "org_type", "default_genres", "url", "schedule_urls", "created_at", "updated_at"], [

@@ -50,6 +50,10 @@ const searchProps = {
   attendance_mode: { type: "string", description: "開催形態（カンマ区切り可）: offline（現地）/ online / mixed（ハイブリッド）/ in_person（= offline,mixed）/ all。area を指定したときの既定は in_person で、オンラインのみの催しは含めない。オンラインも含めるなら all、オンラインだけなら online" },
   min_confidence: { type: "number", description: "照合度の下限（0〜1）。日時・会場の読み取りの確からしさで、内容の真偽ではない。0.9 以上は複数のサイトで確認済み" },
   updated_since: { type: "string", description: "この日時より後に追加・変更されたものだけ（ISO 8601）" },
+  station: { type: "string", description: "最寄り駅の名前（例: 桜木町）。会場の公式アクセス案内に載っている駅で絞る。同名の駅は line か area で区別する" },
+  line: { type: "string", description: "路線（部分一致。例: 阪神、JR京浜東北線）" },
+  max_walk_minutes: { type: "integer", minimum: 0, maximum: 120, description: "駅からの徒歩分数の上限（分、ちょうどを含む）。station と一緒なら、その駅からの分数で判定する。徒歩分数が公式に無い会場は含めない" },
+  covered: { type: "boolean", description: "true で、駅直結か屋根の下（雨にぬれず）を歩いて行ける経路がある会場だけ" },
 };
 
 function qs(args: Record<string, unknown>, keys: string[]): string {
@@ -71,26 +75,32 @@ const TOOLS: Tool[] = [
     name: "search_events",
     title: "イベントを検索",
     description:
-      "全国の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 照合度 | URL）を返す。照合度は日時・会場の読み取りの確からしさで、0.9 以上は複数のサイトで確認済み。詳細は get_event で取る。",
+      "全国の技術系の展示会・学会・テックイベントを、エリア・ジャンル・期間・キーワードで探す。1 件 1 行の要約（ID | 日程 | 名称 | 会場 | ジャンル | 照合度 | URL）を返す。照合度は日時・会場の読み取りの確からしさで、0.9 以上は複数のサイトで確認済み。詳細は get_event で取る。移動時間は外部で検索する。destination は会場の代表地点。駅・出口・徒歩分数は find_venues に destination.venue_id を渡して取得する。",
     inputSchema: { type: "object", properties: { ...searchProps, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, cursor: { type: "string", description: "前回の next_cursor" } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     call: async (args, ctx) => {
       const r = await ctx.api(`/v1/events${qs({ limit: 20, ...args }, [...Object.keys(searchProps), "limit", "cursor"])}`);
       if (r.status !== 200) return apiError(r);
       const items = r.body.items as any[];
-      const lines = items.map((e) =>
-        toSummaryLine({
-          ...e,
-          genres: JSON.stringify(e.genres.map((g: any) => g.id)),
-          v_name: e.venue?.name ?? null,
-          venue_name: null,
-        } as any),
+      const accessLabel = (m: any) => (m ? ` | ${m.station}駅${m.lines?.length ? `（${m.lines.join("・")}）` : ""}${m.walk_minutes === null ? ` ${m.walk_text ?? "徒歩分数は未確認"}` : m.walk_minutes === 0 ? ` ${m.walk_text ?? "すぐ"}` : ` 徒歩${m.walk_minutes}分`}` : "");
+      const lines = items.map(
+        (e) =>
+          toSummaryLine({
+            ...e,
+            genres: JSON.stringify(e.genres.map((g: any) => g.id)),
+            v_name: e.venue?.name ?? null,
+            venue_name: null,
+          } as any) + accessLabel(e.access_match),
       );
       const head = `${items.length} 件${r.body.next_cursor ? `（続きあり: cursor=${r.body.next_cursor}）` : ""}。条件: ${JSON.stringify(r.body.query)}`;
       return {
         text: [head, ...lines].join("\n"),
         structured: {
-          items: items.map((e) => ({ id: e.id, name: e.name, start: e.start, end: e.end, status: e.status, venue: e.venue?.name ?? null, genres: e.genres.map((g: any) => g.id), url: e.url ?? e.source_url, confidence: e.confidence })),
+          items: items.map((e) => ({ id: e.id, name: e.name, start: e.start, end: e.end, status: e.status, venue: e.venue?.name ?? null, genres: e.genres.map((g: any) => g.id), url: e.url ?? e.source_url, confidence: e.confidence,
+            ...(e.venue?.id && e.attendance_mode !== "online" ? { destination: {
+              venue_id: e.venue.id, name: e.venue.name, address: e.venue.address, lat: e.venue.lat, lng: e.venue.lng,
+              geo_precision: e.venue.geo_precision, hall: e.hall, transit_url: e.venue.transit_url,
+            } } : {}), ...(e.access_match ? { access_match: e.access_match } : {}) })),
           next_cursor: r.body.next_cursor,
         },
       };
@@ -146,12 +156,17 @@ const TOOLS: Tool[] = [
   {
     name: "find_venues",
     title: "会場を探す",
-    description: "会場名・住所の一部、または都道府県コードで会場を探す。会場 ID は search_events では使わないが、会場の予定を見るときの手がかりになる。",
-    inputSchema: { type: "object", properties: { q: { type: "string" }, pref: { type: "string", description: "都道府県コード（例: 27）" } } },
+    description: "会場名・住所の一部、または都道府県コードで会場を探す。venue_id で会場を特定できる。transit_url は Google マップの公共交通経路リンク。公式の案内から入れた会場は、最寄り駅・徒歩分数（access）とバリアフリー・駐車場（facilities）も返す。",
+    inputSchema: { type: "object", properties: { venue_id: { type: "string", description: "会場ID（完全一致）" }, q: { type: "string" }, pref: { type: "string", description: "都道府県コード（例: 27）" } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     call: async (args, ctx) => {
-      const r = await ctx.api(`/v1/venues${qs(args, ["q", "pref"])}`);
-      return { text: r.body.items.map((v: any) => `${v.id} | ${v.name} | ${v.address ?? ""}`).join("\n") || "該当なし", structured: r.body };
+      const r = await ctx.api(`/v1/venues${qs(args, ["q", "pref", "venue_id"])}`);
+      const access = (v: any) =>
+        (v.access ?? [])
+          .slice(0, 3)
+          .map((a: any) => `${a.station}駅${a.walk_minutes === null ? `（${a.walk_text ?? "徒歩分数未確認"}）` : a.walk_minutes === 0 ? `（${a.walk_text ?? "すぐ"}）` : `（徒歩${a.walk_minutes}分）`}`)
+          .join("・");
+      return { text: r.body.items.map((v: any) => `${v.id} | ${v.name} | ${v.address ?? ""}${v.access?.length ? ` | ${access(v)}` : ""}`).join("\n") || "該当なし", structured: r.body };
     },
   },
   {

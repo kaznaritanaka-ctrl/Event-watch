@@ -16,6 +16,8 @@ export interface VenueRow {
   url: string | null;
   calendar_urls: string;
   wikidata_id: string | null;
+  /** 公式のアクセス案内（#163） */
+  access_url?: string | null;
 }
 
 export interface OrganizerRow {
@@ -54,6 +56,16 @@ export interface SourceRow {
   moved_to?: string | null;
   /** 最新の巡回での取りこぼしの兆候（JSON。src/ingest/crawl.ts の SourceHealth） */
   health?: string | null;
+  /** 失敗の種類（src/ingest/source-status.ts の FailureKind）と、同じ種類の失敗が始まった日時 */
+  failure_kind?: string | null;
+  failure_since?: string | null;
+  last_ok_at?: string | null;
+  /** 移転先を自動で採った URL（巡回はこちらを読む） */
+  url_override?: string | null;
+  /** 人の確認が要る理由と、その材料（URL など）・始まった日時 */
+  review_reason?: string | null;
+  review_detail?: string | null;
+  review_since?: string | null;
   notes: string | null;
 }
 
@@ -90,6 +102,10 @@ export interface EventRow {
   updated_at: string;
   /** 公開せずに保留している理由（long_period: 会期が 1 年を超え、別のサイトで確認できていない） */
   hold_reason?: string | null;
+  /** 申込・購入（#68） */
+  ticket_url?: string | null;
+  registration_url?: string | null;
+  offers?: string | null;
 }
 
 export interface AreaRow {

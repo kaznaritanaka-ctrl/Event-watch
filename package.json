@@ -16,11 +16,11 @@
     "package:chatgpt": "cd distribution/chatgpt && rm -f ../expograph-chatgpt.zip && zip -r ../expograph-chatgpt.zip plugin.json mcp.json assets"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^2.0.1",
+    "@cloudflare/puppeteer": "^3.0.0",
     "node-html-parser": "^9.0.23"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261210.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@types/node": "^22.20.8",
     "tsx": "^4.23.16",
     "typescript": "^5.7.0",
