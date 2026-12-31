@@ -4,6 +4,7 @@ import { parse, HTMLElement } from "node-html-parser";
 import { extractCalendar } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
+import { extractJsonList } from "../src/ingest/extract/jsonlist";
 import { monthPages, templateMonthPages, keepEventsInMonth } from "../src/ingest/crawl";
 import { readFileSync } from "node:fs";
 import { mapGoogleCalendar } from "../src/ingest/extract/apis";
@@ -62,7 +63,8 @@ async function probeSource(id: string) {
     const url = post ? post.url : pageUrl;
     try {
       const { status, html } = await getHtml(url, cfg.render === true, cfg.renderWaitFor, post?.form);
-      const all = extractCalendar(html, cfg.calendar ?? {}, { url, refDate: today });
+      // 一覧を JSON（または HTML に埋め込まれたデータ）で読むソースは、本番と同じく jsonList で読む
+      const all = cfg.jsonList && (cfg.jsonList.embedded || /^\s*[\[{]/.test(html)) ? extractJsonList(html, cfg.jsonList, { url, refDate: today }) : extractCalendar(html, cfg.calendar ?? {}, { url, refDate: today });
       const month = monthOf.get(pageUrl);
       const ev = month ? keepEventsInMonth(all, month) : all;
       if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
