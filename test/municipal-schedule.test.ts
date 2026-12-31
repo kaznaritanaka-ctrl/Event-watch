@@ -32,3 +32,9 @@ it("通常・サイトマップそれぞれの巡回需要が各枠の9割以内
     expect(need).toBeLessThanOrEqual(Number(vars.SOURCES_PER_RUN) * runs.length * 24 * 0.9);
   }
 });
+
+it("同名・同日の別会場の催しを残し、同一掲載だけをまとめる", () => {
+  const card = (id: string) => `<div class="cal_event_box"><div class="article_title"><a href="/${id}">講座</a></div><dl><dt>開催場所</dt><dd>${id}館</dd></dl></div>`;
+  const html = '<h2>2027年1月</h2><div class="t_day">3日</div>' + ["A", "A", "B"].map(card).join("");
+  expect(extractDayList(html, { url: "https://example.org/", refDate: "2026-12-31" }).map(e => e.venueName)).toEqual(["A館", "B館"]);
+});

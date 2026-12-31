@@ -85,7 +85,8 @@ export function extractDayList(html: string, ctx: ExtractContext): RawEvent[] {
       if (!base || scheduleProblem({ name, dateText: period, scheduleNote }, base.start, base.end)) continue;
       const withTime = time ? parseDateRange(`${dayText ?? `${base.start.slice(0, 4)}年${Number(base.start.slice(5, 7))}月${Number(base.start.slice(8, 10))}日`} ${time}`, dctx) : null;
       const place = txt(f.get("開催場所"));
-      const key = `${name}|${base.start}|${base.end}`;
+      const url = absUrl(a?.getAttribute("href"), ctx.url);
+      const key = JSON.stringify([name, base.start, base.end, url, place]);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
@@ -95,7 +96,7 @@ export function extractDayList(html: string, ctx: ExtractContext): RawEvent[] {
         end: base.end,
         startTime: withTime?.startTime ?? null,
         endTime: withTime?.endTime ?? null,
-        url: absUrl(a?.getAttribute("href"), ctx.url),
+        url,
         venueName: place ? place.slice(0, 100) : undefined,
         hints: box.querySelectorAll(".cal_event_icon span").map((s) => txt(s)).filter(Boolean),
         extractor: "html:daylist",
