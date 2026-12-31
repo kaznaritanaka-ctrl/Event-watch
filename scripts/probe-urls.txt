@@ -1,2 +1,1 @@
-#quiet
-https://www.zenkoubun.jp/search/index.html
+raw:https://www.zenkoubun.jp/search/index.html@@<form
