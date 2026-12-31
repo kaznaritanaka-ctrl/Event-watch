@@ -63,7 +63,15 @@ describe("保存済みの行を直す", () => {
   it("マイグレーションで名前を直し、正規化名は次の巡回で合わせる", async () => {
     await insert("aaa", "AAA LIVE &amp; TALK 全国ツアー2099", "aaaliveamptalk全国ツアー");
     await insert("one", "ONE N&#8217; ONLY「Merry XmaSWAG」", "onen8217onlymerryxmaswag");
-    await db.exec(readFileSync(new URL("../migrations/0024_decode_entities.sql", import.meta.url), "utf8"));
+    await db.prepare("UPDATE events SET hall = 'A &amp; B' WHERE id = 'aaa'").run();
+    await insert("other", "Q&A; 2099", "qa");
+    const sql = readFileSync(new URL("../migrations/0024_decode_entities.sql", import.meta.url), "utf8");
+    await db.exec(sql);
+    await db.exec(sql);
+    expect((await row("other"))!.sequence).toBe(0);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM event_changes").first("n")).toBe(2);
+    expect(await db.prepare("SELECT fields FROM event_changes WHERE event_id='aaa'").first("fields")).toBe('["name","hall"]');
+    expect(await db.prepare("SELECT hall FROM event_versions WHERE event_id='aaa'").first("hall")).toBe("A & B");
     expect((await row("aaa"))!.name).toBe("AAA LIVE & TALK 全国ツアー2099");
     expect((await row("one"))!.name).toBe("ONE N’ ONLY「Merry XmaSWAG」");
     const gco = await src("s-gco-calendar");
@@ -71,6 +79,6 @@ describe("保存済みの行を直す", () => {
     const r = (await row("aaa"))!;
     expect(r.normalized_name).not.toContain("amp");
     // 名前は変わっていないので、変更の通知（sequence）は増やさない
-    expect(r.sequence).toBe(0);
+    expect(r.sequence).toBe(1);
   });
 });
