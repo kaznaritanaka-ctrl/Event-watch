@@ -3,9 +3,30 @@ export function nfkc(s: string): string {
   return s.normalize("NFKC");
 }
 
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/**
+ * HTML の文字参照（&amp; や &#8217; など）を文字に戻す。
+ * 名前を HTML の属性や JSON-LD から読むと符号化されたまま残ることがあり、「AAA LIVE &amp; TALK」のように表示されていた。
+ * 「&amp;#8217;」のように二重に符号化されたものも戻すため、2 回まで繰り返す。知らない名前の参照はそのまま残す。
+ */
+export function decodeEntities(s: string): string {
+  for (let i = 0; i < 2 && s.includes("&"); i++) {
+    const next = s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
+      if (e[0] !== "#") return NAMED_ENTITIES[e.toLowerCase()] ?? m;
+      const cp = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+      if (!Number.isFinite(cp) || cp < 0x20 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return m;
+      return String.fromCodePoint(cp);
+    });
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
 export function cleanText(s: string | null | undefined): string {
   if (!s) return "";
-  return nfkc(s).replace(/[​-‍﻿]/g, "").replace(/\s+/g, " ").trim();
+  return nfkc(decodeEntities(s)).replace(/[​-‍﻿]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**
