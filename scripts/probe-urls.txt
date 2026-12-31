@@ -1,4 +1,3 @@
 #quiet
-src:s-symphonyhall
 src:s-zk-0112615
-https://yokohama.art.museum/exhibition-schedule/
+src:s-yokohama-art
