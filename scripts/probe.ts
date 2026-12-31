@@ -1,7 +1,7 @@
 // 会場ページの構造を調べる（パーサー作成用）。HTML の骨組み（タグ・class・短い文字列）と抽出結果をログに出す。
 //   npx tsx scripts/probe.ts <url> [...]
 import { parse, HTMLElement } from "node-html-parser";
-import { extractCalendar } from "../src/ingest/extract/calendar";
+import { extractCalendar, findNextPage, nextNumberedPage } from "../src/ingest/extract/calendar";
 import { extractJsonLd } from "../src/ingest/extract/jsonld";
 import { decodeBody } from "../src/ingest/fetcher";
 import { extractJsonList } from "../src/ingest/extract/jsonlist";
@@ -57,7 +57,14 @@ async function probeSource(id: string) {
   const today = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
   const urls = monthPages(cfg, src.url, today);
   const monthOf = templateMonthPages(cfg, today);
-  for (const pageUrl of urls) {
+  const summary: any[] = [];
+  const queue: [string, number][] = urls.map((u: string) => [u, 0]);
+  const maxP = cfg.maxPagesPerMonth ?? 1;
+  const seenUrls = new Set<string>();
+  while (queue.length) {
+    const [pageUrl, depth] = queue.shift()!;
+    if (seenUrls.has(pageUrl)) continue;
+    seenUrls.add(pageUrl);
     // 1 ページ目を POST の窓口で読むソースは、本番と同じくその窓口を読む
     const post = cfg.listRequest && pageUrl === src.url ? cfg.listRequest : undefined;
     const url = post ? post.url : pageUrl;
@@ -69,11 +76,19 @@ async function probeSource(id: string) {
       const ev = month ? keepEventsInMonth(all, month) : all;
       if (ev.length !== all.length) console.log(`  （${month} にかからない ${all.length - ev.length} 件を除く）`);
       console.log(`===== src:${id} ${url} (HTTP ${status}) → ${ev.length} 件`);
-      for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
+      summary.push(...ev);
+      const nx = cfg.numberedPages ? nextNumberedPage(html, url) : findNextPage(html, url);
+      if (nx && nx !== url && depth + 1 < maxP) queue.unshift([nx, depth + 1]);
+      if (nx) console.log(`  次のページ: ${nx}${depth + 1 < maxP ? "" : "（上限で読まない）"}`);
+      if (process.env.PROBE_BRIEF !== "1") for (const e of ev.slice(0, 60)) console.log(`  ${e.start}~${e.end} | ${e.name} | ${e.organizerName ?? ""} | ${e.venueName ?? e.attendanceMode ?? ""} | ${e.hall ?? ""} | ${e.hints?.join(",") ?? ""} | ${e.url ?? ""}`);
     } catch (e) {
       console.log(`===== src:${id} ${url} 取得失敗: ${(e as Error).message}`);
     }
   }
+  const keys = new Set(summary.map((e) => `${e.name}|${e.start}`));
+  const up = summary.filter((e) => (e.end ?? e.start ?? "") >= today);
+  const far = summary.map((e) => e.end ?? e.start ?? "").sort().pop();
+  console.log(`##### SUMMARY ${id} total=${summary.length} uniq=${keys.size} upcoming=${up.length} furthest=${far} pages=${seenUrls.size}`);
 }
 
 function outline(el: HTMLElement, depth: number, out: string[]) {
