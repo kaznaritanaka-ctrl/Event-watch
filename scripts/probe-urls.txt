@@ -1,7 +1,4 @@
 #quiet
-https://www.symphonyhall.jp/event/
-https://yokohama.art.museum/exhibition/
-raw:https://kumamoto.aeonmall.jp/event/@@ongoingEvents
-raw:https://www.krp.co.jp/@@event
+src:s-symphonyhall
 src:s-zk-0112615
-raw:https://ccbhall.saitama.jp/events/event/on/2027/01/@@2027
+https://yokohama.art.museum/exhibition-schedule/
