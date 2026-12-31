@@ -328,6 +328,15 @@ describe("月別ページの月", () => {
     expect(monthPages(cfg, "https://www.pulseplaza.jp/event/index.php", "2026-12-25")).toHaveLength(4);
   });
 
+  it("currentFromTemplate なら、1 ページ目も今月の月別ページにする（source.url の月が古くなるソース）", () => {
+    const c = { months: { template: "https://ccbhall.saitama.jp/events/event/on/{yyyy}/{mm}/", count: 3, currentFromTemplate: true } };
+    expect(monthPages(c, "https://ccbhall.saitama.jp/events/", "2027-01-15")).toEqual([
+      "https://ccbhall.saitama.jp/events/event/on/2027/01/",
+      "https://ccbhall.saitama.jp/events/event/on/2027/02/",
+      "https://ccbhall.saitama.jp/events/event/on/2027/03/",
+    ]);
+  });
+
   it("催事の無い先の月を開くと別の月の一覧が返るサイトでは、その月にかからない催事を除く", () => {
     // ?y=2027&m=3 を開いたのに 1 月の一覧が返った場合（年の無い日付は URL の年で読まれる）
     const ev = extractCalendar(fx("pulseplaza-2027-01.html"), { mode: "table" }, { url: "https://www.pulseplaza.jp/event/index.php?y=2027&m=3", refDate: "2026-12-25" });

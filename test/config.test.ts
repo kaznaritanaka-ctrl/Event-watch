@@ -18,7 +18,7 @@ const CALENDAR = new Set([
 ]);
 const JSON_LIST = new Set(["itemsPath", "itemsByDate", "name", "start", "end", "dateText", "startParts", "endParts", "url", "venue", "venueStrip", "organizer", "id", "urlTemplate", "embedded", "excludePattern"]);
 const SITEMAP = new Set(["include", "maxPagesPerRun", "refetchAfterDays"]);
-const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]), gcal: new Set(["pageUrl"]) };
+const NESTED: Record<string, Set<string>> = { calendar: CALENDAR, jsonList: JSON_LIST, sitemap: SITEMAP, months: new Set(["template", "count", "currentFromTemplate"]), listRequest: new Set(["url", "form"]), studio: new Set(["projectId", "schemaKey", "facilityUids"]), gcal: new Set(["pageUrl"]) };
 const PATTERNS = ["stripFromName", "linkPattern", "excludeLinkPattern", "hallPattern", "categoryPattern", "excludePattern", "venuePattern"];
 
 describe("ソースの設定", () => {

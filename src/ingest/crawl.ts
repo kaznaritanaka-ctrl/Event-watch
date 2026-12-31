@@ -27,7 +27,8 @@ export interface SourceConfig {
   jsonList?: JsonListConfig;
   calendar?: CalendarConfig;
   /** 月別ページ: {yyyy} {mm}（0 埋め）{m}（0 埋めなし）を置き換える。count は今月を含む月数 */
-  months?: { template: string; count: number };
+  /** currentFromTemplate: 今月も template で読む（source.url が特定の月のページで、月が替わると古くなるソース） */
+  months?: { template: string; count: number; currentFromTemplate?: boolean };
   maxPagesPerMonth?: number;
   /** 同一一覧の /page/N/ を順に読み、途中までの結果は保存しない */
   numberedPages?: boolean;
@@ -83,7 +84,13 @@ export function dropLongPast(events: RawEvent[], refDate: string, days = 60): Ra
 }
 
 export function monthPages(cfg: SourceConfig, baseUrl: string, today: string): string[] {
-  return [baseUrl, ...(cfg.extraPages ?? []), ...templateMonthPages(cfg, today).keys()];
+  const first = cfg.months?.currentFromTemplate ? monthUrl(cfg.months.template, Number(today.slice(0, 4)), Number(today.slice(5, 7))) : baseUrl;
+  return [first, ...(cfg.extraPages ?? []), ...templateMonthPages(cfg, today).keys()];
+}
+
+function monthUrl(template: string, y: number, m: number): string {
+  // 同じ置き場所が 2 回出る URL（「from={yyyy}-{mm}-01&to={yyyy}-{mm}-31」）もあるので、すべて置き換える
+  return template.replaceAll("{yyyy}", String(y)).replaceAll("{mm}", String(m).padStart(2, "0")).replaceAll("{m}", String(m));
 }
 
 /** 月別ページの URL と、その月（YYYY-MM）。今月は 1 ページ目（source.url）なので含まない */
@@ -98,8 +105,7 @@ export function templateMonthPages(cfg: SourceConfig, today: string): Map<string
       m = 1;
       y++;
     }
-    // 同じ置き場所が 2 回出る URL（「from={yyyy}-{mm}-01&to={yyyy}-{mm}-31」）もあるので、すべて置き換える
-    const url = cfg.months.template.replaceAll("{yyyy}", String(y)).replaceAll("{mm}", String(m).padStart(2, "0")).replaceAll("{m}", String(m));
+    const url = monthUrl(cfg.months.template, y, m);
     out.set(url, `${y}-${String(m).padStart(2, "0")}`);
   }
   return out;
