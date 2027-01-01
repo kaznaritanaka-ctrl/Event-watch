@@ -1,3 +1,2 @@
-#quiet
-src:s-tohoku-u
-https://www.tohoku.ac.jp/japanese/2026/cate_event/
+raw:https://kaznaritanaka-ctrl.github.io/event-watch/@@<title
+raw:https://kaznaritanaka-ctrl.github.io/Event-watch/@@<title
