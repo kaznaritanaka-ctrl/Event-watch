@@ -20,7 +20,7 @@ ExpoGraph の MCP サーバー（`https://event.ai-investment-research.net/mcp`�
 
 ## 申請の前に試す（両方共通）
 
-1. Claude: 設定 →「コネクタ」→「カスタムコネクタを追加」に `https://event.ai-investment-research.net/mcp` を入れ、下の「テスト用の頼み方」を一通り試す。
+1. Claude: 設定 →「コネクタ」→「カスタムコネクタを追加」に `https://event.ai-investment-research.net/mcp` を入れ、このページの下の方にある「[テスト用の頼み方](#テスト用の頼み方)」を一通り試す（全 10 ツールを 1 回ずつ使う順になっている）。
 2. ChatGPT: chatgpt.com/plugins の「＋」→「Add custom MCP server」に同じ URL を入れ、認証は「No authentication」。同じく一通り試す。
 3. 申請画面で「全ツールを試した」ことの確認を求められる。
 
@@ -86,6 +86,9 @@ Listings are collected automatically every day from official venue and organizer
 3. 「そのイベントをカレンダーに入れたいので iCal にして」→ `get_ics` で `.ics` の URL か本文が返る。
 4. 「大阪の AI・データ系のイベントが増えたら分かるように購読カレンダーを作って」→ `create_watch` で購読 URL が返る。
 5. 「大阪府の展示会場を一覧にして」→ `find_venues` で会場の一覧が返る。
+6. 「1 件目を友人に勧めたいので、紹介用の文面の材料をちょうだい」→ `get_share_packet` で日程・会場・公式ページ・出典・照合度の入った紹介用テキストが返る（理由は書かれていない）。
+7. 「さっき作った購読で、何か変わったものはある？」→ `get_watch_changes` で変更の一覧（作った直後なら 0 件）が返る。
+8. 「ExpoGraph に要望を送って: テストです。返信は不要です」→ 送る前に文面の確認を求められ、OK すると `send_feedback` で受付番号が返る（書き込み。送った文面は公開の GitHub Issue に転記されるので、個人情報は書かない）。
 
 失敗・対象外のもの:
 
