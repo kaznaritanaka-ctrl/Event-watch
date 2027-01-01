@@ -6,6 +6,15 @@ import { toSummaryLine } from "./api/format";
 import { recordUsage } from "./lib/usage";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+/**
+ * 1 件の .ics から VEVENT より前（カレンダーの見出し）を取り、名前を ExpoGraph にする。
+ * 元の名前は催し名なので長いと折り返し（CRLF + 空白で始まる続きの行）になる。続きの行ごと置き換えないと、
+ * 催し名の切れ端が見出しに残る。
+ */
+export function calendarHead(ics: string): string {
+  return ics.slice(0, ics.indexOf("BEGIN:VEVENT")).replace(/X-WR-CALNAME:[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*/, "X-WR-CALNAME:ExpoGraph");
+}
+
 const SERVER_INFO = { name: "expograph", title: "ExpoGraph – Events in Japan", version: "0.1.0" };
 
 const INSTRUCTIONS = `ExpoGraph は日本全国の技術系の展示会・学会・テックイベントを返します（いまは近畿が厚く、ほかの地域は会場ごとに順に増やしている）。
@@ -190,7 +199,7 @@ const TOOLS: Tool[] = [
       }
       if (!parts.length) return { text: `見つかったイベントがありません: ${missing.join(", ")}`, isError: true };
       const head = (await ctx.api(`/v1/events/${encodeURIComponent(ids.find((i) => !missing.includes(i))!)}.ics`)).text;
-      const prefix = head.slice(0, head.indexOf("BEGIN:VEVENT")).replace(/X-WR-CALNAME:[^\r\n]*/, "X-WR-CALNAME:ExpoGraph");
+      const prefix = calendarHead(head);
       const ics = prefix + parts.join("") + "END:VCALENDAR\r\n";
       return { text: ics + (missing.length ? `\n(見つからない ID: ${missing.join(", ")})` : ""), structured: { ics, missing } };
     },

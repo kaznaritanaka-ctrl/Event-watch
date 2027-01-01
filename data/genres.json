@@ -1,12 +1,13 @@
 {
-  "version": "2026-12-17.1",
+  "version": "2027-01-02.1",
   "genres": [
     {"id": "business", "name": "展示会・ビジネス", "name_en": "Trade Shows & Business", "schema_type": "ExhibitionEvent", "aliases": ["ビジネス・展示会", "Business & Trade Shows"],
       "keywords": ["展示会", "見本市", "EXPO", "エキスポ", "ショー", "SHOW", "フェア", "FAIR", "WEEK", "ウィーク", "商談会", "メッセ", "総合展", "技術展", "産業展", "ビジネス", "企業展", "機器展"] },
     {"id": "business.it-dx", "name": "IT・DX", "name_en": "IT & DX", "parent_id": "business", "schema_type": "ExhibitionEvent",
       "keywords": ["IT", "DX", "AI", "人工知能", "IoT", "クラウド", "セキュリティ", "情報セキュリティ", "データ", "デジタル", "ソフトウェア", "SaaS", "生成AI", "5G", "ICT", "システム"] },
     {"id": "business.manufacturing", "name": "製造・ものづくり", "name_en": "Manufacturing", "parent_id": "business", "schema_type": "ExhibitionEvent",
-      "keywords": ["ものづくり", "モノづくり", "製造", "工場", "工作機械", "機械要素", "設計", "加工", "金型", "溶接", "計測", "検査", "FA", "生産", "保全", "物流", "設備", "部品", "工業"] },
+      "keywords": ["ものづくり", "モノづくり", "製造", "工場", "工作機械", "機械要素", "金型", "溶接", "工業", "切削", "旋盤", "研削", "鋳造", "鍛造", "板金", "射出成形", "表面処理", "FA機器", "ファクトリーオートメーション", "スマートファクトリー", "生産技術", "生産管理", "設備保全", "品質管理", "物流", "加工技術", "機械加工", "精密加工", "レーザー加工", "計測技術", "計測部会", "計測制御", "温度計測", "光計測", "計測機器", "非破壊検査"],
+      "weak_keywords": ["設計", "加工", "計測", "検査", "FA", "生産", "保全", "設備", "部品"] },
     {"id": "business.electronics", "name": "エレクトロニクス・半導体", "name_en": "Electronics & Semiconductors", "parent_id": "business", "schema_type": "ExhibitionEvent",
       "keywords": ["エレクトロニクス", "電子", "半導体", "実装", "センサ", "センサー", "電子部品", "プリント基板", "パワエレ"] },
     {"id": "business.robotics", "name": "ロボット・自動化", "name_en": "Robotics & Automation", "parent_id": "business", "schema_type": "ExhibitionEvent",
