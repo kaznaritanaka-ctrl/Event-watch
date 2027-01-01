@@ -1,1 +1,7 @@
-raw:https://event.ai-investment-research.net/v1/sources?limit=1000
+#quiet
+src:s-citycal-town-fujimi
+src:s-citycal-vill-yugawa
+src:s-aeonmall-kumamoto
+rawjs:https://kumamoto.aeonmall.jp/event/@@__NUXT_DATA__
+raw:https://event.ai-investment-research.net/v1/events?pref=44&from=2026-12-20&to=2027-01-05&limit=100
+src:s-i-oita
