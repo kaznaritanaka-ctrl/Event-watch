@@ -1,0 +1,44 @@
+# 利用統計（Analytics Engine の expograph_usage）を週に 1 回、1 つの Issue（ラベル usage-weekly）にコメントで足す。
+# CF_ANALYTICS_TOKEN（Account Analytics: Read）が無ければ何もしない。数だけを載せ、検索キーワードなどの中身は載せない。
+name: Usage weekly
+
+on:
+  schedule:
+    - cron: "30 0 * * 1" # 毎週月曜 9 時 30 分（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: usage-weekly
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: check
+        run: |
+          if [ -z "$CF_ANALYTICS_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::CF_ANALYTICS_TOKEN（Account Analytics: Read）が未設定のため、まとめを飛ばします"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - if: steps.check.outputs.skip != 'true'
+        name: 利用統計を Issue に足す
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/usage/to-issue.mjs
