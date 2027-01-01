@@ -1,2 +1,3 @@
-raw:https://www.m-osaka.com/events/18184/
-raw:https://www.m-osaka.com/events/
+#quiet
+src:s-mobio
+raw:https://www.m-osaka.com/access/
