@@ -190,7 +190,9 @@ route("GET", "/v1/events.ics", async (req, env, _p, url) => {
     if (ids.length > 100) return error(400, "ids は 100 件までです");
     const found = (await Promise.all(ids.map((id) => getEvent(env.DB, id)))).filter((e): e is NonNullable<typeof e> => !!e);
     if (!found.length) return error(404, "event not found");
-    recordUsage(env, req, found.map((e) => ({ kind: "calendar_add", channel: channelOf(req, download ? "web" : "ical"), eventId: e.id })));
+    const channel = channelOf(req, download ? "web" : "ical");
+    recordUsage(env, req, [{ kind: "calendar_request", channel, count: found.length }]);
+    recordUsage(env, req, found.map((e) => ({ kind: "calendar_add", channel, eventId: e.id })));
     const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
     return ics(buildIcal(found, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics", download);
   }
@@ -207,7 +209,9 @@ route("GET", "/v1/events/{id}.ics", async (req, env, p, url) => {
   if (!e) return error(404, "event not found");
   const base = baseUrl(env, req);
   const dl = url.searchParams.get("download") === "1";
-  recordUsage(env, req, [{ kind: "calendar_add", channel: channelOf(req, dl ? "web" : "ical"), eventId: e.id }]);
+  const channel = channelOf(req, dl ? "web" : "ical");
+  recordUsage(env, req, [{ kind: "calendar_request", channel, count: 1 }]);
+  recordUsage(env, req, [{ kind: "calendar_add", channel, eventId: e.id }]);
   return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`, url.searchParams.get("download") === "1");
 });
 

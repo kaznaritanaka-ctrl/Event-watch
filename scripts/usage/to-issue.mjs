@@ -13,7 +13,7 @@ export const CLASS_OF = {
 const CLASS_LABEL = { ai: "AI", browser: "ブラウザ", script: "スクリプト", crawler: "クローラー", self: "自前の巡回・試験", unknown: "判別不能" };
 const CHANNEL_LABEL = { web: "Web（HTML）", txt: "TXT・CSV", api: "REST", mcp: "MCP", ical: "iCal" };
 const KIND_LABEL = {
-  search: "検索", hit: "検索結果に出た催し", event_view: "催しの詳細", event_share: "共有用テキスト", calendar_add: "カレンダー登録",
+  search: "検索", hit: "検索結果に出た催し", event_view: "催しの詳細", event_share: "共有用テキスト", calendar_add: "カレンダー登録対象（催し数）", calendar_request: "カレンダー取得（要求数）",
   ical_feed: "iCal 購読", mcp_tool: "MCP のツール呼び出し", page_view: "一覧ページ・llms.txt",
 };
 
@@ -27,10 +27,11 @@ const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "-");
 export function buildUsageComment(rows, from, to) {
   const classes = Object.keys(CLASS_LABEL);
   const channels = Object.keys(CHANNEL_LABEL);
-  // 要求の数は「検索・詳細・カレンダー・ツール呼び出し・ページ」で数え、検索結果に出た催し（hit）は除く（1 回の検索で最大 20 件増えるため）
+  // 催し単位の記録と MCP ツール内の処理は要求数に重ねて加えない。
   const req = {};
   for (const r of rows.byChannel ?? []) {
-    if (r.kind === "hit") continue;
+    if (r.kind === "hit" || r.kind === "calendar_add") continue;
+    if (r.channel === "mcp" && r.kind !== "mcp_tool") continue;
     const cls = CLASS_OF[r.client] ?? "unknown";
     req[r.channel] ??= {};
     req[r.channel][cls] = (req[r.channel][cls] ?? 0) + n(r.n);
@@ -62,6 +63,7 @@ export function buildUsageComment(rows, from, to) {
 }
 
 export const ISSUE_BODY = [
+  "MCP はツール呼び出し単位、カレンダーの一括取得は1要求として集計します。要求単位の記録開始前のカレンダー登録は種類別のみに含みます。",
   "ExpoGraph の利用統計を、毎週月曜にこの Issue へコメントで足します（Actions の「Usage weekly」）。",
   "",
   "- 数は Cloudflare Workers Analytics Engine の記録（サンプリングを戻した推定値）。載せるのは数だけで、検索キーワード・イベント・会場などの中身は載せない。",

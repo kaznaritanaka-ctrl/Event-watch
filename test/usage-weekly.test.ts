@@ -35,6 +35,9 @@ describe("利用統計", () => {
     const body = buildUsageComment(
       {
         byChannel: [
+          { channel: "mcp", client: "claude", kind: "search", n: 10 },
+          { channel: "ical", client: "other", kind: "calendar_request", n: 1 },
+          { channel: "ical", client: "other", kind: "calendar_add", n: 3 },
           { channel: "mcp", client: "claude", kind: "mcp_tool", n: 10 },
           { channel: "api", client: "claude", kind: "search", n: 8 },
           { channel: "api", client: "claude", kind: "hit", n: 100 },
@@ -52,6 +55,8 @@ describe("利用統計", () => {
     expect(body).toContain("| MCP | 10 | 0 | 0 | 0 | 0 | 0 | 10 |");
     expect(body).toContain("| Web（HTML） | 0 | 0 | 0 | 5 | 3 | 0 | 8 |");
     expect(body).toContain("| REST | 8 | 2 | 25% |");
-    expect(body).toContain("合計 26 件。");
+    expect(body).toContain("| 検索 | 18 |");
+    expect(body).toContain("| カレンダー登録対象（催し数） | 3 |");
+    expect(body).toContain("合計 27 件。");
   });
 });

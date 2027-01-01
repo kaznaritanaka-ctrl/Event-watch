@@ -7,7 +7,7 @@
 //
 // データポイントの並び（クエリを書くときの対応表）
 //   index1 : kind
-//   blob1  : kind      search / hit / event_view / event_share / calendar_add / ical_feed / mcp_tool / page_view
+//   blob1  : kind      search / hit / event_view / event_share / calendar_add / calendar_request / ical_feed / mcp_tool / page_view
 //   blob2  : channel   api / mcp / web / ical / txt
 //   blob3  : client    claude / chatgpt / cursor / vscode / other_ai / browser / bot / script / self / other
 //   blob4  : q         正規化した検索キーワード
@@ -20,7 +20,7 @@
 //   double2: 1（数え上げ用）
 import type { Env } from "../env";
 
-export type UsageKind = "search" | "hit" | "event_view" | "event_share" | "calendar_add" | "ical_feed" | "mcp_tool" | "page_view";
+export type UsageKind = "search" | "hit" | "event_view" | "event_share" | "calendar_add" | "calendar_request" | "ical_feed" | "mcp_tool" | "page_view";
 export type Channel = "api" | "mcp" | "web" | "ical" | "txt";
 
 export interface UsagePoint {
