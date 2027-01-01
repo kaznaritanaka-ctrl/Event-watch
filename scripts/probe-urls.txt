@@ -1,2 +1,6 @@
-raw:https://i-oita.net/event/@@ゆず湯
-raw:https://i-oita.net/beppu/event/109156/@@開催日
+#quiet
+src:s-citycal-nara
+src:s-aeonmall-itami
+src:s-citycal-marugame
+src:s-citylist-matsudo
+src:s-event-nagano
