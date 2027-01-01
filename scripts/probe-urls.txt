@@ -1,6 +1,4 @@
 #quiet
-src:s-citycal-nara
-src:s-aeonmall-itami
-src:s-citycal-marugame
-src:s-citylist-matsudo
-src:s-event-nagano
+src:s-osaka-u
+https://www.tohoku.ac.jp/japanese/event/
+https://www.tohoku.ac.jp/japanese/
