@@ -93,6 +93,7 @@ route("GET", "/events/", async (req,env) => html(national(baseUrl(env,req))));
 route("GET", "/events/{region}/", async (req,env,p) => {
   const region = regions.find(a=>a.id==="jp-"+p.region);
   if (!region) return error(404,"地域が不正です");
+  recordUsage(env, req, [{ kind: "page_view", channel: "web", tool: "region", place: `area:${region.id}` }]);
   return html(regional(baseUrl(env,req),region,await calendarMonths(env.DB,region.id)));
 });
 const showMonth: Handler = async (req,env,p) => {
@@ -104,6 +105,7 @@ const showMonth: Handler = async (req,env,p) => {
   const to = new Date(Date.UTC(+p.ym.slice(0,4),+p.ym.slice(5),0)).toISOString().slice(0,10);
   const { items,total } = await monthPage(env.DB,region.id,from,to,(n-1)*size,size);
   if (n>1 && !items.length) return error(404,"ページがありません");
+  recordUsage(env, req, [{ kind: "page_view", channel: "web", tool: "month", place: `area:${region.id}`, count: total }]);
   return html(monthly(baseUrl(env,req),region,p.ym,n,items,total));
 };
 route("GET", "/events/{region}/{ym}/", showMonth);
@@ -142,6 +144,7 @@ route("GET", "/events/{region}/{file}", async (req, env, p) => {
     if (count > MONTHLY_LIST_LIMIT || (cursor && count === MONTHLY_LIST_LIMIT)) return error(503, "月別一覧の上限を超えました。検索 API をご利用ください");
   } while (cursor);
   if (!csv) lines[0] += "\n掲載件数: " + count;
+  recordUsage(env, req, [{ kind: "page_view", channel: "txt", tool: csv ? "month_csv" : "month_txt", place: `area:${region.id}`, count }]);
   const newline = csv ? "\r\n" : "\n";
   return new Response(lines.join(newline) + newline, { headers: {
     ...CORS_HEADERS,
@@ -187,7 +190,9 @@ route("GET", "/v1/events.ics", async (req, env, _p, url) => {
     if (ids.length > 100) return error(400, "ids は 100 件までです");
     const found = (await Promise.all(ids.map((id) => getEvent(env.DB, id)))).filter((e): e is NonNullable<typeof e> => !!e);
     if (!found.length) return error(404, "event not found");
-    recordUsage(env, req, found.map((e) => ({ kind: "calendar_add", channel: channelOf(req, download ? "web" : "ical"), eventId: e.id })));
+    const channel = channelOf(req, download ? "web" : "ical");
+    recordUsage(env, req, [{ kind: "calendar_request", channel, count: found.length }]);
+    recordUsage(env, req, found.map((e) => ({ kind: "calendar_add", channel, eventId: e.id })));
     const mode = url.searchParams.get("ical_mode") === "first_day" ? "first_day" : "all_days";
     return ics(buildIcal(found, { calName: url.searchParams.get("name") ?? "ExpoGraph", mode, base, host: new URL(base).host }), "expograph.ics", download);
   }
@@ -204,7 +209,9 @@ route("GET", "/v1/events/{id}.ics", async (req, env, p, url) => {
   if (!e) return error(404, "event not found");
   const base = baseUrl(env, req);
   const dl = url.searchParams.get("download") === "1";
-  recordUsage(env, req, [{ kind: "calendar_add", channel: channelOf(req, dl ? "web" : "ical"), eventId: e.id }]);
+  const channel = channelOf(req, dl ? "web" : "ical");
+  recordUsage(env, req, [{ kind: "calendar_request", channel, count: 1 }]);
+  recordUsage(env, req, [{ kind: "calendar_add", channel, eventId: e.id }]);
   return ics(buildIcal([e], { calName: e.name, base, host: new URL(base).host }), `${e.id}.ics`, url.searchParams.get("download") === "1");
 });
 
@@ -586,11 +593,16 @@ route("GET", "/v1/sources.json", async (_req, env) => json(await sourcesReport(e
 // ---------- 文書 ----------
 
 route("GET", "/openapi.json", async (req, env) => json(openApiSpec(baseUrl(env, req))));
-route("GET", "/llms.txt", async (req, env) => new Response(llmsTxt(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
-route("GET", "/llms.en.txt", async (req, env) => new Response(llmsTxtEn(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
-route("GET", "/llms.ko.txt", async (req, env) => new Response(llmsTxtKo(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
-route("GET", "/llms.zh-Hant.txt", async (req, env) => new Response(llmsTxtZhHant(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
-route("GET", "/llms.zh-Hans.txt", async (req, env) => new Response(llmsTxtZhHans(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+/** llms.txt を読まれた回数を数える（応答は変えない） */
+function llmsView(env: Env, req: Request): null {
+  recordUsage(env, req, [{ kind: "page_view", channel: "txt", tool: "llms" }]);
+  return null;
+}
+route("GET", "/llms.txt", async (req, env) => llmsView(env, req) ?? new Response(llmsTxt(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.en.txt", async (req, env) => llmsView(env, req) ?? new Response(llmsTxtEn(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.ko.txt", async (req, env) => llmsView(env, req) ?? new Response(llmsTxtKo(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.zh-Hant.txt", async (req, env) => llmsView(env, req) ?? new Response(llmsTxtZhHant(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
+route("GET", "/llms.zh-Hans.txt", async (req, env) => llmsView(env, req) ?? new Response(llmsTxtZhHans(baseUrl(env, req)), { headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS_HEADERS } }));
 route("GET", "/robots.txt", async (req, env) => new Response(`User-agent: *\nAllow: /\nDisallow: /embed/\nSitemap: ${baseUrl(env, req)}/sitemap.xml\n`, { headers: { "Content-Type": "text/plain" } }));
 // ---------- 人向けのページ ----------
 

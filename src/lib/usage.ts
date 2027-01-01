@@ -7,21 +7,21 @@
 //
 // データポイントの並び（クエリを書くときの対応表）
 //   index1 : kind
-//   blob1  : kind      search / hit / event_view / calendar_add / ical_feed / mcp_tool
-//   blob2  : channel   api / mcp / web / ical
-//   blob3  : client    claude / chatgpt / cursor / vscode / other_ai / browser / bot / script / other
+//   blob1  : kind      search / hit / event_view / event_share / calendar_add / calendar_request / ical_feed / mcp_tool / page_view
+//   blob2  : channel   api / mcp / web / ical / txt
+//   blob3  : client    claude / chatgpt / cursor / vscode / other_ai / browser / bot / script / self / other
 //   blob4  : q         正規化した検索キーワード
 //   blob5  : genre
 //   blob6  : place     pref / area / near のいずれか（例 "pref:13"）
 //   blob7  : venue_id
 //   blob8  : event_id
-//   blob9  : tool      MCP のツール名
+//   blob9  : tool      MCP のツール名。page_view ではページの種類（region / month / month_txt / month_csv / llms）
 //   double1: 件数（検索結果の件数など）
 //   double2: 1（数え上げ用）
 import type { Env } from "../env";
 
-export type UsageKind = "search" | "hit" | "event_view" | "event_share" | "calendar_add" | "ical_feed" | "mcp_tool";
-export type Channel = "api" | "mcp" | "web" | "ical";
+export type UsageKind = "search" | "hit" | "event_view" | "event_share" | "calendar_add" | "calendar_request" | "ical_feed" | "mcp_tool" | "page_view";
+export type Channel = "api" | "mcp" | "web" | "ical" | "txt";
 
 export interface UsagePoint {
   kind: UsageKind;
@@ -41,6 +41,8 @@ const MAX_POINTS = 25;
 export function clientFamily(ua: string | null | undefined): string {
   const s = (ua ?? "").toLowerCase();
   if (!s) return "other";
+  // 自前の巡回・試験（ExpoGraphBot など）。利用の数から外せるように分ける
+  if (/expograph/.test(s)) return "self";
   if (/claude|anthropic/.test(s)) return "claude";
   if (/chatgpt|openai/.test(s)) return "chatgpt";
   if (/cursor/.test(s)) return "cursor";
