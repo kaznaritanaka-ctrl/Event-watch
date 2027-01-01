@@ -427,3 +427,21 @@ describe("学会の行事表（#36）", () => {
     expect(ev[1].hall).toContain("日本大学");
   });
 });
+
+describe("見出し付きの会期が並ぶ催し（#172 の大分の確認）", () => {
+  it("「【ゆず湯】12月22日【ざぼん湯】1月1日〜3日」を見出しごとの会期に分け、間の日を開催日にしない", () => {
+    const html = `<main><article class="listGroupUnit__art"><a href="https://i-oita.net/beppu/event/109156/" class="listGroupUnit__link">
+      <p class="listGroupUnit__area">別府市</p>
+      <p class="listGroupUnit__time">【ゆず湯】2026年12月22日(火)<br /> 【ざぼん湯】2027年1月1日(金・祝)～3日(日)</p>
+      <h2 class="listGroupUnit__artTtl">別府市営温泉 冬至「ゆず湯」・正月三が日「ざぼん湯」</h2></a></article>
+      <article class="listGroupUnit__art"><a href="https://i-oita.net/oita/event/1/" class="listGroupUnit__link">
+      <p class="listGroupUnit__time">2027年1月1日(金・祝)～3日(日)</p>
+      <h2 class="listGroupUnit__artTtl">高崎山自然動物園 じゃんけん大会</h2></a></article></main>`;
+    const ev = extractCalendar(html, {}, { url: "https://i-oita.net/event/", refDate: "2026-12-20" });
+    expect(ev.map((e) => [e.name, e.start, e.end])).toEqual([
+      ["別府市営温泉 冬至「ゆず湯」・正月三が日「ざぼん湯」（ゆず湯）", "2026-12-22", "2026-12-22"],
+      ["別府市営温泉 冬至「ゆず湯」・正月三が日「ざぼん湯」（ざぼん湯）", "2027-01-01", "2027-01-03"],
+      ["高崎山自然動物園 じゃんけん大会", "2027-01-01", "2027-01-03"],
+    ]);
+  });
+});
