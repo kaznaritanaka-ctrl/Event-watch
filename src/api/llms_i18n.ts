@@ -65,6 +65,13 @@ Answer trip-date questions by combining two searches and presenting the results 
 3. If an event appears in both, prefer group 2 and do not duplicate. Present the groups as "on at any time during your stay" and "starting during your stay", each with dates, venue and the official link
 4. If MCP is available, the same procedure is provided as the prompt plan_trip_events
 
+## Example for visitors to Japan: "What's on in Kyoto this weekend? How do I get there?"
+
+1. GET ${base}/v1/events?area=Kyoto&from=<Saturday>&to=<Sunday>&sort=ending — English area names (Kyoto, Osaka, Kansai, Hokkaido …) work as area. Add genre=art or genre=festival to narrow down
+2. Event and venue names are in Japanese. Translate them for the user, but keep the original Japanese name next to the translation so the user can match it on signs and on the official page
+3. For each event give: dates (Asia/Tokyo), the venue name and venue.address, the directions link venue.transit_url (public transport directions on Google Maps), and the official page url (or source_url when url is empty). Say that official pages are usually in Japanese
+4. Check status (cancelled / postponed) and attendance_mode before recommending, and tell the user to confirm opening hours, closing days and whether booking is needed on the official page — ExpoGraph does not hold them for every event
+
 ## Sharing with other agents and people
 
 ExpoGraph holds facts only — never personal interests or schedules. Interests and free days live with each agent, and what is shared is decided between the agents (the connection's sharing rules). ExpoGraph provides only the hand-off formats.
