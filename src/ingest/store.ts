@@ -1,5 +1,6 @@
 // 正規化・重複排除・保存。
 // 抽出結果（RawEvent）を会場・主催者に解決し、既存イベントと突き合わせて D1 に書く。
+import { isNotice } from "./notice";
 import { prefFromText, PREFS } from "../lib/prefs";
 import type { RawEvent } from "./types";
 import { scheduleProblem } from "./schedule";
@@ -195,6 +196,8 @@ export function offersJson(o: RawEvent["offers"]): string | null {
 export function normalizeEvent(raw: RawEvent, source: Pick<SourceRow, "venue_id" | "config"> & { kind?: string; organizer_id?: string | null; url?: string | null }, lookup: Lookup, refDate: string): NormalizedEvent | null {
   let name = cleanText(raw.name);
   if (!name || name.length < 2) return null;
+  // 休館・休廊の告知やクラウドファンディングの呼びかけは催しとして保存しない（src/ingest/notice.ts）
+  if (isNotice(name)) return null;
   let start = raw.start;
   let end = raw.end;
   let startTime = raw.startTime ?? null;
