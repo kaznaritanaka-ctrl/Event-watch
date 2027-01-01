@@ -1,2 +1,5 @@
-raw:https://kaznaritanaka-ctrl.github.io/event-watch/@@<title
-raw:https://kaznaritanaka-ctrl.github.io/Event-watch/@@<title
+raw:https://yokohama-minatomiraihall.jp/robots.txt
+raw:https://www.kashiwa-sbk.com/robots.txt
+raw:https://mitaka-sportsandculture.or.jp/robots.txt
+raw:https://www.info-toyama.com/robots.txt
+raw:https://tamba-mori-park.com/robots.txt
