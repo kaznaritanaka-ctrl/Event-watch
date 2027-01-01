@@ -1,4 +1,3 @@
 #quiet
-src:s-osaka-u
-https://www.tohoku.ac.jp/japanese/event/
-https://www.tohoku.ac.jp/japanese/
+src:s-tohoku-u
+https://www.tohoku.ac.jp/japanese/2026/cate_event/
