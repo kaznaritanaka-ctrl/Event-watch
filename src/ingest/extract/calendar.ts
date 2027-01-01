@@ -315,6 +315,18 @@ export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[
     if (keys.some((o) => o !== k && isAncestor(k, o))) continue;
     const { dateEl, title } = items.get(k)!;
     const dateText = txt(dateEl);
+    // 「【ゆず湯】12月22日 【ざぼん湯】1月1日〜3日」のように見出し付きの会期が並ぶときは、見出しごとに分ける（間の日を開催日にしない）
+    const labeled = labeledRanges(dateText, dctx);
+    if (labeled) {
+      for (const { label, range: r } of labeled) {
+        const name = `${title.text}（${label}）`;
+        const key = `${name}|${r.start}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ name, dateText, start: r.start, end: r.end, startTime: r.startTime, endTime: r.endTime, url: title.href, hints: title.hints.length ? title.hints : undefined, scheduleNote: noteOf(k), extractor: "html:blocks" });
+      }
+      continue;
+    }
     const range = parseDateRange(dateText, dctx);
     if (!range) continue;
     const key = `${title.text}|${range.start}`;
@@ -332,6 +344,22 @@ export function extractBlocks(root: HTMLElement, ctx: ExtractContext): RawEvent[
       scheduleNote: noteOf(k),
       extractor: "html:blocks",
     });
+  }
+  return out;
+}
+
+/**
+ * 見出し（【…】）付きの会期が 2 つ以上並ぶ日付の文字列を、見出しと会期の組に分ける。
+ * どれか 1 つでも日付として読めなければ null（ふつうの 1 つの会期として読む）。
+ */
+export function labeledRanges(dateText: string, dctx: DateContext): { label: string; range: NonNullable<ReturnType<typeof parseDateRange>> }[] | null {
+  const parts = [...dateText.matchAll(/【([^】]{1,20})】([^【]+)/g)];
+  if (parts.length < 2) return null;
+  const out: { label: string; range: NonNullable<ReturnType<typeof parseDateRange>> }[] = [];
+  for (const m of parts) {
+    const range = parseDateRange(m[2], dctx);
+    if (!range) return null;
+    out.push({ label: cleanText(m[1]), range });
   }
   return out;
 }
