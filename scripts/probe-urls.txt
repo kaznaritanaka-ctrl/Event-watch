@@ -1,5 +1,2 @@
-raw:https://yokohama-minatomiraihall.jp/robots.txt
-raw:https://www.kashiwa-sbk.com/robots.txt
-raw:https://mitaka-sportsandculture.or.jp/robots.txt
-raw:https://www.info-toyama.com/robots.txt
-raw:https://tamba-mori-park.com/robots.txt
+raw:https://www.m-osaka.com/events/18184/
+raw:https://www.m-osaka.com/events/
